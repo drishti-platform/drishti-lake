@@ -479,6 +479,8 @@ public final class TckRunner {
                 case "dates" -> store.dates(RT, t);   // lake-only
                 case "versions" -> store.versions(RT, t).size() + " versions";   // lake-only
                 case "properties" -> com.ash.lake.spi.TableProperties.effective(store.properties(RT, t)).named();   // lake-only: the product's two, as the store holds them
+                case "history" -> history(store, t, Integer.parseInt(a[5]));   // lake-only: the Lake API's history, in the words every store shares
+                case "protocol" -> store.protocol(RT, t).map(p -> p.words().isBlank() ? "protocol: no words" : "protocol: stated in words").orElse("protocol: no table");   // lake-only: its values per store are L-T4's
                 case "scan-at" -> scanAt(store, t, a[5], a.length > 6 && a[6].equals("time"));   // lake-only
                 case "raw-digest" -> labelled(rawDigest(a[1], a[2], a[3], a[4], a.length > 6 ? a[6] : null), a.length > 5 ? a[5] : null);   // lake-only: every row, by date
                 case "hold" -> {   // lake-only: a reader's snapshot taken now, read later by read-held
@@ -504,6 +506,23 @@ public final class TckRunner {
             out.println(e.getMessage());   // lake-only
             return 1;   // lake-only
         }   // lake-only
+    }   // lake-only
+
+    /**   // lake-only
+     * The newest {@code n} commits of {@link com.ash.lake.spi.TableStore#history} in what every store shares: how many of how many, whether   // lake-only
+     * they are the table's own versions newest first at their commit times, and whether each names its operation and engine.   // lake-only
+     */   // lake-only
+    static String history(com.ash.lake.spi.TableStore store, com.ash.lake.spi.TableRef t, int n) throws java.io.IOException {   // lake-only
+        var commits = store.history(RT, t, n);   // lake-only
+        var versions = store.versions(RT, t);   // lake-only
+        boolean own = commits.size() <= versions.size();   // lake-only
+        for (int i = 0; own && i < commits.size(); i++) {   // lake-only
+            var v = versions.get(versions.size() - 1 - i);   // lake-only
+            own = commits.get(i).version() == v.version() && commits.get(i).committed().equals(v.committed());   // lake-only
+        }   // lake-only
+        boolean named = commits.stream().allMatch(c -> !c.operation().isBlank() && !c.engine().isBlank());   // lake-only
+        return "history " + commits.size() + " of " + versions.size() + ": the versions' own, newest first: " + own   // lake-only
+                + "; operation and engine named: " + named;   // lake-only
     }   // lake-only
 
     /**   // lake-only

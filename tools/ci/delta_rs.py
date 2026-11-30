@@ -6,6 +6,7 @@ pins of tools/ci/interop-pins.txt; never skipped):
 
     delta_rs.py read TABLE [COLUMNS]        # one JSON object on stdout: rows (DeltaTable and pyarrow.dataset), the add paths, missing files
     delta_rs.py write TABLE ROWS.json PART  # delta-rs writes ROWS.json ({columns: {name: type}, rows: [...]}) partitioned by PART (a,b)
+    delta_rs.py history TABLE               # the table's commits (newest first), its protocol and its configuration, as delta-rs reads them
 
 Dates print as ISO text. Ends with os._exit: delta-rs's runtime can hold the interpreter open at exit."""
 import datetime
@@ -47,8 +48,22 @@ def write(table, rows_file, part):
     return {"written": len(spec["rows"])}
 
 
+def history(table):
+    """delta-rs' own answer for the Lake API's history, protocol and properties (TableHistoryParityTest): every commit with its
+    version, operation, operationParameters and engineInfo; the protocol's versions and features; the metadata's configuration."""
+    dt = DeltaTable(table)
+    commits = [{"version": c.get("version"), "operation": c.get("operation"),
+                "operationParameters": {k: v if isinstance(v, str) else json.dumps(v) for k, v in (c.get("operationParameters") or {}).items()},
+                "engineInfo": c.get("engineInfo")} for c in dt.history()]
+    p = dt.protocol()
+    protocol = {"reader": p.min_reader_version, "writer": p.min_writer_version,
+                "readerFeatures": sorted(p.reader_features or []), "writerFeatures": sorted(p.writer_features or [])}
+    return {"commits": commits, "protocol": protocol, "configuration": dict(dt.metadata().configuration)}
+
+
 def main(argv):
-    out = read(*argv[1:]) if argv[0] == "read" else write(*argv[1:]) if argv[0] == "write" else None
+    verbs = {"read": read, "write": write, "history": history}
+    out = verbs[argv[0]](*argv[1:]) if argv and argv[0] in verbs else None
     if out is None:
         print(__doc__, file=sys.stderr)
         os._exit(2)

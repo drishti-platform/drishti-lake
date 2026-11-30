@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# The Lake API's table facts on every store (Lake 0.9.3, i9b decision L2; TableStore history, protocol, properties): after three
+# commits (a date created with a retention, a second date appended, the first replaced) the history is the table's own versions, newest
+# first, each with its operation and engine, cut to the newest n; a table answers its protocol in words (Delta's reader and writer
+# versions and features, Iceberg's format version, the files store's "not applicable": the values per store are L-T4's,
+# TableHistoryParityTest); the properties read back as the product's two; an absent table has no history and no protocol
+inputs:
+  pv.2026-10-27.jsonl: {pv: {n: 12, scenarios: 2, seed: 1}}
+  next/pv.2026-10-28.jsonl: {pv: {n: 8, scenarios: 2, seed: 2, start: '2026-10-28'}}
+  again/pv.2026-10-27.jsonl: {pv: {n: 5, scenarios: 2, seed: 99}}
+configs:
+  main: |
+    source: {files: '${in}/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, properties: {lake.retention-hours: '48'}}
+  next: |
+    source: {files: '${in}/next/pv.2026-10-28.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append}
+  again: |
+    source: {files: '${in}/again/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+steps:
+  - load: {args: [--run-id, tck-first]}
+  - load: {config: next, args: [--run-id, tck-second]}
+  - load: {config: again, args: [--run-id, tck-third]}
+  - store: [history, '${store}', '${lake}', risk, scenario-pv, '10']
+  - store: [history, '${store}', '${lake}', risk, scenario-pv, '2']
+  - store: [protocol, '${store}', '${lake}', risk, scenario-pv]
+  - store: [properties, '${store}', '${lake}', risk, scenario-pv]
+  - store: [history, '${store}', '${lake}', risk, absent, '5']
+  - store: [protocol, '${store}', '${lake}', risk, absent]

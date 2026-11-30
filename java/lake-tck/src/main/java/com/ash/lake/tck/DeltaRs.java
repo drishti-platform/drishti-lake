@@ -73,6 +73,16 @@ public final class DeltaRs {
         return run("read", table.toString(), String.join(",", columns));
     }
 
+    /**
+     * delta-rs' own answer for {@code table}'s history, protocol and properties: {@code commits} (newest first: {@code version},
+     * {@code operation}, {@code operationParameters}, {@code engineInfo}), {@code protocol} ({@code reader}, {@code writer},
+     * {@code readerFeatures}, {@code writerFeatures}) and {@code configuration}. Never a skip: without uv or the pinned deltalake the
+     * test that asks fails, naming what is missing.
+     */
+    public static JsonNode history(Path table) throws IOException {
+        return run("history", table.toString());
+    }
+
     /** delta-rs appends {@code spec} ({@code {columns: {name: string|date|double|long}, rows: [...]}}) to {@code table}, partitioned by {@code partitionBy}. */
     public static void write(Path table, JsonNode spec, String... partitionBy) throws IOException {
         Path rows = Files.createTempFile(table.getParent(), "delta-rs-rows", ".json");

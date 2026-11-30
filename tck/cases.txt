@@ -67,6 +67,7 @@ rejects/counted-and-named
 rejects/too-many-stop-the-load
 retention/max-rows
 retention/ttl-keeps-commit-order
+table/history-protocol-properties
 time-travel/versions-and-earlier-rows
 undo/undo-a-replace-restores-the-date
 undo/unknown-load-id
