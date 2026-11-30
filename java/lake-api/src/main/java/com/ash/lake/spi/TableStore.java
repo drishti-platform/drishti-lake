@@ -73,6 +73,28 @@ public interface TableStore {
         return java.util.Map.of();
     }
 
+    /**
+     * The table's newest {@code newest} commits, newest first ({@link TableCommit}: version, time, operation, parameters, metrics, engine),
+     * each the version {@link #versions} names at the same time; empty for an absent table. Delta's log through Delta Kernel, Iceberg's
+     * snapshot log through iceberg-core, the files store's log.
+     *
+     * @throws IllegalArgumentException when {@code newest} is below 1 ({@link TableCommit#checkNewest})
+     * @throws UnsupportedOperationException when the store does not keep a history (no built-in store)
+     */
+    default List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
+        throw new UnsupportedOperationException(format() + ": this store does not answer a table's history");
+    }
+
+    /**
+     * What a reader must support to read the table ({@link TableProtocol}: Delta's protocol, Iceberg's format version, the files store's
+     * "not applicable"); empty for an absent table.
+     *
+     * @throws UnsupportedOperationException when the store does not answer it (no built-in store)
+     */
+    default java.util.Optional<TableProtocol> protocol(LakeRuntime runtime, TableRef table) throws IOException {
+        throw new UnsupportedOperationException(format() + ": this store does not answer a table's protocol");
+    }
+
     /** The loader's writer for one load. */
     TableWriter writer(WriteSpec spec) throws IOException;
 

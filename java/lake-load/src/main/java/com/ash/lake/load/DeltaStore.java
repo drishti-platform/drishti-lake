@@ -26,6 +26,8 @@ import com.ash.lake.spi.Columns;
 import com.ash.lake.spi.DateChange;
 import com.ash.lake.spi.RowScan;
 import com.ash.lake.spi.ScanRequest;
+import com.ash.lake.spi.TableCommit;
+import com.ash.lake.spi.TableProtocol;
 import com.ash.lake.spi.TableRef;
 import com.ash.lake.spi.TableStore;
 import com.ash.lake.spi.TableVersion;
@@ -127,42 +129,36 @@ public final class DeltaStore implements TableStore {
 
     /**
      * The versions the log holds, oldest first, with their commit times: the Kernel's commit range from the oldest version it still
-     * reads (0, else the newest checkpoint's) to the newest.
+     * reads (0, else the newest checkpoint's) to the newest ({@link com.ash.lake.delta.table.DeltaHistory}).
      */
     @Override
     public List<TableVersion> versions(LakeRuntime runtime, TableRef table) throws IOException {
         Engine[] e = new Engine[1];
         Optional<Snapshot> latest = snapshot(runtime, table, e);
         List<TableVersion> out = new ArrayList<>();
-        if (latest.isEmpty()) {
-            return out;
+        if (latest.isPresent()) {
+            com.ash.lake.delta.table.DeltaHistory.commits(e[0], table.location(), latest.get(), 0).forEach(c -> out.add(c.asVersion()));
         }
-        long end = latest.get().getVersion();
-        long checkpoint = latest.get().getLogSegment().getCheckpointVersionOpt().orElse(0L);
-        for (long start : new long[] {0, checkpoint}) {
-            try {
-                io.delta.kernel.CommitRange range = io.delta.kernel.TableManager.loadCommitRange(table.location(),
-                        io.delta.kernel.CommitRangeBuilder.CommitBoundary.atVersion(start))
-                        .withEndBoundary(io.delta.kernel.CommitRangeBuilder.CommitBoundary.atVersion(end)).build(e[0]);
-                try (CloseableIterator<io.delta.kernel.CommitActions> commits = range.getCommitActions(e[0],
-                        Set.of(io.delta.kernel.internal.DeltaLogActionUtils.DeltaAction.COMMITINFO))) {
-                    while (commits.hasNext()) {
-                        try (io.delta.kernel.CommitActions c = commits.next()) {
-                            out.add(new TableVersion(c.getVersion(), java.time.Instant.ofEpochMilli(c.getTimestamp())));
-                        } catch (IOException | RuntimeException x) {
-                            throw x;
-                        } catch (Exception x) {
-                            throw new IOException(x.getMessage(), x);
-                        }
-                    }
-                }
-                return out;
-            } catch (io.delta.kernel.exceptions.KernelException | IllegalArgumentException older) {
-                out.clear();                                    // the oldest commits are gone (log retention): from the checkpoint on
-            }
-        }
-        out.add(new TableVersion(end, java.time.Instant.ofEpochMilli(latest.get().getTimestamp(e[0]))));
         return out;
+    }
+
+    /** The newest commits of the log, newest first, with their commitInfo, through Delta Kernel ({@link com.ash.lake.delta.table.DeltaHistory}). */
+    @Override
+    public List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
+        TableCommit.checkNewest(newest);
+        Engine[] e = new Engine[1];
+        Optional<Snapshot> latest = snapshot(runtime, table, e);
+        if (latest.isEmpty()) {
+            return List.of();
+        }
+        long from = latest.get().getVersion() - newest + 1;
+        return TableCommit.newest(com.ash.lake.delta.table.DeltaHistory.commits(e[0], table.location(), latest.get(), from), newest);
+    }
+
+    /** The newest snapshot's protocol: reader and writer versions and features. */
+    @Override
+    public Optional<TableProtocol> protocol(LakeRuntime runtime, TableRef table) {
+        return snapshot(runtime, table, new Engine[1]).map(com.ash.lake.delta.table.DeltaHistory::protocol);
     }
 
     @Override

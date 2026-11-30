@@ -3,6 +3,17 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## 0.9.3 (unreleased): a table's history, protocol and properties
+
+- **The Lake API answers a table's history and protocol on every store** (additive). `TableStore.history(runtime, table, n)`: the
+  newest n commits, newest first (`TableCommit`: version, commit time, operation, parameters, metrics, engine; each the version
+  `versions` names at the same time); `TableStore.protocol(runtime, table)` (`TableProtocol`: Delta's reader and writer versions and
+  features, Iceberg's format version, the files store's "not applicable" in words); `properties` as before. Delta through Delta Kernel's
+  commit range and commitInfo, Iceberg through iceberg-core's snapshot log and summaries, the files store through its log; no log or
+  metadata is parsed by the product. Delta's versions and Iceberg's versions now come from the same one reader as the history. Proven by
+  `TableHistoryParityTest` (every store after three commits; Delta's answer equal to delta-rs' own, never skipped: tools/ci/check.py
+  holds it to ran, none skipped) and the kit case `table/history-protocol-properties` (every store, local, memory and S3, and the Python path).
+
 ## 0.9.2 (2026-11-28): tables at their own location
 
 - **A table of a lake file can have its own location and contract.** Per-table `uri:` (an absolute path or URI, nothing joined to it; an

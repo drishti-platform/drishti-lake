@@ -112,6 +112,8 @@ class public final record com.ash.lake.spi.FileEntry
 class public final record com.ash.lake.spi.Row
 class public final record com.ash.lake.spi.ScanRequest
 class public final record com.ash.lake.spi.ScanStats
+class public final record com.ash.lake.spi.TableCommit
+class public final record com.ash.lake.spi.TableProtocol
 class public final record com.ash.lake.spi.TableRef
 class public final record com.ash.lake.spi.TableVersion
 class public final record com.ash.lake.spi.WriteSpec
@@ -775,8 +777,10 @@ com.ash.lake.load.DeltaStore :: public com.ash.lake.spi.TableWriter com.ash.lake
 com.ash.lake.load.DeltaStore :: public java.lang.String com.ash.lake.load.DeltaStore.format()
 com.ash.lake.load.DeltaStore :: public java.util.List<com.ash.lake.spi.DateChange> com.ash.lake.load.DeltaStore.deleteDates(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,java.util.Set<java.time.LocalDate>,boolean) throws java.io.IOException
 com.ash.lake.load.DeltaStore :: public java.util.List<com.ash.lake.spi.DateChange> com.ash.lake.load.DeltaStore.undo(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,java.lang.String,boolean) throws java.io.IOException
+com.ash.lake.load.DeltaStore :: public java.util.List<com.ash.lake.spi.TableCommit> com.ash.lake.load.DeltaStore.history(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,int) throws java.io.IOException
 com.ash.lake.load.DeltaStore :: public java.util.List<com.ash.lake.spi.TableVersion> com.ash.lake.load.DeltaStore.versions(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.load.DeltaStore :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.load.DeltaStore.properties(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef)
+com.ash.lake.load.DeltaStore :: public java.util.Optional<com.ash.lake.spi.TableProtocol> com.ash.lake.load.DeltaStore.protocol(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef)
 com.ash.lake.load.DeltaStore :: public java.util.SortedMap<java.time.LocalDate, java.lang.Long> com.ash.lake.load.DeltaStore.dates(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.load.DeltaStore :: public static com.ash.lake.load.DeltaStore com.ash.lake.load.DeltaStore.create()
 com.ash.lake.load.DeltaStore :: public static final java.lang.String com.ash.lake.load.DeltaStore.FORMAT
@@ -798,8 +802,10 @@ com.ash.lake.load.IcebergStore :: public com.ash.lake.spi.TableWriter com.ash.la
 com.ash.lake.load.IcebergStore :: public java.lang.String com.ash.lake.load.IcebergStore.format()
 com.ash.lake.load.IcebergStore :: public java.util.List<com.ash.lake.spi.DateChange> com.ash.lake.load.IcebergStore.deleteDates(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,java.util.Set<java.time.LocalDate>,boolean) throws java.io.IOException
 com.ash.lake.load.IcebergStore :: public java.util.List<com.ash.lake.spi.DateChange> com.ash.lake.load.IcebergStore.undo(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,java.lang.String,boolean) throws java.io.IOException
+com.ash.lake.load.IcebergStore :: public java.util.List<com.ash.lake.spi.TableCommit> com.ash.lake.load.IcebergStore.history(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,int) throws java.io.IOException
 com.ash.lake.load.IcebergStore :: public java.util.List<com.ash.lake.spi.TableVersion> com.ash.lake.load.IcebergStore.versions(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.load.IcebergStore :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.load.IcebergStore.properties(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
+com.ash.lake.load.IcebergStore :: public java.util.Optional<com.ash.lake.spi.TableProtocol> com.ash.lake.load.IcebergStore.protocol(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.load.IcebergStore :: public java.util.SortedMap<java.time.LocalDate, java.lang.Long> com.ash.lake.load.IcebergStore.dates(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.load.IcebergStore :: public static com.ash.lake.load.IcebergStore com.ash.lake.load.IcebergStore.create()
 com.ash.lake.load.IcebergStore :: public static final java.lang.String com.ash.lake.load.IcebergStore.FORMAT
@@ -1504,6 +1510,19 @@ com.ash.lake.spi.Storage :: public default void com.ash.lake.spi.Storage.put(jav
 com.ash.lake.spi.StorageProvider :: public abstract com.ash.lake.spi.Storage com.ash.lake.spi.StorageProvider.storage(java.lang.String)
 com.ash.lake.spi.StorageProvider :: public abstract java.lang.String com.ash.lake.spi.StorageProvider.scheme()
 com.ash.lake.spi.StorageProvider :: public default boolean com.ash.lake.spi.StorageProvider.memoryOnly()
+com.ash.lake.spi.TableCommit :: public com.ash.lake.spi.TableCommit(long,java.time.Instant,java.lang.String,java.util.Map<java.lang.String, java.lang.String>,java.util.Map<java.lang.String, java.lang.String>,java.lang.String)
+com.ash.lake.spi.TableCommit :: public com.ash.lake.spi.TableVersion com.ash.lake.spi.TableCommit.asVersion()
+com.ash.lake.spi.TableCommit :: public final boolean com.ash.lake.spi.TableCommit.equals(java.lang.Object)
+com.ash.lake.spi.TableCommit :: public final int com.ash.lake.spi.TableCommit.hashCode()
+com.ash.lake.spi.TableCommit :: public final java.lang.String com.ash.lake.spi.TableCommit.toString()
+com.ash.lake.spi.TableCommit :: public java.lang.String com.ash.lake.spi.TableCommit.engine()
+com.ash.lake.spi.TableCommit :: public java.lang.String com.ash.lake.spi.TableCommit.operation()
+com.ash.lake.spi.TableCommit :: public java.time.Instant com.ash.lake.spi.TableCommit.committed()
+com.ash.lake.spi.TableCommit :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.spi.TableCommit.metrics()
+com.ash.lake.spi.TableCommit :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.spi.TableCommit.parameters()
+com.ash.lake.spi.TableCommit :: public long com.ash.lake.spi.TableCommit.version()
+com.ash.lake.spi.TableCommit :: public static java.util.List<com.ash.lake.spi.TableCommit> com.ash.lake.spi.TableCommit.newest(java.util.List<com.ash.lake.spi.TableCommit>,int)
+com.ash.lake.spi.TableCommit :: public static void com.ash.lake.spi.TableCommit.checkNewest(int)
 com.ash.lake.spi.TableProperties :: public static com.ash.lake.spi.TableProperties$Effective com.ash.lake.spi.TableProperties.effective(java.util.Map<java.lang.String, java.lang.String>)
 com.ash.lake.spi.TableProperties :: public static final java.lang.String com.ash.lake.spi.TableProperties.APPEND_ONLY
 com.ash.lake.spi.TableProperties :: public static final java.lang.String com.ash.lake.spi.TableProperties.RETENTION_HOURS
@@ -1517,6 +1536,19 @@ com.ash.lake.spi.TableProperties$Effective :: public final int com.ash.lake.spi.
 com.ash.lake.spi.TableProperties$Effective :: public final java.lang.String com.ash.lake.spi.TableProperties$Effective.toString()
 com.ash.lake.spi.TableProperties$Effective :: public java.lang.Long com.ash.lake.spi.TableProperties$Effective.retentionHours()
 com.ash.lake.spi.TableProperties$Effective :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.spi.TableProperties$Effective.named()
+com.ash.lake.spi.TableProtocol :: public boolean com.ash.lake.spi.TableProtocol.applicable()
+com.ash.lake.spi.TableProtocol :: public com.ash.lake.spi.TableProtocol(boolean,int,int,java.util.List<java.lang.String>,java.util.List<java.lang.String>,java.lang.String)
+com.ash.lake.spi.TableProtocol :: public final boolean com.ash.lake.spi.TableProtocol.equals(java.lang.Object)
+com.ash.lake.spi.TableProtocol :: public final int com.ash.lake.spi.TableProtocol.hashCode()
+com.ash.lake.spi.TableProtocol :: public final java.lang.String com.ash.lake.spi.TableProtocol.toString()
+com.ash.lake.spi.TableProtocol :: public int com.ash.lake.spi.TableProtocol.readerVersion()
+com.ash.lake.spi.TableProtocol :: public int com.ash.lake.spi.TableProtocol.writerVersion()
+com.ash.lake.spi.TableProtocol :: public java.lang.String com.ash.lake.spi.TableProtocol.words()
+com.ash.lake.spi.TableProtocol :: public java.util.List<java.lang.String> com.ash.lake.spi.TableProtocol.readerFeatures()
+com.ash.lake.spi.TableProtocol :: public java.util.List<java.lang.String> com.ash.lake.spi.TableProtocol.writerFeatures()
+com.ash.lake.spi.TableProtocol :: public static com.ash.lake.spi.TableProtocol com.ash.lake.spi.TableProtocol.delta(int,int,java.util.Collection<java.lang.String>,java.util.Collection<java.lang.String>)
+com.ash.lake.spi.TableProtocol :: public static com.ash.lake.spi.TableProtocol com.ash.lake.spi.TableProtocol.iceberg(int)
+com.ash.lake.spi.TableProtocol :: public static com.ash.lake.spi.TableProtocol com.ash.lake.spi.TableProtocol.notApplicable(java.lang.String)
 com.ash.lake.spi.TableRef :: public com.ash.lake.spi.TableRef(java.lang.String,java.lang.String,java.lang.String)
 com.ash.lake.spi.TableRef :: public final boolean com.ash.lake.spi.TableRef.equals(java.lang.Object)
 com.ash.lake.spi.TableRef :: public final int com.ash.lake.spi.TableRef.hashCode()
@@ -1537,7 +1569,9 @@ com.ash.lake.spi.TableStore :: public abstract java.util.List<com.ash.lake.spi.D
 com.ash.lake.spi.TableStore :: public abstract java.util.List<com.ash.lake.spi.DateChange> com.ash.lake.spi.TableStore.undo(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,java.lang.String,boolean) throws java.io.IOException
 com.ash.lake.spi.TableStore :: public abstract java.util.List<com.ash.lake.spi.TableVersion> com.ash.lake.spi.TableStore.versions(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.spi.TableStore :: public abstract java.util.SortedMap<java.time.LocalDate, java.lang.Long> com.ash.lake.spi.TableStore.dates(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
+com.ash.lake.spi.TableStore :: public default java.util.List<com.ash.lake.spi.TableCommit> com.ash.lake.spi.TableStore.history(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef,int) throws java.io.IOException
 com.ash.lake.spi.TableStore :: public default java.util.Map<java.lang.String, java.lang.String> com.ash.lake.spi.TableStore.properties(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
+com.ash.lake.spi.TableStore :: public default java.util.Optional<com.ash.lake.spi.TableProtocol> com.ash.lake.spi.TableStore.protocol(com.ash.lake.LakeRuntime,com.ash.lake.spi.TableRef) throws java.io.IOException
 com.ash.lake.spi.TableVersion :: public com.ash.lake.spi.TableVersion(long,java.time.Instant)
 com.ash.lake.spi.TableVersion :: public final boolean com.ash.lake.spi.TableVersion.equals(java.lang.Object)
 com.ash.lake.spi.TableVersion :: public final int com.ash.lake.spi.TableVersion.hashCode()

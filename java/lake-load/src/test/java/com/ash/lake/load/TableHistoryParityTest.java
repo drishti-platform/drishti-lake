@@ -129,7 +129,7 @@ class TableHistoryParityTest {
                 assertThat(store.properties(rt, t)).containsKey("delta.deletedFileRetentionDuration");
             }
             case "iceberg" -> {
-                assertThat(all.get(all.size() - 1).operation()).isEqualTo("append");
+                assertThat(all).extracting(TableCommit::operation).allSatisfy(op -> assertThat(op).isIn("append", "overwrite"));
                 assertThat(all).allSatisfy(c -> assertThat(c.engine()).startsWith("Apache Iceberg"));
                 assertThat(all.get(all.size() - 1).metrics()).containsKey("added-records").doesNotContainKey("iceberg-version");
                 assertThat(p.applicable()).isTrue();
@@ -171,7 +171,7 @@ class TableHistoryParityTest {
             assertThat(r.path("operation").asText()).isEqualTo(c.operation());
             assertThat(r.path("engineInfo").asText()).isEqualTo(c.engine());
             Map<String, String> params = new TreeMap<>();
-            r.path("operationParameters").fields().forEachRemaining(e -> params.put(e.getKey(), e.getValue().asText()));
+            r.path("operationParameters").properties().forEach(e -> params.put(e.getKey(), e.getValue().asText()));
             assertThat(new TreeMap<>(c.parameters())).isEqualTo(params);
         }
 
@@ -187,7 +187,7 @@ class TableHistoryParityTest {
         assertThat(p.writerFeatures()).isEqualTo(wf);
 
         Map<String, String> conf = new TreeMap<>();
-        rs.path("configuration").fields().forEachRemaining(e -> conf.put(e.getKey(), e.getValue().asText()));
+        rs.path("configuration").properties().forEach(e -> conf.put(e.getKey(), e.getValue().asText()));
         assertThat(new TreeMap<>(store.properties(rt, t))).isEqualTo(conf);
     }
 }

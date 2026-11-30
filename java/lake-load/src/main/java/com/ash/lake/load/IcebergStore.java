@@ -34,6 +34,8 @@ import com.ash.lake.spi.Columns;
 import com.ash.lake.spi.DateChange;
 import com.ash.lake.spi.RowScan;
 import com.ash.lake.spi.ScanRequest;
+import com.ash.lake.spi.TableCommit;
+import com.ash.lake.spi.TableProtocol;
 import com.ash.lake.spi.TableRef;
 import com.ash.lake.spi.TableStore;
 import com.ash.lake.spi.TableVersion;
@@ -116,18 +118,35 @@ public final class IcebergStore implements TableStore {
         return StoreScans.dates(runtime, FORMAT, table);
     }
 
-    /** The snapshots of the table's history (the snapshot log of its main branch), oldest first: a snapshot's id and when it became current. */
+    /**
+     * The snapshots of the table's history (the snapshot log of its main branch), oldest first: a snapshot's id and when it became current
+     * ({@link com.ash.lake.iceberg.table.IcebergHistory}).
+     */
     @Override
     public List<TableVersion> versions(LakeRuntime runtime, TableRef table) throws IOException {
+        List<TableVersion> out = new ArrayList<>();
+        commits(runtime, table).ifPresent(l -> l.forEach(c -> out.add(c.asVersion())));
+        return out;
+    }
+
+    /** The newest snapshots of the main branch's log, newest first, with their operation, summary and engine, through iceberg-core. */
+    @Override
+    public List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
+        TableCommit.checkNewest(newest);
+        return TableCommit.newest(commits(runtime, table).orElse(List.of()), newest);
+    }
+
+    private static Optional<List<TableCommit>> commits(LakeRuntime runtime, TableRef table) throws IOException {
         try (Catalog c = catalog(runtime, table)) {
-            List<TableVersion> out = new ArrayList<>();
-            Optional<com.ash.lake.iceberg.Table> found = c.load(table.table());
-            if (found.isPresent()) {
-                for (var e : found.get().metadata().snapshotLog()) {
-                    out.add(new TableVersion(e.snapshotId(), java.time.Instant.ofEpochMilli(e.timestampMs())));
-                }
-            }
-            return out;
+            return c.load(table.table()).map(t -> com.ash.lake.iceberg.table.IcebergHistory.commits(t.metadata()));
+        }
+    }
+
+    /** The table's format version (empty: no table). */
+    @Override
+    public Optional<TableProtocol> protocol(LakeRuntime runtime, TableRef table) throws IOException {
+        try (Catalog c = catalog(runtime, table)) {
+            return c.load(table.table()).map(t -> com.ash.lake.iceberg.table.IcebergHistory.protocol(t.metadata()));
         }
     }
 

@@ -25,6 +25,8 @@ import com.ash.lake.spi.DateChange;
 import com.ash.lake.spi.Row;
 import com.ash.lake.spi.RowScan;
 import com.ash.lake.spi.ScanRequest;
+import com.ash.lake.spi.TableCommit;
+import com.ash.lake.spi.TableProtocol;
 import com.ash.lake.spi.TableRef;
 import com.ash.lake.spi.TableStore;
 import com.ash.lake.spi.TableVersion;
@@ -54,6 +56,12 @@ import java.util.function.Predicate;
 public final class FilesStore implements TableStore {
 
     public static final String FORMAT = "files";
+
+    /** The writer of every files commit, as a history names it ({@link #history}). */
+    public static final String ENGINE = "Drishti Lake files store";
+
+    /** Why a files table has no protocol. */
+    static final String NO_PROTOCOL = "a files table is plain JSON Lines day files and their log, with no reader or writer versions";
 
     /** The columns every table of this store has (first, in this order). */
     public static final Columns BASE = Columns.of(List.of(new Column("id", ColumnType.STRING), new Column("business_date", ColumnType.DATE),
@@ -150,9 +158,40 @@ public final class FilesStore implements TableStore {
     public List<TableVersion> versions(LakeRuntime runtime, TableRef table) throws IOException {
         List<TableVersion> out = new ArrayList<>();
         for (FilesLog.Commit c : new FilesLog(domainDir(runtime, table), table.table()).commits()) {
-            out.add(new TableVersion(c.version(), java.time.Instant.ofEpochMilli(c.at())));
+            out.add(commit(c).asVersion());
         }
         return out;
+    }
+
+    /**
+     * The log's newest commits, newest first: the operation ({@code replace}, {@code append}, {@code delete}, {@code undo},
+     * {@code retention}), its parameters ({@code date}, {@code loads}, {@code batch}) and metrics ({@code rows}), written by {@link #ENGINE}.
+     */
+    @Override
+    public List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
+        TableCommit.checkNewest(newest);
+        List<TableCommit> all = new ArrayList<>();
+        for (FilesLog.Commit c : new FilesLog(domainDir(runtime, table), table.table()).commits()) {
+            all.add(commit(c));
+        }
+        return TableCommit.newest(all, newest);
+    }
+
+    /** A files table has no protocol (plain JSON Lines and its log): not applicable, in words; empty for an absent table. */
+    @Override
+    public java.util.Optional<TableProtocol> protocol(LakeRuntime runtime, TableRef table) throws IOException {
+        return exists(runtime, table) ? java.util.Optional.of(TableProtocol.notApplicable(NO_PROTOCOL)) : java.util.Optional.empty();
+    }
+
+    private static TableCommit commit(FilesLog.Commit c) {
+        Map<String, String> parameters = new LinkedHashMap<>();
+        parameters.put("date", c.date().toString());
+        parameters.put("loads", String.join(",", c.loads()));
+        if (c.batch() != null) {
+            parameters.put("batch", c.batch());
+        }
+        return new TableCommit(c.version(), java.time.Instant.ofEpochMilli(c.at()), c.op(), parameters, Map.of("rows", String.valueOf(c.rows())),
+                ENGINE);
     }
 
     /**
@@ -168,7 +207,7 @@ public final class FilesStore implements TableStore {
         FilesLog log = new FilesLog(domainDir(runtime, table), table.table());
         List<FilesLog.Commit> commits = log.commits();
         List<TableVersion> versions = new ArrayList<>();
-        commits.forEach(c -> versions.add(new TableVersion(c.version(), java.time.Instant.ofEpochMilli(c.at()))));
+        commits.forEach(c -> versions.add(commit(c).asVersion()));
         TableVersion at = asOf.resolve(versions);
         if (at == null) {
             throw new IOException(asOf.missing(domainDir(runtime, table) + "/" + table.table()));
@@ -264,7 +303,7 @@ public final class FilesStore implements TableStore {
         long version = Long.MAX_VALUE;
         if (!asOf.latest() && !commits.isEmpty()) {
             List<TableVersion> versions = new ArrayList<>();
-            commits.forEach(c -> versions.add(new TableVersion(c.version(), java.time.Instant.ofEpochMilli(c.at()))));
+            commits.forEach(c -> versions.add(commit(c).asVersion()));
             TableVersion at = asOf.resolve(versions);
             version = at == null ? -1 : at.version();
         }
