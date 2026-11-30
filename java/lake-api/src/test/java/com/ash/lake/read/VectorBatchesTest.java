@@ -13,7 +13,7 @@
  *
  * See the LICENSE file in the root of this repository for the full terms.
  */
-package com.ash.lake.delta.table;
+package com.ash.lake.read;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,7 +30,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
-/** A page's records asked at once read their file's vector columns once, each gets its own vectors, a failure reaches every asker. */
+/** A page's records asked at once read their file's vector columns once, each gets its own vectors, a failure reaches every asker (the public
+ * {@code com.ash.lake.read.VectorBatches} since Lake 0.9.4: a host reads through it, never a copy of its own). */
 class VectorBatchesTest {
 
     private static Map<String, Map<String, double[]>> vectors(Set<String> ids) {

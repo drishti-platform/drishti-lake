@@ -479,6 +479,7 @@ public final class TckRunner {
                 case "dates" -> store.dates(RT, t);   // lake-only
                 case "versions" -> store.versions(RT, t).size() + " versions";   // lake-only
                 case "properties" -> com.ash.lake.spi.TableProperties.effective(store.properties(RT, t)).named();   // lake-only: the product's two, as the store holds them
+                case "stats-columns" -> "stats columns: " + store.properties(RT, t).getOrDefault("delta.dataSkippingStatsColumns", "none");   // lake-only: Delta's statistics columns (Lake 0.9.4: the Java loader's and the Python path's one rule)
                 case "history" -> history(store, t, Integer.parseInt(a[5]));   // lake-only: the Lake API's history, in the words every store shares
                 case "protocol" -> store.protocol(RT, t).map(p -> p.words().isBlank() ? "protocol: no words" : "protocol: stated in words").orElse("protocol: no table");   // lake-only: its values per store are L-T4's
                 case "scan-at" -> scanAt(store, t, a[5], a.length > 6 && a[6].equals("time"));   // lake-only

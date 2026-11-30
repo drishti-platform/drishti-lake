@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# from: ManyDatesOneCommitTest (Lake 0.9.4): a load of three business dates is ONE commit on every store (the table moves once: one
+# version, a history of one); a replace of two of the dates is one more commit and leaves the third date as it was
+inputs:
+  pv.2026-10-20.jsonl: {pv: {n: 10, scenarios: 2, seed: 1, start: '2026-10-20'}}
+  pv.2026-10-21.jsonl: {pv: {n: 10, scenarios: 2, seed: 2, start: '2026-10-21'}}
+  pv.2026-10-22.jsonl: {pv: {n: 10, scenarios: 2, seed: 3, start: '2026-10-22'}}
+  again/pv.2026-10-21.jsonl: {pv: {n: 6, scenarios: 2, seed: 21, start: '2026-10-21'}}
+  again/pv.2026-10-22.jsonl: {pv: {n: 6, scenarios: 2, seed: 22, start: '2026-10-22'}}
+configs:
+  main: |
+    source: {files: '${in}/pv.*.jsonl', id: POSITION_ID, promote: [DESK, QUANTITY], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+  again: |
+    source: {files: '${in}/again/*', id: POSITION_ID, promote: [DESK, QUANTITY], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+steps:
+  - load: {config: main}
+  - store: [versions, '${store}', '${lake}', risk, scenario-pv]
+  - store: [history, '${store}', '${lake}', risk, scenario-pv, '10']
+  - load: {config: again}
+  - store: [versions, '${store}', '${lake}', risk, scenario-pv]
+  - store: [dates, '${store}', '${lake}', risk, scenario-pv]
+tables: [risk/scenario-pv]

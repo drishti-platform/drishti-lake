@@ -22,6 +22,7 @@ load/future-date-refused
 load/lake-folder-refused
 load/loader-rows
 load/loader-rows-stored-vectors
+load/many-dates-one-commit
 load/new-promoted-column
 load/overwrite-partitions
 load/rerun-replaces-the-date
@@ -40,6 +41,7 @@ modes/dry-run-date-from-and-mode
 modes/key-override
 names/ready-file-business-date
 names/special-characters
+properties/delta-statistics-columns
 properties/retention-and-append-only
 read/all-rows-in-file-order
 read/as-of-before-first-commit

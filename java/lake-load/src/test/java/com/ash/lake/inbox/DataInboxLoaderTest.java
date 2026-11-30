@@ -93,8 +93,8 @@ class DataInboxLoaderTest {
         Cycle.Report first = inbox.cycle("test");
         assertThat(first.files()).as(first.toString()).hasSize(3).allMatch(o -> o.outcome().equals("loaded"));
         Path table = f.lake.resolve("demo/trade");
-        assertThat(log(table)).containsExactly("00000000000000000000.json", "00000000000000000001.json");
-        assertThat(first.files().get(0).versions()).containsEntry("2026-11-02", 0L).containsEntry("2026-11-03", 1L);
+        assertThat(log(table)).as("the two dates of one load: one commit").containsExactly("00000000000000000000.json");
+        assertThat(first.files().get(0).versions()).containsEntry("2026-11-02", 0L).containsEntry("2026-11-03", 0L);
         assertThat(first.files().get(0).rows()).isEqualTo(6);
         assertThat(f.signals).extracting(Signal.Landed::date, Signal.Landed::rows).containsExactly(
                 org.assertj.core.groups.Tuple.tuple(LocalDate.parse("2026-11-02"), 3L), org.assertj.core.groups.Tuple.tuple(LocalDate.parse("2026-11-03"), 3L));
@@ -120,7 +120,7 @@ class DataInboxLoaderTest {
         assertThat(last.files()).extracting(Cycle.FileOutcome::file, Cycle.FileOutcome::outcome).containsExactlyInAnyOrder(
                 org.assertj.core.groups.Tuple.tuple("trades-a.2026-11-02.jsonl", "duplicate"),
                 org.assertj.core.groups.Tuple.tuple("trades-bad.2026-11-02.jsonl", "failed"));
-        assertThat(log(table)).as("nothing committed by the failed load").hasSize(2);
+        assertThat(log(table)).as("nothing committed by the failed load").hasSize(1);
         JsonNode failed = Fixture.JSON.readTree(f.root.resolve("failed/2026-11-03").toFile().listFiles()[0].toPath()
                 .resolve("trades-bad.2026-11-02.jsonl.failed.json").toFile());
         assertThat(failed.path("reason").asText()).as(failed.toPrettyString()).isNotBlank();

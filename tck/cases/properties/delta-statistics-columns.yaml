@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# Lake 0.9.4: a new Delta table names its statistics columns (delta.dataSkippingStatsColumns), the same on the Java loader and the
+# Python path: every scalar column but the document and the partition columns (the id, the promoted values, the load columns); a list
+# or vector column keeps none. Delta's own property: the case runs on Delta (and the Python row), the other stores have no such property
+stores: [delta]
+inputs:
+  pv.2026-10-27.jsonl: {pv: {n: 8, scenarios: 2, seed: 1}}
+config: |
+  source:
+    files: '${in}/*'
+    id: POSITION_ID
+    promote: [DESK, QUANTITY, CCY]
+    vectors: [SCENARIO_PV]
+    partition-by: [LEGAL_ENTITY]
+  target:
+    format: ${store}
+    path: '${lake}/risk/scenario-pv'
+    domain: risk
+    kind: scenario-pv
+steps:
+  - load: []
+  - store: [stats-columns, '${store}', '${lake}', risk, scenario-pv]
+tables: [risk/scenario-pv]

@@ -155,12 +155,12 @@ class InboxStatusTest {
         Map<String, Object> last = list(after.get("lastCycles")).get(0);
         assertThat(last).containsEntry("outcome", "loaded").containsEntry("label", "loaded").containsEntry("time", "15:00");
         assertThat((String) last.get("text")).isEqualTo("2 files · demo-pack/trade · 2026-11-02, 2026-11-03 · 3 rows · 0 rejects · 0 s");
-        assertThat((String) last.get("versionsText")).isEqualTo("demo-pack/trade v10, v11");
+        assertThat((String) last.get("versionsText")).isEqualTo("demo-pack/trade v10");
         assertThat(f.tree("outbox")).anyMatch(p -> p.endsWith("/loads/load-plan.json"));
         JsonNode plan = Fixture.JSON.readTree(Files.readString(f.root.resolve(f.tree("outbox").stream()
                 .filter(p -> p.endsWith("/loads/load-plan.json")).findFirst().orElseThrow().replace("RUN", r.run()))));
         assertThat(plan.path("tables").get(0).path("state").asText()).isEqualTo("committed");
-        assertThat(plan.path("tables").get(0).path("versions").path("2026-11-03").asLong()).isEqualTo(11L);
+        assertThat(plan.path("tables").get(0).path("versions").path("2026-11-03").asLong()).isEqualTo(10L);
     }
 
     @Test

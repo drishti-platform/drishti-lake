@@ -19,12 +19,12 @@
   <parent>
     <groupId>com.ash.lake</groupId>
     <artifactId>lake-bom</artifactId>
-    <version>0.9.3-SNAPSHOT</version>
+    <version>0.9.4-SNAPSHOT</version>
     <relativePath>lake-bom/pom.xml</relativePath>
   </parent>
   <groupId>com.ash.lake</groupId>
   <artifactId>lake-parent</artifactId>
-  <version>0.9.3-SNAPSHOT</version>
+  <version>0.9.4-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>Drishti Lake (reactor)</name>
 

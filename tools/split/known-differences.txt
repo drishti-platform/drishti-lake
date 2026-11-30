@@ -3,3 +3,33 @@
 undo/undo-a-replace-restores-the-date@iceberg L9: the command-line undo reaches Iceberg tables (the host's undid Delta only from the command line, and its Iceberg undo of a replace committed a REPLACE that iceberg-core refuses once rows are restored: now an overwrite); equal to the Delta case
 undo/undo-a-replace-restores-the-date@iceberg~mem L9: as the local case (the memory row)
 undo/undo-a-replace-restores-the-date@iceberg~s3 L9: as the local case (the S3 row)
+delete/whole-dates@delta Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+delete/whole-dates@delta~mem as the local case (the memory row)
+delete/whole-dates@delta~s3 as the local case (the S3 row)
+delete/whole-dates@iceberg Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+delete/whole-dates@iceberg~mem as the local case (the memory row)
+delete/whole-dates@iceberg~s3 as the local case (the S3 row)
+inputs/gzip-zstd-and-members@delta Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+inputs/gzip-zstd-and-members@delta~mem as the local case (the memory row)
+inputs/gzip-zstd-and-members@delta~s3 as the local case (the S3 row)
+inputs/gzip-zstd-and-members@iceberg Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+inputs/gzip-zstd-and-members@iceberg~mem as the local case (the memory row)
+inputs/gzip-zstd-and-members@iceberg~s3 as the local case (the S3 row)
+inputs/tar-by-table-and-date@delta Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+inputs/tar-by-table-and-date@delta~mem as the local case (the memory row)
+inputs/tar-by-table-and-date@delta~s3 as the local case (the S3 row)
+inputs/tar-by-table-and-date@iceberg Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+inputs/tar-by-table-and-date@iceberg~mem as the local case (the memory row)
+inputs/tar-by-table-and-date@iceberg~s3 as the local case (the S3 row)
+load/two-dates@delta Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+load/two-dates@delta~mem as the local case (the memory row)
+load/two-dates@delta~s3 as the local case (the S3 row)
+load/two-dates@iceberg Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+load/two-dates@iceberg~mem as the local case (the memory row)
+load/two-dates@iceberg~s3 as the local case (the S3 row)
+retention/max-rows@delta Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+retention/max-rows@delta~mem as the local case (the memory row)
+retention/max-rows@delta~s3 as the local case (the S3 row)
+retention/max-rows@iceberg Lake 0.9.4: a load of several business dates is ONE commit (the summary's commit.commits 1, was one a date); rows, dates and tables unchanged
+retention/max-rows@iceberg~mem as the local case (the memory row)
+retention/max-rows@iceberg~s3 as the local case (the S3 row)

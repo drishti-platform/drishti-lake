@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The loader end to end on local disk: one commit per date, a re-run replacing the date, a load stopped before its commit leaving the
+ * The loader end to end on local disk: one commit per load (every date of it), a re-run replacing the date, a load stopped before its commit leaving the
  * table as it was, rejects, and identical tables whatever the input's form (one file, ranges of it, gzip, several gzip members, many gzip
  * files, zstd), the thread counts and the memory budget (a tiny one spills every few rows).
  */
@@ -71,19 +71,19 @@ class LakeLoadTest {
     }
 
     @Test
-    void eachDateIsOneCommitAndARerunReplacesTheDate() throws Exception {
+    void aLoadOfTwoDatesIsOneCommitAndARerunReplacesTheDate() throws Exception {
         List<String> lines = PvData.lines(400, 40, 2, 1);
         Path in = PvData.byDate(tmp.resolve("in"), lines);
         for (String format : List.of("delta", "iceberg")) {
             Path lake = lake("lake-" + format);
             JsonNode s = load(tmp, PvData.config(in.toString(), lake.toString(), format));
             assertThat(s.path("exit").asInt()).as(s.path("said").asText() + s.path("error").asText()).isZero();
-            assertThat(s.path("commit").path("commits").asInt()).isEqualTo(2);
+            assertThat(s.path("commit").path("commits").asInt()).as("both dates in one commit").isEqualTo(1);
             assertThat(s.path("rows").path("2026-10-27").asLong()).isEqualTo(200);
             Map<String, Map<String, Object>> first = dump(format, lake);
             assertThat(first).hasSize(400);
             if (format.equals("delta")) {
-                assertThat(Files.list(lake.resolve("risk/scenario-pv/_delta_log")).filter(p -> p.toString().endsWith(".json")).count()).isEqualTo(2);
+                assertThat(Files.list(lake.resolve("risk/scenario-pv/_delta_log")).filter(p -> p.toString().endsWith(".json")).count()).isEqualTo(1);
             }
 
             // the second date again with other values: only that date changes, in one more commit
@@ -102,7 +102,7 @@ class LakeLoadTest {
                 }
             });
             if (format.equals("delta")) {
-                assertThat(Files.list(lake.resolve("risk/scenario-pv/_delta_log")).filter(p -> p.toString().endsWith(".json")).count()).isEqualTo(3);
+                assertThat(Files.list(lake.resolve("risk/scenario-pv/_delta_log")).filter(p -> p.toString().endsWith(".json")).count()).isEqualTo(2);
             }
         }
     }

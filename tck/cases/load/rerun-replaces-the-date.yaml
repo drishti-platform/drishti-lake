@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
-# from: LakeLoadTest.eachDateIsOneCommitAndARerunReplacesTheDate (second load)
+# from: LakeLoadTest.aLoadOfTwoDatesIsOneCommitAndARerunReplacesTheDate (second load)
 inputs:
   pv.2026-10-27.jsonl: {pv: {n: 30, scenarios: 3, seed: 1}}
   again/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 3, seed: 99}}

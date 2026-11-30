@@ -44,7 +44,7 @@ class CycleTest {
         assertThat(f.loads).as("one table, one loader run").hasSize(1);
         assertThat(r.files()).extracting(Cycle.FileOutcome::file, Cycle.FileOutcome::outcome).containsExactlyInAnyOrder(
                 org.assertj.core.groups.Tuple.tuple("trades-a.jsonl", "loaded"), org.assertj.core.groups.Tuple.tuple("trades-b.jsonl", "loaded"));
-        assertThat(r.files().get(0).versions()).containsEntry("2026-11-02", 10L).containsEntry("2026-11-03", 11L);
+        assertThat(r.files().get(0).versions()).containsEntry("2026-11-02", 10L).containsEntry("2026-11-03", 10L);
         assertThat(f.tree("outbox")).containsExactly("outbox/2026-11-03/RUN/loads/load-1.log", "outbox/2026-11-03/RUN/loads/load-1.route.json",
                 "outbox/2026-11-03/RUN/loads/load-1.summary.json", "outbox/2026-11-03/RUN/loads/load-1.yaml", "outbox/2026-11-03/RUN/loads/load-plan.json",
                 "outbox/2026-11-03/RUN/trades-a.jsonl", "outbox/2026-11-03/RUN/trades-a.jsonl.loaded.json", "outbox/2026-11-03/RUN/trades-a.jsonl.ready",

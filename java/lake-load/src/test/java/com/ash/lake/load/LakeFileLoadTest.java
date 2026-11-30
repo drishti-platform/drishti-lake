@@ -111,7 +111,7 @@ class LakeFileLoadTest {
         JsonNode first = LakeLoadTest.load(tmp, config(in), "target.batch-id=b1");
         assertThat(first.path("exit").asInt()).as(first.path("said").asText() + first.path("error").asText()).isZero();
         long after1 = commits(table);
-        assertThat(after1).isEqualTo(2);
+        assertThat(after1).as("both dates in one commit").isEqualTo(1);
 
         JsonNode again = LakeLoadTest.load(tmp, config(in), "target.batch-id=b1");          // the same file again: never twice
         assertThat(again.path("exit").asInt()).as(again.path("error").asText()).isZero();
@@ -120,9 +120,9 @@ class LakeFileLoadTest {
         Path in2 = PvData.byDate(tmp.resolve("in2"), PvData.lines(100, 10, 2, 7));
         JsonNode second = LakeLoadTest.load(tmp, config(in2), "target.batch-id=b2");      // another batch: added, nothing removed
         assertThat(second.path("exit").asInt()).as(second.path("error").asText()).isZero();
-        assertThat(commits(table)).isEqualTo(after1 + 2);
-        String last = Files.readString(table.resolve(String.format("_delta_log/%020d.json", after1 + 1)));
-        assertThat(last).doesNotContain("\"remove\"").contains("drishti-batch:b2:");
+        assertThat(commits(table)).isEqualTo(after1 + 1);
+        String last = Files.readString(table.resolve(String.format("_delta_log/%020d.json", after1)));
+        assertThat(last).doesNotContain("\"remove\"").contains("drishti-batch:b2:2026-10-27").contains("drishti-batch:b2:2026-10-28");
     }
 
     /**

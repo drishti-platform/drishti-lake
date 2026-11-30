@@ -185,8 +185,7 @@ final class Fixture {
                 }
                 if ((code == 0 || code == 2) && !extra.contains("--dry-run")) {
                     ObjectNode dates = s.putObject("commit").putObject("dates");
-                    long[] v = {10};
-                    perDate.forEach((d, n) -> dates.putObject(d).put("version", v[0]++).put("rows", n));
+                    perDate.forEach((d, n) -> dates.putObject(d).put("version", 10).put("rows", n));   // one commit for every date (Lake 0.9.4)
                 }
                 Files.writeString(Path.of(cfg.path("report").path("summary").asText()), s.toPrettyString());
                 Files.writeString(log, "loader: " + names + "\n" + (s.has("error") ? "lakeload: " + s.path("error").asText() + "\n" : ""));
