@@ -39,8 +39,9 @@ import java.util.Map;
 /**
  * The loader's writer into the files store: each writer thread's rows go to a part file in the table's log folder, one line per row
  * ({@code {"domain", "kind", "id", "date", "doc", "columns"}}, {@code columns} holding the table's typed columns: partition values,
- * promoted values, vectors and the load columns); the commit joins the parts in the loader's order (after the day's present lines, for an
- * append) into the date's next version ({@link FilesLog}) and publishes the day file. A new table's columns are this load's, as Delta
+ * promoted values, vectors and the load columns); the commit joins each date's parts in the loader's order (after the day's present
+ * lines, for an append) into that date's content and commits every date of the load in ONE log entry ({@link FilesLog#commitDays}), then
+ * publishes the day files. A new table's columns are this load's, as Delta
  * makes them; an existing table keeps its columns (a column the load brings is left out and reported) and gains the load columns.
  */
 final class FilesWriter implements TableWriter {
@@ -124,7 +125,7 @@ final class FilesWriter implements TableWriter {
     }
 
     @Override
-    public void begin(LocalDate date) {
+    public void begin(List<LocalDate> dates) {
     }
 
     @Override
@@ -211,7 +212,7 @@ final class FilesWriter implements TableWriter {
     }
 
     @Override
-    public long commit(LocalDate date, List<WrittenFile> files) throws IOException {
+    public long commit(java.util.SortedMap<LocalDate, List<WrittenFile>> files) throws IOException {
         if (columnsChanged) {
             if (created) {
                 log.properties(spec.properties());               // the table's properties, as a new Delta or Iceberg table's
@@ -222,57 +223,92 @@ final class FilesWriter implements TableWriter {
         }
         boolean append = spec.appends();
         Map<String, String> slice = spec.slice();
+        try {
+            while (true) {                                         // an append is built on each date's newest version, again if another writer moved one
+                List<FilesLog.Commit> all = log.commits();
+                List<FilesLog.Day> days = new ArrayList<>();
+                Map<LocalDate, Long> builtOn = new java.util.HashMap<>();
+                try {
+                    for (Map.Entry<LocalDate, List<WrittenFile>> e : files.entrySet()) {
+                        FilesLog.Day d = day(e.getKey(), e.getValue(), all, append, slice, builtOn);
+                        if (d != null) {
+                            days.add(d);
+                        }
+                    }
+                } catch (IOException | RuntimeException x) {
+                    dropContents(days);
+                    throw x;
+                }
+                if (days.isEmpty()) {
+                    return -1;                                     // nothing to add, nothing to remove
+                }
+                String op = append ? "append" : "replace";
+                List<FilesLog.Commit> c = append
+                        ? log.commitDays(op, spec.loadIds(), spec.batchId(), days, (d, now) -> (now == null ? -1 : now.version()) == builtOn.get(d))
+                        : log.commitDays(op, spec.loadIds(), null, days, (d, now) -> now == null || now.version() <= base);
+                if (c != null) {
+                    return c.get(0).version();
+                }
+                dropContents(days);
+                if (!append) {
+                    throw new LostReplace(spec.domain() + "/" + spec.table(), days.get(0).date());
+                }
+            }
+        } finally {
+            for (List<WrittenFile> l : files.values()) {
+                for (WrittenFile f : l) {
+                    Files.deleteIfExists((Path) f.handle());
+                }
+            }
+        }
+    }
+
+    /**
+     * One date's content for the load's commit: the date's present lines first for an append (the version it is built on recorded in
+     * {@code builtOn}), the lines a replace does not take out (another load's slice, the partitions it does not bring), then the load's
+     * parts in order; null when the date has nothing to add and nothing to remove.
+     */
+    private FilesLog.Day day(LocalDate date, List<WrittenFile> files, List<FilesLog.Commit> all, boolean append, Map<String, String> slice,
+            Map<LocalDate, Long> builtOn) throws IOException {
         java.util.Set<List<String>> parts = !append && spec.partitionsOnly() ? TableWriter.partitionsOf(files) : null;   // overwrite-partitions
         boolean keepOthers = !slice.isEmpty() || parts != null;    // a replace that leaves some of the date's lines
         if (files.isEmpty() && (append || !log.day(date).isFile())) {
-            return -1;                                             // nothing to add, or nothing to remove
+            return null;
         }
-        FilesLog.Commit c;
-        while (true) {                                             // an append is built on the date's newest version, again if another writer moved it
-            FilesLog.Commit latest = append || keepOthers ? log.latest(date) : null;
-            Place before = latest != null ? log.content(latest)                   // a day file without a log (written before it): its lines
-                    : (append || keepOthers) && log.day(date).isFile() ? log.day(date) : null;
-            Place content = null;
-            long rows = 0;
-            if (!files.isEmpty() || before != null && keepOthers) {
-                content = log.newContent();
-                try (OutputStream out = new BufferedOutputStream(content.out(), 1 << 16)) {
-                    if (before != null && append) {
-                        rows += before.countLines();
-                        before.copyTo(out);
-                    } else if (before != null) {
-                        rows += others(before, slice, parts, out); // the other loads' slices, the partitions this load does not bring
-                    }
-                    for (WrittenFile f : files) {
-                        Files.copy((Path) f.handle(), out);
-                        rows += f.rows();
-                    }
+        FilesLog.Commit latest = append || keepOthers ? log.at(all, date, Long.MAX_VALUE) : null;
+        builtOn.put(date, latest == null ? -1L : latest.version());
+        Place before = latest != null ? log.content(latest)                   // a day file without a log (written before it): its lines
+                : (append || keepOthers) && log.day(date).isFile() ? log.day(date) : null;
+        Place content = null;
+        long rows = 0;
+        if (!files.isEmpty() || before != null && keepOthers) {
+            content = log.newContent();
+            try (OutputStream out = new BufferedOutputStream(content.out(), 1 << 16)) {
+                if (before != null && append) {
+                    rows += before.countLines();
+                    before.copyTo(out);
+                } else if (before != null) {
+                    rows += others(before, slice, parts, out); // the other loads' slices, the partitions this load does not bring
                 }
-                if (rows == 0) {
-                    content.delete();
-                    content = null;                                // nothing left of the date
-                }
-            }
-            String op = append ? "append" : "replace";
-            c = append ? log.commit(date, op, spec.loadIds(), spec.batchId(), rows, content, latest == null ? -1 : latest.version())
-                    : log.commitSince(date, op, spec.loadIds(), null, rows, content, base);
-            if (c != null) {
-                break;
-            }
-            if (content != null) {
-                content.delete();
-            }
-            if (!append) {
                 for (WrittenFile f : files) {
-                    Files.deleteIfExists((Path) f.handle());
+                    Files.copy((Path) f.handle(), out);
+                    rows += f.rows();
                 }
-                throw new LostReplace(spec.domain() + "/" + spec.table(), date);
+            }
+            if (rows == 0) {
+                content.delete();
+                content = null;                                    // nothing left of the date
             }
         }
-        for (WrittenFile f : files) {
-            Files.deleteIfExists((Path) f.handle());
+        return new FilesLog.Day(date, rows, content);
+    }
+
+    private static void dropContents(List<FilesLog.Day> days) throws IOException {
+        for (FilesLog.Day d : days) {
+            if (d.content() != null) {
+                d.content().delete();
+            }
         }
-        return c.version();
     }
 
     /**

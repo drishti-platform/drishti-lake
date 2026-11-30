@@ -361,7 +361,7 @@ final class InboxStatus {
                     if (counted.add(key)) {                                     // the files of one load share its summary: counted once
                         rows += f.rows();
                         rejects += f.rejected();
-                        versions.add(t + " " + String.join(", ", f.versions().values().stream().map(v -> "v" + v).toList()));
+                        versions.add(t + " " + String.join(", ", f.versions().values().stream().distinct().map(v -> "v" + v).toList()));
                     }
                 }
             }

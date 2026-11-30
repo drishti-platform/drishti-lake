@@ -157,8 +157,8 @@ public final class FilesStore implements TableStore {
     @Override
     public List<TableVersion> versions(LakeRuntime runtime, TableRef table) throws IOException {
         List<TableVersion> out = new ArrayList<>();
-        for (FilesLog.Commit c : new FilesLog(domainDir(runtime, table), table.table()).commits()) {
-            out.add(commit(c).asVersion());
+        for (TableCommit c : byVersion(new FilesLog(domainDir(runtime, table), table.table()).commits())) {
+            out.add(c.asVersion());
         }
         return out;
     }
@@ -170,11 +170,7 @@ public final class FilesStore implements TableStore {
     @Override
     public List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
         TableCommit.checkNewest(newest);
-        List<TableCommit> all = new ArrayList<>();
-        for (FilesLog.Commit c : new FilesLog(domainDir(runtime, table), table.table()).commits()) {
-            all.add(commit(c));
-        }
-        return TableCommit.newest(all, newest);
+        return TableCommit.newest(byVersion(new FilesLog(domainDir(runtime, table), table.table()).commits()), newest);
     }
 
     /** A files table has no protocol (plain JSON Lines and its log): not applicable, in words; empty for an absent table. */
@@ -183,15 +179,28 @@ public final class FilesStore implements TableStore {
         return exists(runtime, table) ? java.util.Optional.of(TableProtocol.notApplicable(NO_PROTOCOL)) : java.util.Optional.empty();
     }
 
-    private static TableCommit commit(FilesLog.Commit c) {
-        Map<String, String> parameters = new LinkedHashMap<>();
-        parameters.put("date", c.date().toString());
-        parameters.put("loads", String.join(",", c.loads()));
-        if (c.batch() != null) {
-            parameters.put("batch", c.batch());
+    /**
+     * The log's commits, oldest first, one a version: a load's commit of several dates is one commit ({@code date}: its dates, comma
+     * separated; {@code rows}: theirs together).
+     */
+    static List<TableCommit> byVersion(List<FilesLog.Commit> commits) {
+        Map<Long, List<FilesLog.Commit>> by = new TreeMap<>();
+        for (FilesLog.Commit c : commits) {
+            by.computeIfAbsent(c.version(), k -> new ArrayList<>()).add(c);
         }
-        return new TableCommit(c.version(), java.time.Instant.ofEpochMilli(c.at()), c.op(), parameters, Map.of("rows", String.valueOf(c.rows())),
-                ENGINE);
+        List<TableCommit> out = new ArrayList<>(by.size());
+        for (List<FilesLog.Commit> same : by.values()) {
+            FilesLog.Commit c = same.get(0);
+            Map<String, String> parameters = new LinkedHashMap<>();
+            parameters.put("date", String.join(",", same.stream().map(x -> x.date().toString()).toList()));
+            parameters.put("loads", String.join(",", c.loads()));
+            if (c.batch() != null) {
+                parameters.put("batch", c.batch());
+            }
+            out.add(new TableCommit(c.version(), java.time.Instant.ofEpochMilli(c.at()), c.op(), parameters,
+                    Map.of("rows", String.valueOf(same.stream().mapToLong(FilesLog.Commit::rows).sum())), ENGINE));
+        }
+        return out;
     }
 
     /**
@@ -207,7 +216,7 @@ public final class FilesStore implements TableStore {
         FilesLog log = new FilesLog(domainDir(runtime, table), table.table());
         List<FilesLog.Commit> commits = log.commits();
         List<TableVersion> versions = new ArrayList<>();
-        commits.forEach(c -> versions.add(commit(c).asVersion()));
+        byVersion(commits).forEach(c -> versions.add(c.asVersion()));
         TableVersion at = asOf.resolve(versions);
         if (at == null) {
             throw new IOException(asOf.missing(domainDir(runtime, table) + "/" + table.table()));
@@ -303,7 +312,7 @@ public final class FilesStore implements TableStore {
         long version = Long.MAX_VALUE;
         if (!asOf.latest() && !commits.isEmpty()) {
             List<TableVersion> versions = new ArrayList<>();
-            commits.forEach(c -> versions.add(commit(c).asVersion()));
+            byVersion(commits).forEach(c -> versions.add(c.asVersion()));
             TableVersion at = asOf.resolve(versions);
             version = at == null ? -1 : at.version();
         }

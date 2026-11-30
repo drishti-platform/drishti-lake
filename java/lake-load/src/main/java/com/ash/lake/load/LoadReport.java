@@ -427,7 +427,7 @@ final class LoadReport {
         timings.put("readSeconds", Meter.round(readSeconds)).put("writeSeconds", Meter.round(writeSeconds)).put("totalSeconds", Meter.round(totalSeconds));
         if (!commits.isEmpty()) {
             ObjectNode c = s.putObject("commit");
-            c.put("commits", commits.size());
+            c.put("commits", commits.values().stream().filter(n -> n.has("version")).map(n -> n.path("version").asLong()).distinct().count());   // the load's one commit (Lake 0.9.4); a skipped date is none
             c.set("dates", JSON.valueToTree(commits));
             c.put("files", commits.values().stream().mapToLong(n -> n.path("files").asLong()).sum());
         }

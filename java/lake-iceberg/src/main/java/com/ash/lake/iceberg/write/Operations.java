@@ -124,10 +124,21 @@ public final class Operations {
 
     /**
      * What a replace is validated against: the snapshot its writer began on ({@code -1}: the table had none) and the rows it replaces
-     * ({@code where}: column = value, the business date and a shared table's slice; a column that is not text is left out of the filter,
-     * which then takes in more, never less).
+     * ({@code where}: column = value, a shared table's slice, or the business date; a column that is not text is left out of the filter,
+     * which then takes in more, never less), and the business dates it replaces ({@code dates}, ISO; empty: whatever {@code where} says),
+     * any one of them: a load of many dates is one replace (Lake 0.9.4).
      */
-    public record Since(long snapshotId, Map<String, String> where) {}
+    public record Since(long snapshotId, Map<String, String> where, List<String> dates) {
+
+        public Since {
+            dates = List.copyOf(dates);
+        }
+
+        /** A replace of the rows {@code where} names. */
+        public Since(long snapshotId, Map<String, String> where) {
+            this(snapshotId, where, List.of());
+        }
+    }
 
     /**
      * As {@link #replacePartitions(Table, Predicate, List, Map)}, validated when {@code since} is given: a data or delete file another
@@ -155,7 +166,8 @@ public final class Operations {
                 if (since.snapshotId() >= 0) {
                     o.validateFromSnapshot(since.snapshotId());
                 }
-                o.conflictDetectionFilter(filter(table.schema(), since.where())).validateNoConflictingData().validateNoConflictingDeletes();
+                o.conflictDetectionFilter(org.apache.iceberg.expressions.Expressions.and(filter(table.schema(), since.where()), anyDate(since.dates())))
+                        .validateNoConflictingData().validateNoConflictingDeletes();
             }
             try {
                 o.commit();
@@ -165,6 +177,16 @@ public final class Operations {
         }
         dropDeletes(table, p.deletes);
         return current(t);
+    }
+
+    /** The business date being any of {@code dates} (ISO), as an Iceberg filter; none: always true. */
+    private static org.apache.iceberg.expressions.Expression anyDate(List<String> dates) {
+        org.apache.iceberg.expressions.Expression e = dates.isEmpty() ? org.apache.iceberg.expressions.Expressions.alwaysTrue()
+                : org.apache.iceberg.expressions.Expressions.alwaysFalse();
+        for (String d : dates) {
+            e = org.apache.iceberg.expressions.Expressions.or(e, org.apache.iceberg.expressions.Expressions.equal("business_date", d));
+        }
+        return e;
     }
 
     /** {@code where} as an Iceberg filter: each text (or date) column equal to its value; any other column left out. */

@@ -56,8 +56,9 @@ import java.util.stream.Stream;
  *       runs when their share of {@code sort-buffer-mb} is full ({@link ParseWorker}, {@link Runs});</li>
  *   <li><b>write</b>: per business date, {@code writers} threads each merge one key range of the runs and write Parquet files
  *       ({@link DateWriter});</li>
- *   <li><b>commit</b>: ONE commit per business date, by this thread alone ({@link TableWriter#commit}): the date's new files in, its
- *       earlier files out. A load that fails or is stopped before a date's commit leaves that date as it was.</li>
+ *   <li><b>commit</b>: ONE commit for every business date of the load, by this thread alone ({@link TableWriter#commit}): the dates'
+ *       new files in, their earlier files out. The table moves once, however many dates the load brings (a history seed of 259 dates is
+ *       one version, not 259), and a load that fails or is stopped before its commit leaves the table as it was: no date of it is seen.</li>
  * </ol>
  *
  * <p>Rejects are counted by reason (lake build's reasons) and kept with where they were; more than {@code rejects.max-pct} of the
@@ -385,7 +386,7 @@ final class Loader {
         }
     }
 
-    /** The write and commit stages, one business date after another. */
+    /** The write stage, one business date after another, then the load's one commit of every date written. */
     private void write(List<ParseWorker> workers, Progress progress, TableWriter target) throws Exception {
         TreeMap<Integer, List<Runs.Run>> byDate = new TreeMap<>();
         for (ParseWorker w : workers) {
@@ -417,6 +418,7 @@ final class Loader {
         long t0 = System.nanoTime();
         try {
             int done = 0;
+            List<LocalDate> dates = new ArrayList<>();
             for (Map.Entry<Integer, List<Runs.Run>> e : byDate.entrySet()) {
                 LocalDate date = LocalDate.ofEpochDay(e.getKey());
                 if (target.appended(date)) {           // this batch's append of the date is committed already: never twice
@@ -427,24 +429,34 @@ final class Loader {
                     }
                     e.getValue().clear();
                     progress.done(++done, byDate.size());
-                    continue;
+                } else {
+                    dates.add(date);
                 }
+            }
+            if (dates.isEmpty()) {
+                report.writeSeconds = (System.nanoTime() - t0) / 1e9;
+                return;
+            }
+            target.begin(dates);
+            java.util.SortedMap<LocalDate, List<WrittenFile>> written = new TreeMap<>();
+            for (LocalDate date : dates) {
                 progress.phase("writing " + date);
-                target.begin(date);
-                List<Runs.Run> runs = fanIn(date, e.getValue());
-                e.setValue(runs);
-                List<WrittenFile> files = dw.write(date, runs, pool, mergeBuffer(runs), report.dropped(date));
-                long c0 = System.nanoTime();
-                long version = target.commit(date, files);
-                commit.rows.add(files.stream().mapToLong(WrittenFile::rows).sum());
-                commit.busy(c0);
-                report.committed(date, version, target.nativeVersion(version), files);
-                for (Runs.Run r : e.getValue()) {
+                List<Runs.Run> runs = fanIn(date, byDate.get((int) date.toEpochDay()));
+                byDate.put((int) date.toEpochDay(), runs);
+                written.put(date, dw.write(date, runs, pool, mergeBuffer(runs), report.dropped(date)));
+                for (Runs.Run r : runs) {
                     r.close();
                 }
-                e.getValue().clear();
+                runs.clear();
                 progress.done(++done, byDate.size());
             }
+            progress.phase("committing " + dates.size() + (dates.size() == 1 ? " date" : " dates") + " in one commit");
+            long c0 = System.nanoTime();
+            long version = target.commit(written);             // ONE commit of every date: the table moves once
+            commit.rows.add(written.values().stream().flatMap(List::stream).mapToLong(WrittenFile::rows).sum());
+            commit.busy(c0);
+            long nativeVersion = target.nativeVersion(version);
+            written.forEach((date, files) -> report.committed(date, version, nativeVersion, files));
         } finally {
             pool.shutdownNow();
         }

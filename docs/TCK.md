@@ -64,7 +64,7 @@ The SPI is in `com.ash.lake.spi` (module `lake-api`, which depends on the JDK an
 | Implement | When | Contract |
 |---|---|---|
 | `StorageProvider` / `Storage` | a new place to keep tables (Azure, GCS, a vendor's object store) | a scheme; list, status, ranged read, create, `createIfAbsent` (the commit primitive), delete |
-| `TableStore` | a new table format | `format()`, `capabilities()`, `exists`, `columns`, `dates`, `versions`, `scan` (with pushdown), `writer` (one commit per date), `deleteDates`, `undo`, `open` (the read API) |
+| `TableStore` | a new table format | `format()`, `capabilities()`, `exists`, `columns`, `dates`, `versions`, `scan` (with pushdown), `writer` (one commit per load, every date in it), `deleteDates`, `undo`, `open` (the read API) |
 
 Declare what the store cannot do with `Capabilities.allBut(capability, reason, ...)` (`Capability`: `LOAD_REPLACE`, `LOAD_APPEND`, `APPEND_BATCH_ONCE`, `SCAN`,
 `COLUMNS`, `DATES`, `DELETE_DATES`, `UNDO`, `TIME_TRAVEL`, `ATOMIC_COMMIT`, `SCHEMA_EVOLUTION`, `TYPED_LIST_COLUMNS`, `PROMOTED_COLUMNS`); a case of a missing

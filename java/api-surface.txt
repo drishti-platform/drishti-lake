@@ -28,6 +28,7 @@ class public abstract static interface com.ash.lake.inbox.ReadyRule$Facts
 class public abstract static interface com.ash.lake.inbox.Routes$Packs
 class public abstract static interface com.ash.lake.memory.MemoryLake$Cron
 class public abstract static interface com.ash.lake.memory.store.MemoryStorage$RoomMaker
+class public abstract static interface com.ash.lake.read.VectorBatches$Window
 class public abstract static interface com.ash.lake.spi.TableWriter$FileOut
 class public class com.ash.lake.LakeException extends java.lang.RuntimeException
 class public final class com.ash.lake.LakeOptions
@@ -78,6 +79,7 @@ class public final class com.ash.lake.memory.store.MemoryStoreFullException exte
 class public final class com.ash.lake.memory.store.MemoryStores
 class public final class com.ash.lake.read.Documents
 class public final class com.ash.lake.read.IdMaps
+class public final class com.ash.lake.read.VectorBatches
 class public final class com.ash.lake.spi.Capabilities
 class public final class com.ash.lake.spi.TableProperties
 class public final enum com.ash.lake.LakeError
@@ -1258,6 +1260,11 @@ com.ash.lake.read.TableSnapshot :: public abstract void com.ash.lake.read.TableS
 com.ash.lake.read.TableSnapshot :: public abstract void com.ash.lake.read.TableSnapshot.scanFile(java.time.LocalDate,int,java.util.List<java.lang.String>,com.ash.lake.spi.Expr,com.ash.lake.read.RowSink) throws java.io.IOException
 com.ash.lake.read.TableSnapshot :: public abstract void com.ash.lake.read.TableSnapshot.vectors(com.ash.lake.read.VectorRequest,com.ash.lake.read.VectorSink) throws java.io.IOException
 com.ash.lake.read.TableSnapshot :: public default java.util.List<com.ash.lake.read.DocumentField> com.ash.lake.read.TableSnapshot.documentFields()
+com.ash.lake.read.VectorBatches :: public com.ash.lake.read.VectorBatches()
+com.ash.lake.read.VectorBatches :: public com.ash.lake.read.VectorBatches(com.ash.lake.read.VectorBatches$Window)
+com.ash.lake.read.VectorBatches :: public java.util.Map<java.lang.String, double[]> com.ash.lake.read.VectorBatches.get(java.lang.String,java.lang.String,java.util.function.Function<java.util.Set<java.lang.String>, java.util.Map<java.lang.String, java.util.Map<java.lang.String, double[]>>>)
+com.ash.lake.read.VectorBatches :: public static final long com.ash.lake.read.VectorBatches.WINDOW_NANOS
+com.ash.lake.read.VectorBatches$Window :: public abstract void com.ash.lake.read.VectorBatches$Window.await(java.util.function.IntSupplier)
 com.ash.lake.read.VectorRequest :: public com.ash.lake.read.VectorRequest com.ash.lake.read.VectorRequest.keep(java.util.function.Predicate<com.ash.lake.read.DataFile>)
 com.ash.lake.read.VectorRequest :: public com.ash.lake.read.VectorRequest com.ash.lake.read.VectorRequest.parallel(int,long)
 com.ash.lake.read.VectorRequest :: public com.ash.lake.read.VectorRequest(java.time.LocalDate,java.lang.String,java.util.List<java.lang.String>,java.util.function.Predicate<com.ash.lake.read.DataFile>,int,long)
@@ -1582,8 +1589,8 @@ com.ash.lake.spi.TableWriter :: public abstract boolean com.ash.lake.spi.TableWr
 com.ash.lake.spi.TableWriter :: public abstract com.ash.lake.spi.TableWriter$FileOut com.ash.lake.spi.TableWriter.newFile(java.time.LocalDate,java.lang.String[],java.lang.String) throws java.io.IOException
 com.ash.lake.spi.TableWriter :: public abstract java.util.List<java.lang.String> com.ash.lake.spi.TableWriter.leftOut()
 com.ash.lake.spi.TableWriter :: public abstract java.util.Map<java.lang.String, java.lang.String> com.ash.lake.spi.TableWriter.columnTypes()
-com.ash.lake.spi.TableWriter :: public abstract long com.ash.lake.spi.TableWriter.commit(java.time.LocalDate,java.util.List<com.ash.lake.spi.TableWriter$WrittenFile>) throws java.io.IOException
-com.ash.lake.spi.TableWriter :: public abstract void com.ash.lake.spi.TableWriter.begin(java.time.LocalDate) throws java.io.IOException
+com.ash.lake.spi.TableWriter :: public abstract long com.ash.lake.spi.TableWriter.commit(java.util.SortedMap<java.time.LocalDate, java.util.List<com.ash.lake.spi.TableWriter$WrittenFile>>) throws java.io.IOException
+com.ash.lake.spi.TableWriter :: public abstract void com.ash.lake.spi.TableWriter.begin(java.util.List<java.time.LocalDate>) throws java.io.IOException
 com.ash.lake.spi.TableWriter :: public abstract void com.ash.lake.spi.TableWriter.close()
 com.ash.lake.spi.TableWriter :: public abstract void com.ash.lake.spi.TableWriter.open(com.ash.lake.spi.TableWriter$LoadColumns) throws java.io.IOException
 com.ash.lake.spi.TableWriter :: public default long com.ash.lake.spi.TableWriter.nativeVersion(long)

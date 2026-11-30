@@ -34,7 +34,9 @@ import java.util.Locale;
  * (local disk, S3, memory: {@link Place}): {@code properties.json} (the table's properties, set when a load creates it: TableProperties),
  * {@code columns.json} (the table's columns and types, fixed by its first load; the load columns
  * added later as Delta adds them), and per commit, numbered from 0, {@code <n>.json} (the commit: its date, operation, load ids, batch,
- * rows and the name of its content file, {@code <uuid>.jsonl}: the date's whole content at that version). A commit is the exclusive
+ * rows and the name of its content file, {@code <uuid>.jsonl}: the date's whole content at that version). A load's commit names every
+ * date of the load in ONE {@code <n>.json} ({@code dates}: each date's rows, content and statistics; Lake 0.9.4): every date reads that
+ * one version, and {@link #commits} gives one {@link Commit} a date of it, all of that version. A commit is the exclusive
  * creation of its {@code <n>.json} (two writers never take one number; the loser reads the log again and checks what it was built on, as
  * Delta's log does), so the log needs no lock on any storage. The day file {@code <root>/<domain>/<date>/<table>.jsonl} is then published
  * as the date's newest content, whole (Storage#publish), so the file connector reads the newest day and the store reads any version (time
@@ -70,6 +72,27 @@ final class FilesLog {
                 o.set("stats", stats);
             }
             return o;
+        }
+
+        /** The commits one {@code <n>.json} holds: one, or one a date of a load's commit ({@code dates}). */
+        static List<Commit> all(JsonNode o) {
+            if (!o.has("dates")) {
+                return List.of(of(o));
+            }
+            List<Commit> out = new ArrayList<>();
+            for (JsonNode d : o.path("dates")) {
+                ObjectNode one = o.deepCopy();
+                one.remove("dates");
+                one.put("date", d.path("date").asText()).put("rows", d.path("rows").asLong());
+                if (d.hasNonNull("content")) {
+                    one.put("content", d.get("content").asText());
+                }
+                if (d.has("stats")) {
+                    one.set("stats", d.get("stats"));
+                }
+                out.add(of(one));
+            }
+            return out;
         }
 
         static Commit of(JsonNode o) {
@@ -171,13 +194,15 @@ final class FilesLog {
             if (!name.matches("\\d+\\.json")) {
                 continue;
             }
-            Commit c;
+            List<Commit> held;
             try {
-                c = Commit.of(JSON.readTree(dir.resolve(name).readAll()));
+                held = Commit.all(JSON.readTree(dir.resolve(name).readAll()));
             } catch (java.io.FileNotFoundException | java.nio.file.NoSuchFileException gone) {
                 continue;                                         // removed while listing (a dropped table)
             }
-            out.add(c.at() > 0 ? c : new Commit(c.version(), c.date(), c.op(), c.loads(), c.batch(), c.rows(), c.content(), e.modified(), c.stats()));
+            for (Commit c : held) {
+                out.add(c.at() > 0 ? c : new Commit(c.version(), c.date(), c.op(), c.loads(), c.batch(), c.rows(), c.content(), e.modified(), c.stats()));
+            }
         }
         out.sort(java.util.Comparator.comparingLong(Commit::version));
         return out;
@@ -272,6 +297,63 @@ final class FilesLog {
             if (dir.resolve(n + ".json").createIfAbsent(JSON.writeValueAsBytes(c.json()))) {
                 publish(date);
                 return c;
+            }
+        }
+    }
+
+    /** One date of a load's commit: its rows and its content (a file of this log from {@link #newContent}, filled; null: the date removed). */
+    record Day(LocalDate date, long rows, Place content) {}
+
+    /**
+     * Commits every date of {@code days} in ONE log entry (a load's commit, Lake 0.9.4): one {@code <n>.json} naming each date's content,
+     * taken exclusively while each date's newest commit still passes {@code builtOn} (the date, its newest commit or null); null when one
+     * does not (another writer moved it: nothing committed). Every date then reads that one version; the day files are published after.
+     * Returns one {@link Commit} a date, all of one version.
+     */
+    List<Commit> commitDays(String op, List<String> loads, String batch, List<Day> days,
+            java.util.function.BiPredicate<LocalDate, Commit> builtOn) throws IOException {
+        Columns cols = columns();
+        if (cols != null && id() == null) {
+            columns(cols);                                   // a table written before ids: its next commit gives it one (F2)
+        }
+        List<JsonNode> stats = new ArrayList<>();
+        for (Day d : days) {
+            stats.add(d.content() == null || cols == null ? null : FilesStats.of(d.content(), cols));
+        }
+        while (true) {
+            List<Commit> all = commits();
+            for (Day d : days) {
+                if (!builtOn.test(d.date(), at(all, d.date(), Long.MAX_VALUE))) {
+                    return null;
+                }
+            }
+            long n = all.stream().mapToLong(Commit::version).max().orElse(-1) + 1;
+            long now = System.currentTimeMillis();
+            ObjectNode o = JSON.createObjectNode().put("version", n).put("op", op).put("at", now);
+            ArrayNode l = o.putArray("loads");
+            loads.forEach(l::add);
+            if (batch != null) {
+                o.put("batch", batch);
+            }
+            ArrayNode ds = o.putArray("dates");
+            List<Commit> made = new ArrayList<>();
+            for (int i = 0; i < days.size(); i++) {
+                Day d = days.get(i);
+                ObjectNode one = ds.addObject().put("date", d.date().toString()).put("rows", d.rows());
+                if (d.content() != null) {
+                    one.put("content", d.content().name());
+                }
+                if (stats.get(i) != null) {
+                    one.set("stats", stats.get(i));
+                }
+                made.add(new Commit(n, d.date(), op, List.copyOf(loads), batch, d.rows(), d.content() == null ? null : d.content().name(), now,
+                        stats.get(i)));
+            }
+            if (dir.resolve(n + ".json").createIfAbsent(JSON.writeValueAsBytes(o))) {
+                for (Day d : days) {
+                    publish(d.date());
+                }
+                return made;
             }
         }
     }

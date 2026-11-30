@@ -22,10 +22,12 @@ import java.util.Map;
 
 /**
  * Where a load's rows go: the loader's target in one table, given by {@link TableStore#writer}. Files are written by many threads at
- * once ({@link #newFile}); {@link #commit} makes one date's files that date's data in ONE commit that also takes the date's earlier rows
- * out (a replace), so a reader sees the old date or the new one, never a mix, and a load that stops before its commit leaves the table as
- * it was. The loader makes the writer when the load starts, before it reads its input: the table as it is then is the load's base. It
- * calls {@link #open} once, then per date {@link #appended}, {@link #begin}, files, {@link #commit}; then {@link #close}.
+ * once ({@link #newFile}); {@link #commit} makes the files of EVERY business date of the load those dates' data in ONE commit that also
+ * takes the dates' earlier rows out (a replace), so a reader sees the table before the load or after it, never a mix and never one date
+ * of it without the others, and a load that stops before its commit leaves the table as it was (Lake 0.9.4: a load of 259 dates moves the
+ * table once, not 259 times). The loader makes the writer when the load starts, before it reads its input: the table as it is then is
+ * the load's base. It calls {@link #open} once, {@link #appended} for each date, {@link #begin} once with the dates it writes, the
+ * files of each date, {@link #commit} once; then {@link #close}.
  *
  * <p>Replaces are optimistic, on every store: a replace of a date that another writer changed after this load's base (a concurrent
  * replace, an append, a delete of that date or of this load's slice of it) commits nothing and throws {@link LostReplace}; the other
@@ -42,18 +44,21 @@ public interface TableWriter extends AutoCloseable {
     /** Creates the table or checks it, and adds the columns it lacks or reports them left out ({@link #leftOut}). */
     void open(LoadColumns columns) throws IOException;
 
-    /** Starts a business date. */
-    void begin(LocalDate date) throws IOException;
+    /** Starts the load's one commit: the business dates it writes (those {@link #appended} did not skip), oldest first, at least one. */
+    void begin(List<LocalDate> dates) throws IOException;
 
     /** A new data file for rows of {@code date} with the given partition values. */
     FileOut newFile(LocalDate date, String[] partitionValues, String name) throws IOException;
 
     /**
-     * Commits the date in one commit (replace or append, {@link WriteSpec#appends()}); returns the table's version after it: a number that
+     * Commits every date {@link #begin} named in ONE commit (replace or append, {@link WriteSpec#appends()}), {@code files} the files of
+     * each (a date with none: a replace takes its rows out, an append adds nothing); returns the table's version after it: a number that
      * grows with every commit of the table, on every store (Delta's version, the Iceberg snapshot's sequence number, the files store's log
-     * number), {@code -1} when nothing was committed. {@link #nativeVersion} gives the store's own id of that commit.
+     * number), {@code -1} when nothing was committed. Every date of the load has that one version. {@link #nativeVersion} gives the
+     * store's own id of that commit. A replace of a date another writer changed after the load's base throws {@link LostReplace} and
+     * commits no date.
      */
-    long commit(LocalDate date, List<WrittenFile> files) throws IOException;
+    long commit(java.util.SortedMap<LocalDate, List<WrittenFile>> files) throws IOException;
 
     /**
      * The store's own id of the commit {@link #commit} answered {@code version} for: what a read at a version takes ({@link TableVersion},
@@ -93,14 +98,15 @@ public interface TableWriter extends AutoCloseable {
 
     /**
      * A replace that lost to another writer: the date (this load's slice of it, on a shared table) changed after the load began, so
-     * nothing of this load's date was committed and the rows that are there stand. The load fails; running it again replaces the date.
+     * nothing of this load was committed (no date of it) and the rows that are there stand. The load fails; running it again replaces
+     * its dates.
      */
     final class LostReplace extends IllegalStateException {
         private static final long serialVersionUID = 1L;
 
         public LostReplace(String table, java.time.LocalDate date) {
-            super(table + ": " + date + " was replaced or changed by another load while this one ran; this load's " + date
-                    + " was not committed (the other load's rows stand): run it again");
+            super(table + ": " + date + " was replaced or changed by another load while this one ran; this load was not committed "
+                    + "(no date of it; the other load's rows stand): run it again");
         }
     }
 

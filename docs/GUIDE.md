@@ -196,14 +196,17 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
 - **Rows.** One line, one row: JSON, an object, the id, the date, the vectors, then `target.contract` ([CONTRACTS.md](#data-contracts)); a line
   with two faults is rejected for the first. Rejects are counted by reason; over `rejects.max-pct` nothing commits. Several rows of one id on
   one date: `latest-by` decides, else the last read.
-- **Commits.** One commit per business date. A load never leaves a date half written. The summary's `commit.dates.<date>` gives
-  `version`, one meaning on every store: a number that grows with every commit of the table (Delta's table version, the Iceberg
+- **Commits.** One commit per load: every business date of the load in ONE commit, on every store and on both paths (Java and Python).
+  The table moves once however many dates the load brings (a history of 259 dates is one version, so a reader sees it change once), and a
+  load that fails before its commit leaves the table as it was: no date of it is visible. A replace takes the dates' earlier rows out in
+  that commit; an append of a named batch records every date in it, so its second run skips them all. `commit.commits` is 1 (0 when every
+  date was skipped). The summary's `commit.dates.<date>` gives `version` (the same for every date of the load), one meaning on every store: a number that grows with every commit of the table (Delta's table version, the Iceberg
   snapshot's sequence number, the files store's log number), so a later commit always has a larger version; and `nativeVersion`, the
   store's own id of that commit, the one a read at a version takes (`TableStore.versions`, `AsOf`): Delta's and the files store's version
   itself, Iceberg's snapshot id. The manifest's dates carry both.
 - **Loads at once.** A load's base is the table as it found it when it started. A replace is optimistic on every store (Delta, Iceberg,
-  files; local disk, S3, memory): when another writer changed the date (this load's slice of it) after that, the load commits nothing for
-  the date, says `<domain>/<table>: <date> was replaced or changed by another load while this one ran ... run it again` and exits 1; the
+  files; local disk, S3, memory): when another writer changed a date (this load's slice of it) after that, the load commits nothing (no
+  date of it), says `<domain>/<table>: <date> was replaced or changed by another load while this one ran ... run it again` and exits 1; the
   other load's rows stand. Appends of one date at once all land. The lock (`--no-lock` turns it off) only makes loads of one lake on one
   machine wait for each other.
 - **The newest load.** Where a date holds several loads' copies of an id (appends), the reader keeps the copy of the **later commit**
@@ -358,6 +361,7 @@ LakeRuntime -> TableStore.open(runtime, LakeAddress) -> LakeReader
 | `AsOf` | `AsOf.LATEST`, `AsOf.version(n)` (Delta version, Iceberg snapshot id, files commit number), `AsOf.time(instant)` (newest commit at or before it); a version no longer held is an `IOException` naming the table |
 | `TableSnapshot` | `version()`, `committed()`, `columns()`, `idColumn()`, `promoted()`, `vectorColumns()`, `dates()`, `day(date)` (files, rows, bytes, per-file bounds: from the log alone, no data read), `ids(date)` (sorted `IdMap`), `document(date, file, id)`, `documents(date, sink)`, `columns(date, asks)` (promoted columns as arrays), `vectors(request, sink)`, `vectorsOf(date, file, ids, columns)`, `scanFile(date, file, columns, where, sink)`; deleted rows (deletion vectors, delete files) are never returned |
 | `IdMaps` | a sorted id map written to and opened from a memory-mapped file (`IdMaps.write`, `open`) |
+| `VectorBatches` | one page's records' vectors read together: the first ask of a file waits a moment (`WINDOW_NANOS`, or a `Window` of the caller's) for the others of the page, then one read of every id asked (`get(key, id, read)`); a host's record page uses it, never a copy of its own |
 | `ReadProblems` | what could not be read (a missing file, a corrupt footer), recorded rather than thrown, so a reader serves what it can and says what it could not |
 
 Whole-row scans, with projection and pushdown (`Expr`), stay on the store: `TableStore.scan(runtime, TableRef, ScanRequest)` returns a
@@ -501,9 +505,18 @@ python -m drishti_lake undo|retention|check|maintain|lakes ...    the Java tools
 
 `load` takes **the same configuration file and flags as the Java loader** ([LOADER.md](#the-loader-the-inbox-and-the-upkeep-tools)), applies the same rules in the same order (the
 configuration checked; each file's business date decided; every line through the row rule; the rows' dates and the reject share checked; one
-id's copies on a date resolved; one commit per business date), prints the same summary keys and exits with the same codes (0 loaded, 2 loaded
-with rejects, 1 failed, 3 locked). It writes Delta on the local disk (`target.path`, or a lake file's entry); what it does not do is refused **before a row
-is read**, naming the Java loader: Iceberg and files, `s3://` and `mem://` tables, `datasets:`, `source.pack`, a lake named by a lake file.
+id's copies on a date resolved; ONE commit of every business date), prints the same summary keys and exits with the same codes (0 loaded, 2 loaded
+with rejects, 1 failed, 3 locked). It writes Delta on the local disk (`target.path`, or a lake file's entry) through delta-rs; **a table of another
+format (Iceberg, files) is loaded by the Java loader** through the same command and call (`LAKE_CLASSPATH`, below; its summary as the Java loader
+writes it): one loader front whatever the format. What it does not do is refused **before a row is read**, naming the Java loader: `s3://` and
+`mem://` tables, `datasets:`, `source.pack`.
+
+As a library: `drishti_lake.load.run(tree)` takes the configuration as a mapping (the file's shape: `source`, `target`, ...) and returns the
+summary (its `exitCode` the command's; `refused: configuration|input` with `error` when it was refused before the load began, nothing written).
+`drishti_lake.delta.write_rows(path, table, mode, day, row_group_rows=, stats=)` is the one-file write of Arrow rows already in order (a
+generator's): `append`, `replace-date` (that `day`) or `overwrite` (the whole table); it returns the version. A new table, by either, names
+its statistics columns in `delta.dataSkippingStatsColumns` (every scalar column but `doc` and the partition columns: the id, the promoted
+values, `_load_id`, `_source_file`), as the Java loader's new Delta tables do.
 
 The upkeep commands run the Java tools of the product (`LakeUndo`, `LakeRetention`, `LakeCheck`, `LakeMaintain`, `LakesCli`) so there is
 one implementation of each job. Point them at the product's class path with `LAKE_CLASSPATH` (the `lake-load` module's run-time class path, or one
@@ -517,10 +530,10 @@ runnable jar); the Java binary is `LAKE_JAVA`, else `$JAVA_HOME/bin/java`, else 
 | `rowrule` | one line to one row: the checks in their fixed order, the id, constants, flattened fields, vectors, the document text (the same bytes the Java loader writes), partition and promoted values |
 | `inputs`, `archives` | `source.files` resolved to files and lines: plain, gzip, zstd, JSON arrays, zip, tar (`.tar.zip` too), with the archive guards and caps (local files only). `archives` is the one archive rule for every Python tool: `plan(path, dataset=None, configured=None, limits=None, layout="feed"\|"rows", today=None)` (a loader's feed, or a host's rows files whose folders are datasets), `Archive(plan)` (`.open(member)`, `.lines(member)`), `read_lines`, `row_counts`, `Limits.defaults(env)` / `Limits.from_env(env, max_mb=, max_ratio=, max_members=)`, `Member` (`archive`, `name`, `dataset`, `size`, `raw`, `day`, `label`), `Plan` (`archive`, `archive_name`, `datasets`, `folders`, `notes`, `size`, `kind`, `members()`, `require()`), `is_archive`, `stem`, `valid_name`, `safe_parts`, `ArchiveError` (a `ValueError`) |
 | `config` | the loader's configuration file, read and checked as the Java loader does |
-| `delta` | the writer: one commit per business date; the table has `id`, `doc`, `business_date`, the partition and promoted columns, vectors, `_load_id`, `_source_file` |
+| `delta` | the writer: one commit of every business date of a load, and `write_rows`; the table has `id`, `doc`, `business_date`, the partition and promoted columns, vectors, `_load_id`, `_source_file` |
 | `load` | the load itself |
 | `contracts` | schema, reader, record and data checks, pages |
-| `java` | the front for the Java tools |
+| `java` | the front for the Java tools, and the Java loader for a format other than Delta (`load`) |
 
 ### Tutorial: load Delta from Python and read it back
 

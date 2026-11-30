@@ -223,7 +223,7 @@ final class FilesLakeReader implements LakeReader {
                     committed = Instant.EPOCH;
                 } else {
                     List<TableVersion> versions = new ArrayList<>();
-                    commits.forEach(c -> versions.add(new TableVersion(c.version(), Instant.ofEpochMilli(c.at()))));
+                    FilesStore.byVersion(commits).forEach(c -> versions.add(c.asVersion()));   // one a version: a load of many dates is one
                     TableVersion at = asOf.latest() ? versions.get(versions.size() - 1) : asOf.resolve(versions);
                     if (at == null && asOf.time() != null) {
                         return Optional.<TableSnapshot>empty();          // a time before the first commit: no table then

@@ -77,8 +77,10 @@ import java.util.Optional;
  * A Delta table in the layout {@code drishti.py lake build} writes and the Delta connector reads ({@code id}, {@code doc},
  * {@code business_date}, the partition columns, the promoted columns, {@code list<double>} vector columns; partitioned by
  * {@code business_date} then the partition columns). The Parquet files are written by the loader's threads (Drishti's own writer, no
- * Hadoop) into the folders Delta Kernel names, and each date is committed through Kernel as ONE version that adds its files and removes
- * the date's earlier ones, as {@link LakeWriter} does. A new table is created by its first date's commit, with {@code target.properties}.
+ * Hadoop) into the folders Delta Kernel names, and every date of the load is committed through Kernel as ONE version that adds their
+ * files and removes the dates' earlier ones (an append of a named batch records one transaction id a date in it). A new table is created
+ * by that commit, with {@code target.properties} and its statistics columns ({@code delta.dataSkippingStatsColumns}: every scalar column
+ * but the document and the partition columns, {@link #statsColumns}; the Python path's same rule).
  * A table laid out by more than the id ({@code sort-by}) says so in {@code lake.layout.sort-by}, as an Iceberg table does, so lake maintain
  * keeps its order. An existing table keeps its partitioning; a column the load sends that the table lacks (a promoted or vector column
  * first sent by a later load, the two load columns {@code _load_id} and {@code _source_file} of a table made before them) is added,
@@ -218,8 +220,28 @@ final class DeltaTarget implements TableWriter {
         }
     }
 
+    /** The property naming the columns a new table keeps statistics for. */
+    static final String STATS_COLUMNS = "delta.dataSkippingStatsColumns";
+
+    /**
+     * The statistics columns of a new table: every scalar column (text, number, date) but the document and the partition columns, in
+     * the table's order, a name that is not a plain identifier in backticks. Not the document: two copies of every document in the log;
+     * not a partition column: its value is the folder's, and Spark refuses one in the property; not a list or a vector: no minimum.
+     */
+    static String statsColumns(StructType schema, List<String> partitionColumns) {
+        List<String> out = new ArrayList<>();
+        for (StructField f : schema.fields()) {
+            DataType t = f.getDataType();
+            boolean scalar = t instanceof StringType || t instanceof DoubleType || t instanceof LongType || t instanceof DateType;
+            if (scalar && !f.getName().equals("doc") && !partitionColumns.contains(f.getName())) {
+                out.add(f.getName().matches("[A-Za-z_][A-Za-z0-9_]*") ? f.getName() : "`" + f.getName().replace("`", "``") + "`");
+            }
+        }
+        return String.join(",", out);
+    }
+
     @Override
-    public void begin(LocalDate date) throws IOException {
+    public void begin(List<LocalDate> dates) throws IOException {
         TransactionBuilder tb;
         if (before == null) {
             tb = table.createTransactionBuilder(engine, ENGINE_INFO, Operation.CREATE_TABLE).withSchema(engine, schema)
@@ -228,24 +250,31 @@ final class DeltaTarget implements TableWriter {
             if (!spec.sortedById()) {                                 // as the Iceberg store: lake maintain keeps such a table's order
                 props.putIfAbsent(com.ash.lake.PersistedNames.key("layout.sort-by"), String.join(",", spec.sortBy()));
             }
-            if (!props.isEmpty()) {
-                tb = tb.withTableProperties(engine, props);
-            }
+            props.putIfAbsent(STATS_COLUMNS, statsColumns(schema, partitionColumns));
+            tb = tb.withTableProperties(engine, props);
         } else {
             tb = table.createTransactionBuilder(engine, ENGINE_INFO, Operation.WRITE);
         }
+        this.dates = List.copyOf(dates);
         if (spec.appends() && spec.batchId() != null) {   // the batch's id in the commit: Delta's guard against a second commit
-            tb = tb.withTransactionId(engine, appId(date), 1);
+            tb = tb.withTransactionId(engine, appId(this.dates.get(0)), 1);   // the first date's through Kernel; the others in the same commit
         }
         txn = tb.build(engine);
         if (!spec.appends()) {
-            before = lostOrBase(date);
+            Snapshot at = before;
+            for (LocalDate date : this.dates) {
+                at = lostOrBase(date);
+            }
+            before = at;
         }
         state = txn.getTransactionState(engine);
         synchronized (contexts) {
             contexts.clear();
         }
     }
+
+    /** The dates of the load's one commit ({@link #begin}). */
+    private List<LocalDate> dates = List.of();
 
     private DataWriteContext context(LocalDate date, String[] values) {
         List<String> k = new ArrayList<>(List.of(date.toString()));
@@ -304,25 +333,41 @@ final class DeltaTarget implements TableWriter {
     }
 
     @Override
-    public long commit(LocalDate date, List<WrittenFile> files) throws IOException {
+    public long commit(java.util.SortedMap<LocalDate, List<WrittenFile>> files) throws IOException {
         List<Row> actions = new ArrayList<>();
-        if (before != null && !spec.appends()) {   // replace: the date's earlier files go in the same commit; append keeps them
-            String day = date.toString();
-            Map<String, String> slice = spec.slice();      // a shared table: only this load's slice of the date
-            java.util.Set<List<String>> parts = spec.partitionsOnly() ? TableWriter.partitionsOf(files) : null;   // overwrite-partitions: those only
-            actions.addAll(LakeWriter.removals(engine, before, pv -> day.equals(pv.get("business_date")) && TargetRules.inSlice(pv, slice)
-                    && (parts == null || parts.contains(partitionOf(pv)))));
+        if (before != null && !spec.appends()) {   // replace: the dates' earlier files go in the same commit; append keeps them
+            java.util.Set<String> days = new java.util.HashSet<>();
+            files.keySet().forEach(d -> days.add(d.toString()));
+            Map<String, String> slice = spec.slice();      // a shared table: only this load's slice of each date
+            Map<String, java.util.Set<List<String>>> parts = new HashMap<>();   // overwrite-partitions: per date, the partitions it brings
+            if (spec.partitionsOnly()) {
+                files.forEach((d, f) -> parts.put(d.toString(), TableWriter.partitionsOf(f)));
+            }
+            actions.addAll(LakeWriter.removals(engine, before, pv -> {
+                String day = pv.get("business_date");
+                return days.contains(day) && TargetRules.inSlice(pv, slice) && (!spec.partitionsOnly() || parts.get(day).contains(partitionOf(pv)));
+            }));
         }
-        Map<List<String>, List<DataFileStatus>> byPartition = new LinkedHashMap<>();
-        for (WrittenFile f : files) {
-            byPartition.computeIfAbsent(java.util.Arrays.asList(f.partition()), k -> new ArrayList<>()).add(status((DataFile) f.handle()));
-        }
-        for (Map.Entry<List<String>, List<DataFileStatus>> e : byPartition.entrySet()) {
-            String[] values = e.getKey().toArray(new String[0]);
-            try (CloseableIterator<Row> adds = Transaction.generateAppendActions(engine, state, iterator(e.getValue()), context(date, values))) {
-                while (adds.hasNext()) {
-                    actions.add(adds.next());
+        for (Map.Entry<LocalDate, List<WrittenFile>> day : files.entrySet()) {
+            LocalDate date = day.getKey();
+            Map<List<String>, List<DataFileStatus>> byPartition = new LinkedHashMap<>();
+            for (WrittenFile f : day.getValue()) {
+                byPartition.computeIfAbsent(java.util.Arrays.asList(f.partition()), k -> new ArrayList<>()).add(status((DataFile) f.handle()));
+            }
+            for (Map.Entry<List<String>, List<DataFileStatus>> e : byPartition.entrySet()) {
+                String[] values = e.getKey().toArray(new String[0]);
+                try (CloseableIterator<Row> adds = Transaction.generateAppendActions(engine, state, iterator(e.getValue()), context(date, values))) {
+                    while (adds.hasNext()) {
+                        actions.add(adds.next());
+                    }
                 }
+            }
+        }
+        if (spec.appends() && spec.batchId() != null) {   // every other date's batch id in the same commit (the first is Kernel's: begin)
+            long now = System.currentTimeMillis();
+            for (LocalDate date : dates.subList(1, dates.size())) {
+                actions.add(io.delta.kernel.internal.actions.SingleAction.createTxnSingleAction(
+                        new io.delta.kernel.internal.actions.SetTransaction(appId(date), 1L, Optional.of(now)).toRow()));
             }
         }
         TransactionCommitResult result;
@@ -332,7 +377,7 @@ final class DeltaTarget implements TableWriter {
             if (spec.appends()) {
                 throw e;
             }
-            throw new TableWriter.LostReplace(spec.domain() + "/" + spec.table(), date);           // committed by another writer after this transaction read the table
+            throw new TableWriter.LostReplace(spec.domain() + "/" + spec.table(), files.firstKey());   // committed by another writer after this transaction read the table
         }
         for (PostCommitHook hook : result.getPostCommitHooks()) {
             try {

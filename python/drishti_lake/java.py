@@ -7,7 +7,9 @@ class path, or one runnable jar), the Java binary ``LAKE_JAVA`` (else ``$JAVA_HO
 The tools: ``undo`` (LakeUndo), ``retention`` (LakeRetention: delete dates, keep days or rows),
 ``check`` (LakeCheck), ``maintain`` (LakeMaintain: one table's upkeep on every store: keep-days under the drop guard, row retention, relayout,
 compaction, checkpoint, vacuum), ``lakes`` (LakesCli: a lake file's model).
-Each runs with the arguments given and prints what the Java tool prints; its exit code is the tool's."""
+Each runs with the arguments given and prints what the Java tool prints; its exit code is the tool's. And ``load`` (LakeLoad): a load
+of a format the Python path does not write (Iceberg, the files store), given as the configuration mapping (``load.run`` calls it),
+answering the Java loader's summary."""
 from __future__ import annotations
 
 import json
@@ -19,6 +21,7 @@ import sys
 TOOLS = {"undo": "com.ash.lake.load.LakeUndo", "retention": "com.ash.lake.load.LakeRetention",
          "check": "com.ash.lake.load.LakeCheck", "maintain": "com.ash.lake.load.LakeMaintain",
          "lakes": "com.ash.lake.config.LakesCli"}
+LOADER = "com.ash.lake.load.LakeLoad"   # the Java loader: load.run's route for another format (not a command of its own: ``load`` is)
 
 
 class JavaError(Exception):
@@ -47,9 +50,40 @@ def java(env=None) -> str:
 
 
 def command(tool: str, args: list[str], env=None) -> list[str]:
-    if tool not in TOOLS:
+    if tool != "load" and tool not in TOOLS:
         raise JavaError(f"unknown tool {tool} ({', '.join(TOOLS)})")
-    return [java(env), "-cp", classpath(env), TOOLS[tool]] + list(args)
+    return [java(env), "-cp", classpath(env), LOADER if tool == "load" else TOOLS[tool]] + list(args)
+
+
+def load(tree: dict, run: str | None = None, quiet: bool = True, env=None) -> dict:
+    """One load of the configuration ``tree`` by the Java loader (LakeLoad; every top-level key given as ``--set key=<its JSON>``, so no
+    file is written); the summary it prints (``--json``). The loader missing, or a run that printed no summary: a failed summary in words."""
+    args = []
+    for k, v in (tree or {}).items():
+        args += ["--set", f"{k}={json.dumps(v, ensure_ascii=True)}"]   # JSON with spaces: plain YAML 1.1 too
+    if run:
+        args += ["--run-id", run]
+    args += ["--json"] + (["-q"] if quiet else [])
+    try:
+        cmd = command("load", args, env)
+    except JavaError as e:
+        return {"status": "failed", "exitCode": 1, "format": _format(tree), "engine": "java", "error": f"the Java loader: {e}"}
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, env=env if env is not None else None)
+    text = p.stdout.decode("utf-8", errors="replace")
+    start = text.find("{")
+    try:
+        summary = json.loads(text[start:]) if start >= 0 else None
+    except json.JSONDecodeError:
+        summary = None
+    if not isinstance(summary, dict):
+        return {"status": "failed", "exitCode": p.returncode or 1, "format": _format(tree), "engine": "java",
+                "error": f"the Java loader printed no summary (exit {p.returncode}): {text.strip()[-300:]}"}
+    summary.setdefault("exitCode", p.returncode)
+    return summary
+
+
+def _format(tree: dict) -> str:
+    return str(((tree or {}).get("target") or {}).get("format") or "delta").lower()
 
 
 def run(tool: str, args: list[str], out=None, env=None) -> int:

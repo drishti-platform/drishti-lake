@@ -3,6 +3,34 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## 0.9.4 (unreleased): one commit a load, one Python loader, VectorBatches public
+
+- **A load of many business dates is ONE commit, on every store and both paths** (accuracy, readers). Before, the loader committed each
+  date apart: a history seed of 259 dates wrote 259 Delta commits and every reader saw the table move 259 times, and a load that failed in
+  its tenth date left nine committed. Now the Java loader writes every date's files, then commits them all at once (Delta: one Kernel
+  transaction; Iceberg: one overwrite or append snapshot through iceberg-core, its summary naming the dates; the files store: one log
+  entry naming each date's content, `FilesLog.commitDays`); the Python path streams every date into one delta-rs write. A load that fails
+  before its commit leaves the table as it was. An append of a named batch records every date in that commit (Delta: one transaction id a
+  date; Iceberg: `lake.batch` and the dates; files: the batch on each date), so its second run skips them all. The summary's
+  `commit.commits` counts commits (1; 0 when every date was skipped), each date's `version` is the one commit's. **SPI change (pre-1.0):**
+  `TableWriter.begin(List<LocalDate>)` once with the dates, `commit(SortedMap<LocalDate, List<WrittenFile>>)` once; a `LostReplace` commits no
+  date. The files store's history and versions list a load's commit once (its dates comma separated). Proven by `ManyDatesOneCommitTest`
+  (every store: one version for five dates, the rows of five one-date loads, a failure in the third date commits nothing, a batch's second
+  run, a replace of two dates, an undo of one file's rows), the kit case `load/many-dates-one-commit` and the Python `test_load_api.py`.
+  Reference differences (commit counts only) listed in `tools/split/known-differences.txt`.
+- **The Python package is one loader for a host.** `drishti_lake.load.run(tree)` loads a configuration mapping and returns the summary
+  (`main` is the command line over it; `config.tree` reads the file; the former `config.read` is gone). A table of another format than
+  Delta (Iceberg, files) is loaded by the Java loader through the same call (`java.load`: `LakeLoad` with each section as `--set`, its
+  `--json` summary returned), so a host's Python Iceberg writer is this call, not code of its own.
+- **One Python Delta writer.** `drishti_lake.delta.write_rows(path, table, mode, day, row_group_rows=, stats=)`: the one-file write of rows
+  already in order (a generator's): `append`, `replace-date` or `overwrite`; the loader's commit and it share the one delta-rs call.
+- **New Delta tables name their statistics columns** (`delta.dataSkippingStatsColumns`), Java and Python alike: every scalar column but the
+  document and the partition columns (the id, the promoted values, `_load_id`, `_source_file`; a list or vector column has none). The log no
+  longer carries two copies of every document; undo still reads `_load_id` bounds. Kit case `properties/delta-statistics-columns`.
+- **`com.ash.lake.read.VectorBatches` is public** (lake-api; was package-private in lake-delta and unused there): a page's records' vectors
+  read in one pass. A host reads through it instead of its own copy. API surface: the class, and the two `TableWriter` methods above.
+- Versions: Maven 0.9.4-SNAPSHOT, the Python package 0.9.4.
+
 ## 0.9.3 (unreleased): a table's history, protocol and properties
 
 - **The Lake API answers a table's history and protocol on every store** (additive). `TableStore.history(runtime, table, n)`: the

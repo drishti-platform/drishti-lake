@@ -1,7 +1,11 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """The Python path of a load (LK-7: one Java loader, one Python path; both under the parity kit): the Java loader's command line, its
-configuration file, its rules and its summary, writing Delta tables through delta-rs.
+configuration file, its rules and its summary, writing Delta tables through delta-rs; any other format (Iceberg, the files store) is the
+Java loader's, reached through the same call (``java.load``): one loader for a host, whatever the format.
+
+As a library: ``run(tree)`` (the configuration as the file holds it: ``source``, ``target``, ...) loads and answers the summary, the same
+the command line writes (its ``exitCode`` the exit code); ``main(argv)`` is the command line over it.
 
     python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--key FIELD] [--mode append|replace]
         [--date-from auto|name] [--summary FILE] [--no-lock] [--no-run-log] [--dry-run] [--plan] [--run-id ID] [--json] [-q]
@@ -9,8 +13,9 @@ configuration file, its rules and its summary, writing Delta tables through delt
 What it does, in the Java loader's order: the configuration read and checked; the input resolved (``inputs``); each file's business date
 decided (``filedate``: given, the ``.ready`` file, the name, a tar's folder, the rows' own date, the business today; none after today);
 every line through the row rule (``rowrule``), rejects counted by reason; the rows' dates checked (a replace never guesses one); the
-reject share checked (``rejects.max-pct``); one id's copies on a date resolved (``latest-by``, else the last read); then one commit per
-business date (``delta``). The exit code is the Java loader's: 0 loaded, 2 loaded with rejects, 1 failed, 3 locked."""
+reject share checked (``rejects.max-pct``); one id's copies on a date resolved (``latest-by``, else the last read); then ONE commit of
+every business date (``delta``; Lake 0.9.4: the table moves once, and a load that fails before its commit leaves it as it was). The exit
+code is the Java loader's: 0 loaded, 2 loaded with rejects, 1 failed, 3 locked."""
 from __future__ import annotations
 
 import fcntl
@@ -22,7 +27,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from . import config as configs
-from . import archives, delta, filedate, inputs, rowrule
+from . import archives, delta, filedate, inputs, java, rowrule
 
 OK, FAILED, PARTIAL, LOCKED = 0, 1, 2, 3
 STATE = "_drishti-lake"
@@ -46,9 +51,8 @@ def run_id() -> str:
 
 
 def main(argv: list[str], out=None) -> int:
-    """Runs a load as the command line would; returns the exit code."""
+    """Runs a load as the command line would (``run`` over the configuration file and ``--set``); returns the exit code."""
     out = out or sys.stdout
-    t0 = time.monotonic()
     cfg_file, sets, json_out, quiet, given_run = None, [], False, False, None
     flags = {"--summary": "report.summary", "--progress": "report.progress", "--dataset": "source.dataset", "--as-of": "source.as-of",
              "--table": "target.table", "--pack": "source.pack", "--kind": "target.kind", "--mode": "target.mode", "--key": "source.id",
@@ -95,29 +99,62 @@ def main(argv: list[str], out=None) -> int:
         print(f"lakeload: {e}", file=out)
         return FAILED
     try:
-        cfg = configs.read(cfg_file, sets)
+        tree = configs.tree(cfg_file, sets)
     except (OSError, ValueError) as e:
         print(f"lakeload: the configuration: {e}", file=out)
         return FAILED
+    summary = run(tree, run=given_run, out=out, quiet=quiet or json_out)
+    if "refused" in summary:                          # refused before the load began: the words alone, no summary (as the Java loader)
+        print(f"lakeload: {summary['error']}", file=out)
+        return summary["exitCode"]
+    if json_out:
+        print(json.dumps(summary, indent=2, ensure_ascii=False), file=out)
+    else:
+        if not quiet:
+            if summary.get("error"):
+                print(f"lakeload: {summary['error']}", file=out)
+            print(f"loader: {summary.get('format', 'delta')} table {summary.get('table')}", file=out)
+            for d, n in (summary.get("rows") or {}).items():
+                print(f"  {d}  {n:,} rows", file=out)
+            written = 0 if summary.get("status") == "failed" or summary.get("dryRun") else summary.get("accepted", 0)
+            print(f"documents read: {summary.get('documents', 0):,}, rows written: {written:,}, rejected: {summary.get('rejected', 0):,}",
+                  file=out)
+        print(log_line(summary), file=out)
+    return summary["exitCode"]
+
+
+def run(tree: dict, *, run: str | None = None, out=None, quiet: bool = True) -> dict:
+    """One load of the configuration ``tree`` (the loader's file as a mapping: ``source``, ``target``, ...); the summary, as the command
+    line writes it (``exitCode``: 0 loaded, 2 with rejects, 1 failed, 3 locked; ``error`` when it failed). Delta through delta-rs here;
+    any other format through the Java loader (``java.load``, the product's class path ``LAKE_CLASSPATH``), its summary as it wrote it.
+    Refused before the load began (the configuration, the input): ``refused`` names which, nothing was written and no summary file is."""
+    out = out or sys.stdout
+    t0 = time.monotonic()
+    fmt = str(((tree or {}).get("target") or {}).get("format") or "delta").lower()
+    if fmt != "delta":
+        return java.load(tree, run, quiet=quiet)
+    try:
+        cfg = configs.of(tree)
+    except configs.JavaFormat:
+        return java.load(tree, run, quiet=quiet)          # a lake file's table of another format
+    except (OSError, ValueError) as e:
+        return _refused("configuration", f"the configuration: {e}")
     today = filedate.today(cfg.zone)
     latest = today + timedelta(days=cfg.future_days)
     notes = []
     try:
         files = inputs.resolve(cfg.files, cfg.recursive, latest, cfg.limits, cfg.dataset, cfg.table, cfg.as_of, notes)
     except archives.ArchiveError as e:
-        print(f"lakeload: {e}", file=out)
-        return FAILED
+        return _refused("input", str(e))
     except inputs.InputError as e:
         msg = str(e)
-        print("lakeload: " + ("" if "refused, nothing was loaded" in msg else "the input: ") + msg, file=out)
-        return FAILED
+        return _refused("input", ("" if "refused, nothing was loaded" in msg else "the input: ") + msg)
     except OSError as e:
-        print(f"lakeload: the input: {e}", file=out)
-        return FAILED
+        return _refused("input", f"the input: {e}")
     if not quiet:
         for n in notes:
             print(f"  {n}", file=out)
-    report = Report(cfg, given_run or run_id(), today)
+    report = Report(cfg, run or run_id(), today)
     report.latest = latest
     error, lock = None, None
     try:
@@ -141,19 +178,19 @@ def main(argv: list[str], out=None) -> int:
         summary["summaryFile"] = os.path.abspath(cfg.summary)
         with open(cfg.summary, "w", encoding="utf-8") as f:
             json.dump(summary, f, indent=2, ensure_ascii=False)
-    if json_out:
-        print(json.dumps(summary, indent=2, ensure_ascii=False), file=out)
-    else:
-        if not quiet:
-            if error:
-                print(f"lakeload: {error}", file=out)
-            print(f"loader: delta table {cfg.table_path}", file=out)
-            for d, n in summary["rows"].items():
-                print(f"  {d}  {n:,} rows", file=out)
-            print(f"documents read: {report.documents:,}, rows written: {0 if report.status == 'failed' or cfg.dry_run else report.accepted:,}, "
-                  f"rejected: {report.rejected:,}", file=out)
-        print(report.log_line(), file=out)
-    return report.exit_code()
+    return summary
+
+
+def _refused(what: str, error: str) -> dict:
+    return {"status": "failed", "exitCode": FAILED, "refused": what, "error": error}
+
+
+def log_line(s: dict) -> str:
+    """The run log's line of a summary (lake build's)."""
+    now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return (f"{now} lake-build {s.get('status')} exit={s.get('exitCode')} run={s.get('run')} domain={s.get('domain')} kind={s.get('kind')} "
+            f"engine={s.get('engine', 'python')} mode={s.get('mode')} rows={s.get('accepted', 0)} rejected={s.get('rejected', 0)} "
+            f"dates={len(s.get('rows') or {})}")
 
 
 def take_lock(lake: str, domain: str, table: str):
@@ -234,17 +271,12 @@ class Report:
              "latestBy": c.latest_by, "dateFrom": c.date_from, "fileDates": self.file_dates, "loads": self.loads,
              "columns": self.columns, "leftOut": self.left_out, "timings": {"totalSeconds": round(seconds, 3)}}
         if self.commits:
-            s["commit"] = {"commits": len(self.commits), "dates": self.commits}
+            s["commit"] = {"commits": len({c["version"] for c in self.commits.values() if "version" in c}), "dates": self.commits}   # the load's one
         if self.skipped:
             s["skippedBatch"] = self.skipped
         if error is not None:
             s["error"] = error
         return s
-
-    def log_line(self) -> str:
-        now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-        return (f"{now} lake-build {self.status} exit={self.exit_code()} run={self.run} domain={self.cfg.domain} kind={self.cfg.table} "
-                f"engine=python mode={self.cfg.mode} rows={self.accepted} rejected={self.rejected} dates={len(self.rows)}")
 
 
 class Loader:
@@ -330,15 +362,20 @@ class Loader:
         w = delta.Writer(cfg.table_path, self.plan, types.kinds(), list(self.plan.vectors), cfg.batch_id, cfg.mode == "append",
                          cfg.float32, cfg.properties, cfg.mode == configs.OVERWRITE_PARTITIONS, f"{cfg.domain}/{cfg.table}")
         rep.columns, rep.left_out = w.column_types(), w.left_out
+        days = []
         for day in sorted(by_date):
             d = rowrule.day_of(day)
             if w.appended(d):                         # this batch's append of the date is committed already: never twice
                 rep.skipped.append(d.isoformat())
                 rep.commits[d.isoformat()] = {"skipped": "batch appended already", "files": 0, "rows": 0, "bytes": 0}
-                continue
-            table = w.frame(d, list(by_date[day].values()), load_ids, sources, cfg.sort_by)
-            version = w.commit(d, table)
-            rep.commits[d.isoformat()] = {"version": version, "nativeVersion": version, "rows": table.num_rows}
+            else:
+                days.append(d)
+        if days:
+            keyed = {rowrule.day_of(day): day for day in by_date}
+            parts = {d: {tuple(r.partitions) for r in by_date[keyed[d]].values()} for d in days} if w.partitions_only else None
+            version = w.commit(days, lambda d: w.frame(d, list(by_date[keyed[d]].values()), load_ids, sources, cfg.sort_by), parts)
+            for d in days:                            # ONE commit: every date has its version
+                rep.commits[d.isoformat()] = {"version": version, "nativeVersion": version, "rows": len(by_date[keyed[d]])}
         rep.status = "partial" if rep.rejected > 0 else "ok"
 
     def decide(self, f, today: date, latest: date | None = None) -> filedate.Decided:

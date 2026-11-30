@@ -1,20 +1,27 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
-"""The Python path's Delta writer (the Java loader's ``DeltaTarget``): one commit per business date through delta-rs.
+"""The Python path's Delta writer (the Java loader's ``DeltaTarget``): ONE commit for every business date of a load, through delta-rs;
+and ``write_rows``, the one-file write of rows already in order (the generators'). The only Delta writer of the Python path: one
+delta-rs call (``_write``) for both.
 
 The table: ``id``, ``doc`` (text), ``business_date`` (date), the partition columns (text), the promoted columns (``double``, ``array<string>``
 or text), the vector columns (``array<double>``), ``_load_id`` and ``_source_file``; partitioned by ``business_date`` then the partition
 columns. An existing table keeps its partitioning (another partitioning is refused in the Java loader's words); a column the load sends
 that it lacks (a promoted or vector column first sent by a later load) is added, nullable, at the end, as the Java loader adds it: the
-rows written before read it as null. A replace takes out the date's files and adds the new ones in one commit; an append adds; a batch's
-append of a date records ``drishti-batch:<batch>:<date>`` (version 1) and is never committed twice.
+rows written before read it as null. A load's dates are ONE commit (Lake 0.9.4: the table moves once, however many dates; a load that
+fails before it leaves the table as it was): a replace takes out the dates' files and adds the new ones, an append adds; a batch's append
+records ``drishti-batch:<batch>:<date>`` (version 1) for every date in that commit, and is never committed twice. The rows stream into the
+commit one date at a time (each date's Arrow table built when the write reaches it). A new table names its statistics columns
+(``delta.dataSkippingStatsColumns``, ``stats_columns``: the Java loader's same rule).
 
 **One mechanism, Polars when installed.** A date's rows, in the layout's order (``sort-by``, then the id), become one Arrow table:
 built by Polars when it is installed, by pyarrow otherwise. Both give the same table (a test holds them equal), and the same delta-rs
 call writes it."""
 from __future__ import annotations
 
+import json
 import os
+import re
 from datetime import date
 
 import pyarrow as pa
@@ -22,6 +29,9 @@ import pyarrow as pa
 from . import props, rowrule
 
 LOAD_ID, SOURCE_FILE = "_load_id", "_source_file"
+STATS_COLUMNS = "delta.dataSkippingStatsColumns"
+ONE_FILE = 1 << 40                    # write_rows: a target file size no write reaches (one file a partition)
+_PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def polars_installed() -> bool:
@@ -45,6 +55,24 @@ def rows_per_date(path: str, dates: set) -> dict:
     for d, n in zip(*[c.to_pylist() for c in pc.value_counts(t.column("business_date")).flatten()]):
         out[d] = n
     return out
+
+
+def stats_columns(columns: list, partitions: list) -> str:
+    """The statistics columns of a new table (``delta.dataSkippingStatsColumns``; the Java loader's ``DeltaTarget.statsColumns``): every
+    scalar column (text, number, date) but the document and the partition columns, in the table's order, a name that is not a plain
+    identifier in backticks. Not the document: two copies of every document in the log; not a partition column: its value is the folder's,
+    and Spark refuses one there; not a list or a vector: no minimum."""
+    out = []
+    for name, kind in columns:
+        if kind in ("string", "double", "date") and name != "doc" and name not in partitions:
+            out.append(name if _PLAIN.fullmatch(name) else "`" + name.replace("`", "``") + "`")
+    return ",".join(out)
+
+
+def _write(target, data, **kw) -> None:
+    """The one delta-rs write of the Python path (the loader's commit and ``write_rows``)."""
+    from deltalake import write_deltalake
+    write_deltalake(target, data, **kw)
 
 
 class TableError(Exception):
@@ -98,6 +126,7 @@ class Writer:
         self.left_out = []
         if self.table is None:
             self.columns = wanted
+            self.properties.setdefault(STATS_COLUMNS, stats_columns(wanted, self.parts))
         else:
             if not appends:
                 try:
@@ -169,35 +198,91 @@ class Writer:
                                 strict=False).to_arrow().cast(self.schema)
         return pa.Table.from_pydict(data, schema=self.schema)
 
-    def commit(self, day: date, table: pa.Table) -> int:
-        """One commit of ``day``: replace (the date's earlier files taken out) or append; the table's new version."""
-        from deltalake import CommitProperties, DeltaTable, Transaction, write_deltalake
+    def commit(self, days: list, frame_of, partitions: dict | None = None) -> int:
+        """ONE commit of every date of ``days`` (oldest first): each date's rows (``frame_of(day)``, its Arrow table, built when the
+        write reaches it: one date's rows at a time) replace the date (its earlier files out in the same commit) or are added (an append,
+        every date's batch id recorded in it). ``partitions``: per date, the partition values its rows bring (overwrite-partitions). A
+        failure before the commit (building a date, the write) commits nothing. Returns the table's new version."""
+        from deltalake import CommitProperties, DeltaTable, Transaction
+        failed = []
+
+        def batches():
+            for d in days:
+                try:
+                    t = frame_of(d)
+                except BaseException as e:                       # the date's own error, not the stream's words for it
+                    failed.append(e)
+                    raise
+                yield from t.to_batches()
+        reader = pa.RecordBatchReader.from_batches(self.schema, batches())
         props = None
         if self.appends and self.batch_id:
-            props = CommitProperties(app_transactions=[Transaction(app_id=self._app(day), version=1)])
-        if self.table is None:
-            write_deltalake(self.path, table, partition_by=self.parts, mode="append", commit_properties=props,
-                            configuration=self.properties or None)
-            self.table = DeltaTable(self.path)
-        elif self.appends:
-            write_deltalake(self.table, table, partition_by=self.parts, mode="append", commit_properties=props)
-        else:
-            write_deltalake(self.table, table, partition_by=self.parts, mode="overwrite", predicate=self._replaced(day, table),
-                            commit_properties=props)
+            props = CommitProperties(app_transactions=[Transaction(app_id=self._app(d), version=1) for d in days])
+        try:
+            if self.table is None:
+                _write(self.path, reader, partition_by=self.parts, mode="append", commit_properties=props, configuration=self.properties or None)
+                self.table = DeltaTable(self.path)
+            elif self.appends:
+                _write(self.table, reader, partition_by=self.parts, mode="append", commit_properties=props)
+            else:
+                _write(self.table, reader, partition_by=self.parts, mode="overwrite", predicate=self._replaced(days, partitions or {}),
+                       commit_properties=props)
+        except BaseException:
+            if failed:
+                raise failed[0] from None
+            raise
         self.table.update_incremental()
         return self.table.version()
 
-    def _replaced(self, day: date, table: pa.Table) -> str:
-        """What a replace of ``day`` takes out: the date; with overwrite-partitions only the partition values the rows bring (the Java
+    def _replaced(self, days: list, partitions: dict) -> str:
+        """What a replace of ``days`` takes out: each date; with overwrite-partitions only the partition values its rows bring (the Java
         loader's partitionsOnly), an empty value as null."""
-        where = f"business_date = '{day.isoformat()}'"
         cols = self.parts[1:]
-        if not self.partitions_only or not cols:
-            return where
-        tuples = sorted({tuple(None if v in (None, "") else v for v in t) for t in zip(*[table.column(c).to_pylist() for c in cols])},
-                        key=lambda t: [(x is not None, x or "") for x in t])
-        each = [" AND ".join(f"{_ident(c)} IS NULL" if v is None else f"{_ident(c)} = {_quote(v)}" for c, v in zip(cols, t)) for t in tuples]
-        return where + " AND (" + " OR ".join(f"({e})" for e in each) + ")"
+        each = []
+        for day in days:
+            where = f"business_date = '{day.isoformat()}'"
+            if self.partitions_only and cols:
+                tuples = sorted({tuple(None if v in (None, "") else v for v in t) for t in partitions.get(day, ())},
+                                key=lambda t: [(x is not None, x or "") for x in t])
+                one = [" AND ".join(f"{_ident(c)} IS NULL" if v is None else f"{_ident(c)} = {_quote(v)}" for c, v in zip(cols, t)) for t in tuples]
+                where += " AND (" + " OR ".join(f"({e})" for e in one) + ")" if one else " AND FALSE"
+            each.append(where)
+        return each[0] if len(each) == 1 else " OR ".join(f"({w})" for w in each)
+
+
+def write_rows(path: str, table: pa.Table, mode: str = "append", day: date | None = None, *, row_group_rows: int | None = None,
+               stats: list | None = None) -> int:
+    """One write of rows already in order (the generators' write: one Parquet file a partition, in one commit): ``mode`` ``append``,
+    ``replace-date`` (the business date ``day`` replaced; new columns merge into the schema) or ``overwrite`` (the whole table, its
+    schema replaced). Partitioned as the table is (``business_date`` for a new one); a partition column the rows lack is read from each
+    document's field of that name. A new table names its statistics columns (``stats``, else ``stats_columns``). Returns the version."""
+    from deltalake import DeltaTable, WriterProperties
+    if mode not in ("append", "replace-date", "overwrite"):
+        raise ValueError(f"write_rows: mode {mode}: append, replace-date or overwrite")
+    if mode == "replace-date" and day is None:
+        raise ValueError("write_rows: replace-date needs the date it replaces")
+    exists = DeltaTable.is_deltatable(path)
+    parts = (list(DeltaTable(path).metadata().partition_columns) if exists and mode != "overwrite" else None) or ["business_date"]
+    for c in parts:
+        if c not in table.column_names:
+            values = [json.loads(d).get(c) if d else None for d in table.column("doc").to_pylist()]
+            table = table.append_column(c, pa.array([None if v is None else str(v) for v in values], pa.string()))
+    if table.column("doc").nbytes > 1_900_000_000:                   # past what one string array's 32-bit offsets address
+        table = table.set_column(table.schema.get_field_index("doc"), "doc", table.column("doc").cast(pa.large_string()))
+    kw: dict = {"partition_by": parts, "target_file_size": ONE_FILE}
+    if row_group_rows:
+        kw["writer_properties"] = WriterProperties(max_row_group_size=row_group_rows, compression="SNAPPY")
+    if not exists or mode == "overwrite":
+        cols = [(f.name, _kind_of(f.type)) for f in table.schema]
+        kw["configuration"] = {STATS_COLUMNS: ",".join(stats) if stats is not None else stats_columns(cols, parts)}
+    if mode == "overwrite":
+        kw.update(mode="overwrite", schema_mode="overwrite")
+    elif mode == "replace-date":
+        kw.update(mode="overwrite", schema_mode="merge", predicate=f"business_date = '{day.isoformat()}'")
+    else:
+        kw.update(mode="append", **({"schema_mode": "merge"} if exists else {}))
+    _write(path, table.combine_chunks(), **kw)                      # one batch: the rows keep their order in the file
+    return DeltaTable(path).version()
 
 
 def _quote(v: str) -> str:

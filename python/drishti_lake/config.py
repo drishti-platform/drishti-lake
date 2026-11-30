@@ -4,8 +4,8 @@
 
 The keys are the Java loader's (an unknown key is refused in its words); ``--set key.path=value`` overrides any key (the value read as
 YAML); ``${NAME}`` in a value is the environment variable. What the Python path does not do yet is refused before a row is read, naming
-the Java loader: a lake named by its lake file, a format other than Delta, an object-store table, ``datasets:``, ``source.format`` other
-than documents, a pack."""
+the Java loader: an object-store table, ``datasets:``, a pack, a lake file's table with properties. A format other than Delta is not
+refused: ``load.run`` hands that load to the Java loader (``JavaFormat``)."""
 from __future__ import annotations
 
 import os
@@ -41,6 +41,10 @@ _REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_.]*)\}")
 
 class ConfigError(ValueError):
     """A configuration refused (the words the Java loader prints after ``lakeload: the configuration: ``)."""
+
+
+class JavaFormat(ConfigError):
+    """The table is of another format than Delta (a lake file's entry says so): the Java loader's load (``load.run``)."""
 
 
 @dataclass
@@ -141,17 +145,18 @@ def set_value(tree: dict, kv: str):
     at[path[-1]] = v
 
 
-def read(file: str | None, sets: list[str]) -> LoadConfig:
-    """The configuration of ``file`` (YAML or JSON) with ``sets`` applied, checked (module doc)."""
-    tree = {}
+def tree(file: str | None, sets: list[str]) -> dict:
+    """The configuration of ``file`` (YAML or JSON) with ``sets`` applied, as a mapping (not checked: ``of`` checks it)."""
+    out = {}
     if file is not None:
         with open(file, encoding="utf-8") as f:
-            tree = yaml.safe_load(f) or {}
-        if not isinstance(tree, dict):
+            out = yaml.safe_load(f) or {}
+        if not isinstance(out, dict):
             raise ConfigError(f"{file}: a load configuration is a mapping (source:, target:, ...)")
     for s in sets:
-        set_value(tree, s)
-    return of(tree)
+        set_value(out, s)
+    return out
+
 
 
 def of(tree: dict) -> LoadConfig:
@@ -214,7 +219,7 @@ def of(tree: dict) -> LoadConfig:
         if e.get("properties") or (e.get("maintenance") or {}).get("checkpoint-interval"):
             raise ConfigError(f"target.lake {lake}: table {e['name']} sets table properties; {JAVA}")
     if fmt != "delta":
-        raise ConfigError(f"target.format {fmt}: the Python path writes Delta tables; {JAVA}")
+        raise JavaFormat(f"target.format {fmt}: the Python path writes Delta tables; {JAVA}")
     if e is None and path is None:
         raise ConfigError("target: give lake (a lake file's name, with kind) or path (the table's folder)")
     table_path = _trim(e["location"]) if e else _trim(path)

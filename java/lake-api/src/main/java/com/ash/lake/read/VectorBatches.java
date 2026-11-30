@@ -13,7 +13,7 @@
  *
  * See the LICENSE file in the root of this repository for the full terms.
  */
-package com.ash.lake.delta.table;
+package com.ash.lake.read;
 
 import java.util.HashSet;
 import java.util.Map;
@@ -28,11 +28,14 @@ import java.util.function.Function;
  * one by one decoded the same file 100 times (1.6 s for the SPV list, 2.4 s for XPATH). The first read of a file waits a moment
  * ({@link #WINDOW_NANOS}) for the others asked at the same time (a page's records are fetched concurrently), then reads every id
  * asked in one pass and hands each its vectors. A record asked alone waits the window once.
+ *
+ * <p>Public since Lake 0.9.4 (a reader of any store, a host's record page): one implementation, never a host's copy. Thread-safe; one
+ * instance serves every page of a reader.
  */
-final class VectorBatches {
+public final class VectorBatches {
 
     /** How long the first read of a file waits for the others of the same page. */
-    static final long WINDOW_NANOS = 3_000_000L;
+    public static final long WINDOW_NANOS = 3_000_000L;
 
     private static final class Batch {
         final Set<String> ids = new HashSet<>();
@@ -41,7 +44,7 @@ final class VectorBatches {
     }
 
     /** How the first read of a file waits for the others: the window by default; a test waits on the ids joined, never on a clock. */
-    interface Window {
+    public interface Window {
         /** Returns when the batch may be read; {@code joined} is how many ids have joined it so far. */
         void await(java.util.function.IntSupplier joined);
     }
@@ -49,11 +52,13 @@ final class VectorBatches {
     private final ConcurrentHashMap<String, Batch> open = new ConcurrentHashMap<>();
     private final Window window;
 
-    VectorBatches() {
+    /** Batches whose first read waits {@link #WINDOW_NANOS}. */
+    public VectorBatches() {
         this(joined -> java.util.concurrent.locks.LockSupport.parkNanos(WINDOW_NANOS));
     }
 
-    VectorBatches(Window window) {
+    /** Batches whose first read waits as {@code window} says. */
+    public VectorBatches(Window window) {
         this.window = window;
     }
 
@@ -61,7 +66,7 @@ final class VectorBatches {
      * The vectors of {@code id} from the file {@code key} names (its kind, date, file and columns), read by {@code read} with every id
      * asked of the same file at the same time.
      */
-    Map<String, double[]> get(String key, String id, Function<Set<String>, Map<String, Map<String, double[]>>> read) {
+    public Map<String, double[]> get(String key, String id, Function<Set<String>, Map<String, Map<String, double[]>>> read) {
         while (true) {
             boolean[] leader = {false};
             Batch b = open.computeIfAbsent(key, k -> {

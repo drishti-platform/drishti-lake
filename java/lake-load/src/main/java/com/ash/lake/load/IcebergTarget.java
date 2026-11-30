@@ -46,7 +46,9 @@ import java.util.Map;
  * partition and promoted columns ({@code double} or {@code string}) and the vector columns ({@code list<double>}, optional elements); an
  * identity partition on {@code business_date}; the sort order by id; zstd; the layout's table properties. Through drishti-iceberg (the
  * native engine, no Hadoop): a path-based table under {@code <lake>/<domain>/<table>} on disk or S3, or a REST catalog
- * ({@code target.iceberg}). Each date is ONE commit: an overwrite that replaces the date's partition with the new files.
+ * ({@code target.iceberg}). Every date of the load is ONE commit (one snapshot): an overwrite that replaces the dates' partitions with
+ * the new files, or an append; its summary names the dates ({@code lake.business-dates}, comma separated), the load ids and, for an append
+ * of a named batch, the batch ({@code lake.batch}), so a second run of the batch skips every date of it.
  *
  * <p>Sorted by other columns than the id ({@code sort-by}), the files say so: they carry no sort order id, and the table gets the property
  * {@code lake.layout.sort-by}, which lake maintain reads so that it does not re-sort such a day by id.
@@ -236,7 +238,7 @@ final class IcebergTarget implements TableWriter {
     }
 
     @Override
-    public void begin(LocalDate date) {}
+    public void begin(List<LocalDate> dates) {}
 
     @Override
     public FileOut newFile(LocalDate date, String[] partitionValues, String fileName) throws IOException {
@@ -265,32 +267,39 @@ final class IcebergTarget implements TableWriter {
     }
 
     @Override
-    public long commit(LocalDate date, List<WrittenFile> files) {
+    public long commit(java.util.SortedMap<LocalDate, List<WrittenFile>> files) {
         List<DataFile> add = new ArrayList<>();
-        files.forEach(f -> add.add((DataFile) f.handle()));
+        files.values().forEach(l -> l.forEach(f -> add.add((DataFile) f.handle())));
         java.util.TreeSet<String> ids = new java.util.TreeSet<>();
         ids.addAll(spec.loadIds());
-        Map<String, String> summary = new LinkedHashMap<>(Map.of(com.ash.lake.PersistedNames.key("business-dates"), date.toString(), com.ash.lake.PersistedNames.key("loader"), "parallel",
-                com.ash.lake.PersistedNames.key("load-ids"), String.join(",", ids)));    // an undo finds the commit of a load (and whether it replaced the date)
-        Snapshot s;
-        if (spec.appends()) {                     // append: the date's earlier files stay; the batch (when named) in the snapshot
+        List<String> days = files.keySet().stream().map(LocalDate::toString).toList();
+        Map<String, String> summary = new LinkedHashMap<>(Map.of(com.ash.lake.PersistedNames.key("business-dates"), String.join(",", days),
+                com.ash.lake.PersistedNames.key("loader"), "parallel", com.ash.lake.PersistedNames.key("load-ids"), String.join(",", ids)));    // an undo finds the commit of a load (and whether it replaced a date)
+        java.util.Optional<Snapshot> made;
+        if (spec.appends()) {                     // append: the dates' earlier files stay; the batch (when named) in the snapshot
             if (spec.batchId() != null) {
-                summary.put(com.ash.lake.PersistedNames.key(BATCH), batchKey(date));
+                summary.put(com.ash.lake.PersistedNames.key(BATCH), spec.batchId());
             }
-            s = Operations.append(table, add, summary).orElseThrow(() -> new IllegalStateException("the commit of " + date + " made no snapshot"));
+            made = Operations.append(table, add, summary);
         } else {
-            Map<String, String> slice = spec.slice();      // a shared table: only this load's slice of the date
-            Map<String, String> where = new LinkedHashMap<>(slice);
-            where.put("business_date", date.toString());
-            java.util.Set<List<String>> parts = spec.partitionsOnly() ? TableWriter.partitionsOf(files) : null;   // overwrite-partitions: those only
+            Map<String, String> slice = spec.slice();      // a shared table: only this load's slice of each date
+            Map<LocalDate, java.util.Set<List<String>>> parts = new HashMap<>();   // overwrite-partitions: per date, the partitions it brings
+            if (spec.partitionsOnly()) {
+                files.forEach((d, f) -> parts.put(d, TableWriter.partitionsOf(f)));
+            }
             try {
-                s = Operations.replacePartitions(table, f -> date.equals(dateOf(f)) && inSlice(f, slice) && (parts == null || parts.contains(partitionOf(f))),
-                        add, summary, new Operations.Since(base, where))
-                        .orElseThrow(() -> new IllegalStateException("the commit of " + date + " made no snapshot"));
+                made = Operations.replacePartitions(table, f -> {
+                    LocalDate d = dateOf(f);
+                    return d != null && files.containsKey(d) && inSlice(f, slice) && (!spec.partitionsOnly() || parts.get(d).contains(partitionOf(f)));
+                }, add, summary, new Operations.Since(base, slice, days));
             } catch (Operations.ValidationFailed lost) {
-                throw new TableWriter.LostReplace(spec.domain() + "/" + spec.table(), date);
+                throw new TableWriter.LostReplace(spec.domain() + "/" + spec.table(), files.firstKey());
             }
         }
+        if (made.isEmpty()) {
+            return -1;                                    // nothing added and nothing taken out
+        }
+        Snapshot s = made.get();
         committed.put(s.sequenceNumber(), s.snapshotId());
         return s.sequenceNumber();                // the loader's version (TableWriter.commit); the snapshot's id is nativeVersion
     }
@@ -335,7 +344,7 @@ final class IcebergTarget implements TableWriter {
         return true;
     }
 
-    /** The snapshot summary key that names an append's batch and date. */
+    /** The snapshot summary key that names an append's batch (its dates: {@code business-dates}). */
     static final String BATCH = "batch";   // a persisted name (com.ash.lake.PersistedNames)
 
     @Override
@@ -343,12 +352,13 @@ final class IcebergTarget implements TableWriter {
         if (!spec.appends() || spec.batchId() == null || table == null) {
             return false;                                  // no batch named: an append is not guarded (its rows carry their _load_id)
         }
-        String key = batchKey(date);
-        return table.metadata().snapshots().stream().anyMatch(x -> x.summary() != null && key.equals(com.ash.lake.PersistedNames.get(x.summary(), BATCH)));
-    }
-
-    private String batchKey(LocalDate date) {
-        return spec.batchId() + ":" + date;
+        String day = date.toString();
+        String before = spec.batchId() + ":" + day;       // a table loaded before Lake 0.9.4: the batch and the date in one value
+        return table.metadata().snapshots().stream().anyMatch(x -> {
+            String batch = x.summary() == null ? null : com.ash.lake.PersistedNames.get(x.summary(), BATCH);
+            return before.equals(batch) || spec.batchId().equals(batch)
+                    && java.util.Arrays.asList(com.ash.lake.PersistedNames.get(x.summary(), "business-dates", "").split(",")).contains(day);
+        });
     }
 
     @Override
