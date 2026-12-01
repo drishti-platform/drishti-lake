@@ -414,6 +414,27 @@ A runtime built for a host (own catalog, extra storage providers such as `mem://
 `.catalog`, `.storage`, `.store`); `LakeRuntime.fromProcess()` reads the process's `-D` properties and environment, as the command lines do.
 There is no static registry, no `ServiceLoader` and no hidden system-property read: two runtimes in one JVM are independent.
 
+### A table's history, protocol and properties
+
+Three questions about one table, answered the same way on Delta, Iceberg and files, and in memory, from `TableStore` (module `lake-api`,
+package `com.ash.lake.spi`):
+
+| Call | What it gives |
+|---|---|
+| `history(runtime, table, n)` | the newest `n` commits, newest first, as `TableCommit`: `version`, `committed` (the time time travel uses), `operation`, `parameters`, `metrics`, `engine`. Each `version` is the one `versions` names at the same time, so a commit can be read back with `AsOf.version(n)`. Empty for an absent table; `n` below 1 is refused |
+| `protocol(runtime, table)` | what a reader must support, as `TableProtocol` (`applicable`, `readerVersion`, `writerVersion`, sorted `readerFeatures` and `writerFeatures`, and `words`, one line for a page): Delta's reader and writer versions and table features, Iceberg's format version, and for files "not applicable" with the reason (plain JSON Lines and a log have no versions). Empty for an absent table |
+| `properties(runtime, table)` | the table's properties as its store holds them: Delta's configuration, Iceberg's table properties, the files store's `properties.json` |
+
+The operation is in the store's own words (Delta `WRITE`, Iceberg `append`, files `replace`, `append`, `delete` or `undo`); a commit that does not
+say gives empty text or maps, never null. The history is read through Delta Kernel for Delta, iceberg-core's snapshot log for Iceberg and the
+log for files: the same answer for the same commits on every store, and for a Delta table the same as delta-rs gives.
+
+```java
+List<TableCommit> last = store.history(runtime, table, 5);      // newest first
+TableProtocol p = store.protocol(runtime, table).orElseThrow();  // p.words(): "Delta reader version 1, writer version 2"
+Map<String, String> props = store.properties(runtime, table);
+```
+
 ## Data contracts
 
 A **data contract** is the shape of what may be loaded into one kind's table: its fields, their types and presence, the key, the date field,

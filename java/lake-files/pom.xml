@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.9.3-SNAPSHOT</version>
+    <version>0.9.3</version>
   </parent>
   <artifactId>lake-files</artifactId>
   <name>Drishti Lake: the files store (one JSON-lines file per table and business date)</name>

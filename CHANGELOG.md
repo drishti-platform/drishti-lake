@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.9.3 (unreleased): a table's history, protocol and properties
+## 0.9.3 (2026-12-01): a table's history, protocol and properties
 
 - **The Lake API answers a table's history and protocol on every store** (additive). `TableStore.history(runtime, table, n)`: the
   newest n commits, newest first (`TableCommit`: version, commit time, operation, parameters, metrics, engine; each the version
@@ -13,6 +13,7 @@ Entries are written per release; unreleased work is listed first.
   metadata is parsed by the product. Delta's versions and Iceberg's versions now come from the same one reader as the history. Proven by
   `TableHistoryParityTest` (every store after three commits; Delta's answer equal to delta-rs' own, never skipped: tools/ci/check.py
   holds it to ran, none skipped) and the kit case `table/history-protocol-properties` (every store, local, memory and S3, and the Python path).
+- The Python package version is 0.9.3.
 
 ## 0.9.2 (2026-11-28): tables at their own location
 
