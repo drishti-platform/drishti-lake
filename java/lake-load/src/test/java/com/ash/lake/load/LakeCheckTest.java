@@ -84,4 +84,25 @@ class LakeCheckTest {
         assertThat(out.toString(StandardCharsets.UTF_8)).contains("\"errors\" : 0");
         assertThat(code).isZero();
     }
+
+    @Test
+    void aPromotedNestedPathIsFoundAsItsFlatColumnAndAMissingOneIsReportedByItsPath() throws Exception {
+        for (String format : List.of("delta", "iceberg")) {
+            Path in = Files.createDirectories(tmp.resolve("n-in-" + format));
+            Files.writeString(in.resolve("t.2026-10-27.jsonl"),
+                    "{\"ID\":\"a\",\"DESK\":\"d1\",\"DATES\":{\"END\":\"2030-01-01\",\"X\":{\"Y\":1}}}\n"
+                    + "{\"ID\":\"b\",\"DESK\":\"d2\",\"DATES\":{\"END\":\"2031-01-01\",\"X\":{\"Y\":2}}}\n");
+            Path root = tmp.resolve("n-lake-" + format);
+            Path cfg = Files.writeString(tmp.resolve("n-" + format + ".yaml"), "source:\n  files: '" + in + "/*'\n  id: ID\n"
+                    + "  promote: [DESK, DATES.END, DATES.X.Y]\ntarget:\n  format: " + format + "\n  path: '" + root
+                    + "/trading/t'\n  domain: trading\n  kind: t\n");
+            assertThat(LakeLoad.run(RT, new String[] {"--config", cfg.toString(), "-q"},
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8))).isZero();
+            String head = "lake: n\n" + (format.equals("iceberg") ? "format: iceberg\n" : "") + "root: '" + root + "'\ntables:\n  trading.t:\n    kind: t\n";
+            List<LakeCheck.Finding> ok = LakeCheck.check(RT, Lakes.of(Lakes.parse(head + "    promote: [DESK, DATES.END, DATES.X.Y]\n", "n", k -> null)), Map.of());
+            assertThat(ok).as(format).noneMatch(x -> x.level().equals("error"));
+            List<LakeCheck.Finding> bad = LakeCheck.check(RT, Lakes.of(Lakes.parse(head + "    promote: [DESK, DATES.END, DATES.X.Z, NOPE]\n", "n", k -> null)), Map.of());
+            assertThat(bad).as(format).anyMatch(x -> x.message().contains("promoted columns missing from the table: [DATES.X.Z, NOPE]"));
+        }
+    }
 }

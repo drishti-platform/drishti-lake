@@ -3,6 +3,13 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## 0.9.4 (unreleased)
+
+- **`LakeCheck` finds promoted nested columns.** A promoted dotted path (`DATES.END`, `DATES.X.Y`) is stored by every loader as the flat
+  column `DATES__END` (Delta and Iceberg alike); the check compared the path itself with the table's columns and reported it missing
+  ("promoted columns missing from the table: [DATES.END]"). It now looks the flat column up and still reports a missing path by its full
+  dotted name. Proven by `LakeCheckTest` on a tiny Delta and Iceberg table.
+
 ## 0.9.3 (2026-12-01): a table's history, protocol and properties
 
 - **The Lake API answers a table's history and protocol on every store** (additive). `TableStore.history(runtime, table, n)`: the

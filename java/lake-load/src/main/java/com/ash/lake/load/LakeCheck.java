@@ -41,7 +41,8 @@ import java.util.Set;
 /**
  * The checks of docs/architecture/DATA_ARCHITECTURE.md section 6, run at start and by {@code drishti.py lake check}: every Delta or Iceberg
  * connector names a known lake; every table of a lake file that exists on a local disk matches it (its format, its partition columns,
- * its promoted columns present). A difference is reported, never rewritten. A table on S3 or in memory is reported as not checked from
+ * its promoted columns present: a dotted path such as {@code DATES.END} is stored by every loader as the flat column {@code DATES__END},
+ * Delta, Iceberg and the file store alike, and is looked up so, reported by its path). A difference is reported, never rewritten. A table on S3 or in memory is reported as not checked from
  * here (the server's connector checks it when it opens the table). A table's partition columns and columns are read through the official
  * libraries: the Delta Kernel's latest snapshot, Apache Iceberg's current metadata (the path catalog's). In {@code lake-load}, which
  * holds both; the lake-file model ({@code lake-config}) reads neither.
@@ -109,7 +110,7 @@ public final class LakeCheck {
                 out.add(new Finding("error", lake.name(), t.name(), "partitioned by " + s.partitions() + " on disk; the lake file says " + want
                         + " (reported, never rewritten: rebuild the table or correct the lake file)"));
             }
-            List<String> missing = t.promote().stream().filter(c -> !s.columns().contains(c)).toList();
+            List<String> missing = t.promote().stream().filter(c -> !s.columns().contains(RowPlan.column(c))).toList();
             if (!missing.isEmpty()) {
                 out.add(new Finding("error", lake.name(), t.name(), "promoted columns missing from the table: " + missing));
             }
