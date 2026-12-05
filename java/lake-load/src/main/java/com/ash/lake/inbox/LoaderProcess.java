@@ -223,6 +223,10 @@ public final class LoaderProcess implements LoadRunner {
             cmd.add("-Djava.io.tmpdir=" + tmp.toAbsolutePath());
             cmd.add("-D" + com.ash.lake.LakeOptions.TMP_DIR + "=" + tmp.toAbsolutePath());
             cmd.add("-D" + com.ash.lake.config.Lakes.PROPERTY + "=" + com.ash.lake.config.Lakes.dir(runtime).toAbsolutePath());
+            String more = com.ash.lake.config.Lakes.filesValue(runtime);
+            if (!more.isEmpty()) {
+                cmd.add("-D" + com.ash.lake.config.Lakes.FILES_PROPERTY + "=" + more);
+            }
             // the runtime's options (lake.home, lake.config.dir, lake.settings.file, ...) and its named lakes' lake.<name>.*, not the temp
             // folder (set above): the loader takes no folder from its working folder
             java.util.Map<String, String> given = new java.util.TreeMap<>(runtime.options().given());

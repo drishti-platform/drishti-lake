@@ -48,7 +48,7 @@ def test_a_tool_runs_and_its_output_and_code_come_back(monkeypatch, tmp_path):
 def test_a_named_lake_takes_the_entry(monkeypatch):
     asked = {}
 
-    def entry(lake, kind, domain=None, table=None, lakes_dir=None, env=None):
+    def entry(lake, kind, domain=None, table=None, lakes_dir=None, env=None, lakes_files=None):
         asked.update(lake=lake, kind=kind, domain=domain)
         return dict(ENTRY)
     monkeypatch.setattr(java, "lake_table", entry)

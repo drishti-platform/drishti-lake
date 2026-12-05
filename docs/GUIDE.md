@@ -85,7 +85,7 @@ lake's root and path by convention.
 
 Settings are read per instance (`LakeRuntime`), never from a global: a `-D` system property, then the environment variable of the same name
 (`lake.data.dir` is `LAKE_DATA_DIR`), then `lake.settings.file`. The folders are `lake.home`, `lake.config.dir`, `lake.data.dir`,
-`lake.lakes.dir`, `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
+`lake.lakes.dir`, `lake.lakes.files` (further lake files or folders, comma separated, read after the lake folder in that order; a lake name in two files is refused, naming both), `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
 `lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`; S3: `lake.s3.endpoint`,
 `region`, `path-style`, `read-block-kb`; `lake.business.zone` (default `America/New_York`: the loaders' "today"); `lake.loader.trace`.
 The authoritative list is `com.ash.lake.LakeOptions`.

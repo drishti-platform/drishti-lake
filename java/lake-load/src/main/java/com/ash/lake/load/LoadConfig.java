@@ -461,7 +461,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         Lake lake = null;
         LakeTable entry = null;
         if (lakeRef != null && isLakeName(rt, lakeRef)) {
-            lake = Lakes.read(rt, Lakes.dir(rt)).get(lakeRef);
+            lake = Lakes.read(rt, Lakes.sources(rt)).get(lakeRef);
             String kind = r.text(t, "kind", null);
             if (kind == null) {
                 throw new IllegalArgumentException("target.kind: name the kind whose table of lake " + lakeRef + " this load writes");

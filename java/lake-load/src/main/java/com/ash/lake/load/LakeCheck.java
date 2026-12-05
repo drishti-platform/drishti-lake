@@ -162,7 +162,7 @@ public final class LakeCheck {
                 }
             }
             Path d = dir != null ? dir : Lakes.dir(runtime);
-            Lakes lakes = Lakes.read(runtime, d);
+            Lakes lakes = dir != null ? Lakes.read(runtime, d) : Lakes.current(runtime);
             List<Finding> f = check(runtime, lakes, conns == null ? Map.of() : LakesCli.connectors(conns));
             long errors = f.stream().filter(x -> x.level().equals("error")).count();
             Map<String, Object> m = new LinkedHashMap<>();

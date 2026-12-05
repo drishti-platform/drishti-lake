@@ -309,7 +309,8 @@ def _entry(t: dict, lake: str) -> dict:
         raise ConfigError(f"target.kind: name the kind whose table of lake {lake} this load writes")
     try:
         return java.lake_table(lake, kind, _text(t, "domain"), _text(t, "table"),
-                               os.environ.get("LAKE_LAKES_DIR") or os.environ.get("lake.lakes.dir"))
+                               os.environ.get("LAKE_LAKES_DIR") or os.environ.get("lake.lakes.dir"),
+                               lakes_files=os.environ.get("LAKE_LAKES_FILES") or os.environ.get("lake.lakes.files"))
     except java.JavaError as e:
         raise ConfigError(f"target.lake {lake}: a lake named by its lake file is read through the Java tools: {e}") from None
     except ValueError as e:

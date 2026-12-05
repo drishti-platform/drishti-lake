@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,6 +48,10 @@ public final class Lakes {
     public static final String PROPERTY = com.ash.lake.LakeOptions.LAKES_DIR;
     /** Its environment variable. */
     public static final String ENV = "LAKE_LAKES_DIR";
+    /** The setting that names further lake files or folders, comma separated, read after the lake folder, in this order ({@link com.ash.lake.LakeOptions#LAKES_FILES}). */
+    public static final String FILES_PROPERTY = com.ash.lake.LakeOptions.LAKES_FILES;
+    /** Its environment variable. */
+    public static final String FILES_ENV = "LAKE_LAKES_FILES";
     /**
      * The variable that names the demo lake's root (config/lakes/demo.yaml: {@code ${DRISHTI_DELTA_ROOT:<data>/delta/demo}}); kept for the
      * launchers and tools that set it, under {@code lake.demo.root} ({@code [lake.demo] root=}), which wins over it.
@@ -109,6 +114,65 @@ public final class Lakes {
         return runtime.roots().anchored(p == null || p.isBlank() ? runtime.roots().config("lakes") : p.strip());
     }
 
+    /**
+     * The lake sources of {@code runtime}, in reading order: the lake folder ({@link #dir}), then each entry of {@value #FILES_PROPERTY}
+     * (else {@value #FILES_ENV}), a comma separated list of lake files or folders, absolute or under the install folder. A host that
+     * keeps lake files in several places (a module's own) names them there; the single folder alone still works.
+     */
+    public static List<Path> sources(com.ash.lake.LakeRuntime runtime) {
+        List<Path> out = new java.util.ArrayList<>();
+        out.add(dir(runtime));
+        String f = runtime.options().value(FILES_PROPERTY);
+        if (f == null || f.isBlank()) {
+            f = runtime.setting(FILES_PROPERTY);
+        }
+        if (f == null || f.isBlank()) {
+            f = runtime.setting(FILES_ENV);
+        }
+        for (Path p : parseList(f, runtime.roots()::anchored)) {
+            out.add(p);
+        }
+        return out;
+    }
+
+    /** A comma separated list of paths, each made absolute by {@code anchor}; blank entries are skipped. */
+    static List<Path> parseList(String list, Function<String, Path> anchor) {
+        List<Path> out = new java.util.ArrayList<>();
+        if (list != null) {
+            for (String e : list.split(",")) {
+                if (!e.isBlank()) {
+                    out.add(anchor.apply(e.strip()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The comma separated form of {@link #sources} without the lake folder: what a process started from this one is handed. */
+    public static String filesValue(com.ash.lake.LakeRuntime runtime) {
+        List<Path> all = sources(runtime);
+        return all.subList(1, all.size()).stream().map(p -> p.toAbsolutePath().toString()).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    /**
+     * The lake files of a list of sources: a folder gives its {@link #files} (its {@code *.yaml} and its domain folders'), a file gives
+     * itself; in the order of the sources. A source that is neither is skipped when it is the lake folder (the first), an error otherwise.
+     */
+    public static List<Path> files(List<Path> sources) throws IOException {
+        List<Path> out = new java.util.ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) {
+            Path s = sources.get(i);
+            if (Files.isRegularFile(s)) {
+                out.add(s);
+            } else if (Files.isDirectory(s)) {
+                out.addAll(files(s));
+            } else if (i > 0) {
+                throw new IllegalArgumentException("lake source " + s + " is not a lake file or a folder (" + FILES_PROPERTY + ")");
+            }
+        }
+        return out;
+    }
+
     private static final Pattern NAMED = Pattern.compile("\\$\\{([A-Za-z_][A-Za-z0-9_.-]*)");
 
     /**
@@ -118,18 +182,16 @@ public final class Lakes {
      */
     public static Map<String, String> environment(com.ash.lake.LakeRuntime runtime) {
         java.util.Set<String> names = new java.util.TreeSet<>();
-        Path d = dir(runtime);
-        if (Files.isDirectory(d)) {
-            try {
-                for (Path f : files(d)) {
-                    Matcher m = NAMED.matcher(Files.readString(f));
-                    while (m.find()) {
-                        names.add(m.group(1));
-                    }
+        List<Path> sources = sources(runtime);
+        try {
+            for (Path f : files(sources)) {
+                Matcher m = NAMED.matcher(Files.readString(f));
+                while (m.find()) {
+                    names.add(m.group(1));
                 }
-            } catch (IOException e) {
-                throw new UncheckedIOException("cannot list the lake folder " + d + ": " + e.getMessage(), e);
             }
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list the lake sources " + sources + ": " + e.getMessage(), e);
         }
         for (String name : shipped(runtime)) {
             try (java.io.InputStream in = runtime.catalog().shippedLake(name)) {
@@ -159,12 +221,17 @@ public final class Lakes {
      * settings; read at every ask, so an edited lake file is seen at once (a few small files).
      */
     public static Lakes current(com.ash.lake.LakeRuntime runtime) {
-        return read(dir(runtime), runtime.settings(), runtime.catalog(), NamedLakeSettings.of(runtime));
+        return read(sources(runtime), runtime.settings(), runtime.catalog(), NamedLakeSettings.of(runtime));
+    }
+
+    /** The lakes of the {@code sources} (lake files or folders, in order) read with {@code runtime}'s settings and catalog. */
+    public static Lakes read(com.ash.lake.LakeRuntime runtime, List<Path> sources) {
+        return read(sources, runtime.settings(), runtime.catalog(), NamedLakeSettings.of(runtime));
     }
 
     /** The lakes of {@code dir} read with {@code runtime}'s settings and catalog. */
     public static Lakes read(com.ash.lake.LakeRuntime runtime, Path dir) {
-        return read(dir, runtime.settings(), runtime.catalog(), NamedLakeSettings.of(runtime));
+        return read(Collections.singletonList(dir), runtime.settings(), runtime.catalog(), NamedLakeSettings.of(runtime));
     }
 
     /**
@@ -207,20 +274,30 @@ public final class Lakes {
      * {@code env}; no host: no shipped lake, and a named lake's settings only as {@code env} gives them.
      */
     public static Lakes read(Path dir, Function<String, String> env) {
-        return read(dir, env, com.ash.lake.spi.LakeCatalog.NONE, NamedLakeSettings.over(env));
+        return read(Collections.singletonList(dir), env, com.ash.lake.spi.LakeCatalog.NONE, NamedLakeSettings.over(env));
     }
 
-    private static Lakes read(Path dir, Function<String, String> env, com.ash.lake.spi.LakeCatalog catalog, NamedLakeSettings named) {
+    /** The lakes of the {@code sources} (lake files or folders, in order); no host: no shipped lake. A lake name in two files is refused. */
+    public static Lakes read(List<Path> sources, Function<String, String> env) {
+        return read(sources, env, com.ash.lake.spi.LakeCatalog.NONE, NamedLakeSettings.over(env));
+    }
+
+    private static Lakes read(List<Path> sources, Function<String, String> env, com.ash.lake.spi.LakeCatalog catalog, NamedLakeSettings named) {
         Map<String, Lake> out = new TreeMap<>();
-        if (dir != null && Files.isDirectory(dir)) {
-            try {
-                for (Path f : files(dir)) {
-                    Lake l = readFile(f, env, named);
-                    out.put(l.name(), l);
+        Map<String, Path> from = new java.util.HashMap<>();
+        Path dir = sources.isEmpty() ? null : sources.get(0);
+        try {
+            for (Path f : files(sources.stream().filter(java.util.Objects::nonNull).toList())) {
+                Lake l = readFile(f, env, named);
+                Path first = from.putIfAbsent(l.name(), f);
+                if (first != null) {
+                    throw new IllegalArgumentException("lake " + l.name() + " is defined twice: " + first + " and " + f
+                            + " (a lake's name is its file's name; keep one, or rename a file and its lake:)");
                 }
-            } catch (IOException e) {
-                throw new UncheckedIOException("cannot list the lake folder " + dir + ": " + e.getMessage(), e);
+                out.put(l.name(), l);
             }
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list the lake sources " + sources + ": " + e.getMessage(), e);
         }
         for (String name : catalog.shippedLakes()) {    // the shipped lakes (the demo lake, a live module's) when the folder has no file of
             if (!out.containsKey(name)) {               // theirs: a server started in another working folder, a container, a stack node

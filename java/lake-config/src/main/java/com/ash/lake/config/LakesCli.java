@@ -81,12 +81,16 @@ public final class LakesCli {
         }
         Map<String, String> o = options(args);
         Path dir = o.containsKey("dir") ? Path.of(o.get("dir")) : Lakes.dir(rt);
+        // --files a.yaml,/b/lakes: further lake files or folders after the folder (else lake.lakes.files); the folder alone when none
+        List<Path> sources = new ArrayList<>(List.of(dir));
+        sources.addAll(o.containsKey("files") ? Lakes.parseList(o.get("files"), p -> rt.roots().anchored(p))
+                : o.containsKey("dir") ? List.of() : Lakes.sources(rt).subList(1, Lakes.sources(rt).size()));
         switch (args[0]) {
             case "dump" -> {
-                return Map.of("dir", dir.toString(), "lakes", Lakes.read(rt, dir).describe());
+                return Map.of("dir", dir.toString(), "lakes", Lakes.read(rt, sources).describe());
             }
             case "table" -> {
-                Lake l = Lakes.read(rt, dir).get(need(o, "lake"));
+                Lake l = Lakes.read(rt, sources).get(need(o, "lake"));
                 LakeTable t = l.require(o.get("domain"), need(o, "kind"), o.get("table"));
                 Map<String, Object> m = t.describe();
                 m.put("location", l.location(t));
@@ -99,7 +103,7 @@ public final class LakesCli {
             case "add-entry" -> {
                 String lake = need(o, "lake");
                 Path file = Lakes.file(dir, lake);
-                Lakes.read(rt, dir).get(lake);
+                Lakes.read(rt, sources).get(lake);
                 String kind = need(o, "kind");
                 LakeTable t = PackEntry.read(rt, Path.of(need(o, "pack")), kind, o.get("connector")).toTable(kind);
                 boolean added = LakeFiles.addTable(file, t);

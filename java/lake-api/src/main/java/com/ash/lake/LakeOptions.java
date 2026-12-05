@@ -44,6 +44,8 @@ public final class LakeOptions {
     public static final String CONNECTORS_DIR = "lake.connectors.dir";
     /** The folder of the lake files (default {@code <config>/lakes}). */
     public static final String LAKES_DIR = "lake.lakes.dir";
+    /** Further lake files or folders, comma separated, read after the lake folder in this order (default none). */
+    public static final String LAKES_FILES = "lake.lakes.files";
     /** The temporary folder's base (default {@code <data>/tmp/server}). */
     public static final String TMP_DIR = "lake.tmp.dir";
     /** A Parquet row group in KB (default 256) ... */

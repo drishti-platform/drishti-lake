@@ -5,6 +5,12 @@ Entries are written per release; unreleased work is listed first.
 
 ## 0.9.4 (unreleased)
 
+- **Lake files from a list of files or folders** (additive). `lake.lakes.files` (`LAKE_LAKES_FILES`) names further lake files or folders,
+  comma separated, read after the lake folder (`lake.lakes.dir`) in the order given; a host whose lake files live in several places (a
+  module's own) names them there. API: `Lakes.sources(runtime)`, `Lakes.read(runtime, sources)` and `Lakes.read(sources, env)`,
+  `Lakes.files(sources)`; `lakes table|dump --files a.yaml,/b/lakes`; the loader process and the Python loader pass the list on. The
+  single folder works as before. A lake name defined in two files is refused naming both paths. Proven by `LakesTest`.
+
 - **`LakeCheck` finds promoted nested columns.** A promoted dotted path (`DATES.END`, `DATES.X.Y`) is stored by every loader as the flat
   column `DATES__END` (Delta and Iceberg alike); the check compared the path itself with the table's columns and reported it missing
   ("promoted columns missing from the table: [DATES.END]"). It now looks the flat column up and still reports a missing path by its full

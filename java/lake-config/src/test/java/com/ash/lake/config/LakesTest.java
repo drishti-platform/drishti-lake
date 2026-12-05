@@ -397,4 +397,26 @@ class LakesTest {
         assertEquals("/data/x/a/b", l.location(t));
         assertEquals("configured", t.describe().get("how"));
     }
+
+    @Test
+    void lakeFilesAndFoldersAreReadInTheOrderGivenAndATwiceDefinedNameIsRefused(@TempDir Path t) throws Exception {
+        Path site = Files.createDirectories(t.resolve("site"));
+        Path mod = Files.createDirectories(t.resolve("module/lakes"));
+        Files.writeString(site.resolve("one.yaml"), "lake: one\nroot: /x\n");
+        Files.writeString(mod.resolve("two.yaml"), "lake: two\nroot: /y\n");
+        Path loose = t.resolve("three.yaml");
+        Files.writeString(loose, "lake: three\nroot: /z\n");
+        Lakes l = Lakes.read(List.of(site, mod, loose), ENV);
+        assertEquals(List.of("one", "three", "two"), List.copyOf(l.all().keySet()));
+        assertEquals(site, l.folder());
+        assertEquals(List.of(site.resolve("one.yaml"), mod.resolve("two.yaml"), loose), Lakes.files(List.of(site, mod, loose)));
+        assertEquals(1, Lakes.read(site, ENV).all().size());                          // the single folder as before
+        Path dup = Files.createDirectories(t.resolve("other"));
+        Files.writeString(dup.resolve("one.yaml"), "lake: one\nroot: /w\n");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Lakes.read(List.of(site, dup), ENV));
+        assertTrue(e.getMessage().contains(site.resolve("one.yaml").toString()) && e.getMessage().contains(dup.resolve("one.yaml").toString()),
+                e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Lakes.read(List.of(site, t.resolve("missing.yaml")), ENV));
+        assertEquals(List.of(Path.of("/a/b.yaml"), Path.of("/c")), Lakes.parseList(" /a/b.yaml, ,/c ", Path::of));
+    }
 }

@@ -66,10 +66,12 @@ def run(tool: str, args: list[str], out=None, env=None) -> int:
     return p.returncode
 
 
-def lake_table(lake: str, kind: str, domain: str | None = None, table: str | None = None, lakes_dir: str | None = None, env=None) -> dict:
+def lake_table(lake: str, kind: str, domain: str | None = None, table: str | None = None, lakes_dir: str | None = None, env=None,
+               lakes_files: str | None = None) -> dict:
     """A named lake's entry for a kind (``LakesCli table``): its location, format and settings as the Java loader reads them."""
     args = ["table", "--lake", lake, "--kind", kind] + (["--domain", domain] if domain else []) + (["--table", table] if table else []) \
-        + (["--dir", lakes_dir] if lakes_dir else [])
+        + (["--dir", lakes_dir] if lakes_dir else []) \
+        + (["--files", lakes_files] if lakes_files else [])
     p = subprocess.run(command("lakes", args, env), stdout=subprocess.PIPE, env=env if env is not None else None)
     text = p.stdout.decode("utf-8", errors="replace").strip()
     try:
