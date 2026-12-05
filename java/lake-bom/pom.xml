@@ -21,7 +21,7 @@
        Test support's own libraries (the S3 simulator, JUnit) are pinned in the reactor, never here. -->
   <groupId>com.ash.lake</groupId>
   <artifactId>lake-bom</artifactId>
-  <version>0.9.3</version>
+  <version>0.9.4-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>Drishti Lake: bill of materials</name>
 

@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.9.4 (unreleased)
+## 0.9.4 (unreleased; poms at 0.9.4-SNAPSHOT until the release)
 
 - **Lake files from a list of files or folders** (additive). `lake.lakes.files` (`LAKE_LAKES_FILES`) names further lake files or folders,
   comma separated, read after the lake folder (`lake.lakes.dir`) in the order given; a host whose lake files live in several places (a
