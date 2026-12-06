@@ -411,6 +411,11 @@ class LakesTest {
         assertEquals(site, l.folder());
         assertEquals(List.of(site.resolve("one.yaml"), mod.resolve("two.yaml"), loose), Lakes.files(List.of(site, mod, loose)));
         assertEquals(1, Lakes.read(site, ENV).all().size());                          // the single folder as before
+        // store parity: a list mixes Delta and Iceberg lake files and each keeps its own format
+        Path ice = Files.writeString(t.resolve("ice.yaml"), "lake: ice\nformat: iceberg\nroot: /i\n");
+        Lakes mixed = Lakes.read(List.of(site, ice), ENV);
+        assertEquals("iceberg", mixed.get("ice").format());
+        assertEquals("delta", mixed.get("one").format());
         Path dup = Files.createDirectories(t.resolve("other"));
         Files.writeString(dup.resolve("one.yaml"), "lake: one\nroot: /w\n");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Lakes.read(List.of(site, dup), ENV));

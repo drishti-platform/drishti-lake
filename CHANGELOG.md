@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.9.4 (unreleased; poms at 0.9.4-SNAPSHOT until the release)
+## 0.9.4 (2026-12-05): lake files from a list, LakeCheck on promoted nested columns
 
 - **Lake files from a list of files or folders** (additive). `lake.lakes.files` (`LAKE_LAKES_FILES`) names further lake files or folders,
   comma separated, read after the lake folder (`lake.lakes.dir`) in the order given; a host whose lake files live in several places (a
@@ -14,7 +14,8 @@ Entries are written per release; unreleased work is listed first.
 - **`LakeCheck` finds promoted nested columns.** A promoted dotted path (`DATES.END`, `DATES.X.Y`) is stored by every loader as the flat
   column `DATES__END` (Delta and Iceberg alike); the check compared the path itself with the table's columns and reported it missing
   ("promoted columns missing from the table: [DATES.END]"). It now looks the flat column up and still reports a missing path by its full
-  dotted name. Proven by `LakeCheckTest` on a tiny Delta and Iceberg table.
+  dotted name. Proven by `LakeCheckTest` on a tiny Delta and Iceberg table. (The lake check covers the Delta and Iceberg lake formats only; the file store has no lake-file format, so it is not applicable.)
+- The Python package version is 0.9.4.
 
 ## 0.9.3 (2026-12-01): a table's history, protocol and properties
 

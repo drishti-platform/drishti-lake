@@ -206,6 +206,7 @@ com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.La
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.FOOTER_CACHE_MB
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.HOME
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.LAKES_DIR
+com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.LAKES_FILES
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.LOADER_TRACE
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.MANIFEST_CACHE_BYTES
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.PAGE_INDEX
@@ -351,20 +352,27 @@ com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lake com.ash.lake
 com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lakes com.ash.lake.config.Lakes.current(com.ash.lake.LakeRuntime)
 com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lakes com.ash.lake.config.Lakes.of(com.ash.lake.config.Lake...)
 com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lakes com.ash.lake.config.Lakes.read(com.ash.lake.LakeRuntime,java.nio.file.Path)
+com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lakes com.ash.lake.config.Lakes.read(com.ash.lake.LakeRuntime,java.util.List<java.nio.file.Path>)
 com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lakes com.ash.lake.config.Lakes.read(java.nio.file.Path,java.util.function.Function<java.lang.String, java.lang.String>)
+com.ash.lake.config.Lakes :: public static com.ash.lake.config.Lakes com.ash.lake.config.Lakes.read(java.util.List<java.nio.file.Path>,java.util.function.Function<java.lang.String, java.lang.String>)
 com.ash.lake.config.Lakes :: public static final int com.ash.lake.config.Lakes.MAX_PARTITIONS
 com.ash.lake.config.Lakes :: public static final java.lang.String com.ash.lake.config.Lakes.DEMO_ROOT_ENV
 com.ash.lake.config.Lakes :: public static final java.lang.String com.ash.lake.config.Lakes.ENV
+com.ash.lake.config.Lakes :: public static final java.lang.String com.ash.lake.config.Lakes.FILES_ENV
+com.ash.lake.config.Lakes :: public static final java.lang.String com.ash.lake.config.Lakes.FILES_PROPERTY
 com.ash.lake.config.Lakes :: public static final java.lang.String com.ash.lake.config.Lakes.LAKES_PARENT
 com.ash.lake.config.Lakes :: public static final java.lang.String com.ash.lake.config.Lakes.PROPERTY
 com.ash.lake.config.Lakes :: public static final java.util.regex.Pattern com.ash.lake.config.Lakes.NAME
 com.ash.lake.config.Lakes :: public static java.lang.String com.ash.lake.config.Lakes.defaultRoot(java.lang.String)
 com.ash.lake.config.Lakes :: public static java.lang.String com.ash.lake.config.Lakes.defaultRoot(java.lang.String,java.lang.String)
+com.ash.lake.config.Lakes :: public static java.lang.String com.ash.lake.config.Lakes.filesValue(com.ash.lake.LakeRuntime)
 com.ash.lake.config.Lakes :: public static java.nio.file.Path com.ash.lake.config.Lakes.dir(com.ash.lake.LakeRuntime)
 com.ash.lake.config.Lakes :: public static java.nio.file.Path com.ash.lake.config.Lakes.file(java.nio.file.Path,java.lang.String)
 com.ash.lake.config.Lakes :: public static java.util.List<java.lang.String> com.ash.lake.config.Lakes.shipped(com.ash.lake.LakeRuntime)
 com.ash.lake.config.Lakes :: public static java.util.List<java.lang.String> com.ash.lake.config.Lakes.shippedIn(java.lang.ClassLoader,java.lang.String)
 com.ash.lake.config.Lakes :: public static java.util.List<java.nio.file.Path> com.ash.lake.config.Lakes.files(java.nio.file.Path) throws java.io.IOException
+com.ash.lake.config.Lakes :: public static java.util.List<java.nio.file.Path> com.ash.lake.config.Lakes.files(java.util.List<java.nio.file.Path>) throws java.io.IOException
+com.ash.lake.config.Lakes :: public static java.util.List<java.nio.file.Path> com.ash.lake.config.Lakes.sources(com.ash.lake.LakeRuntime)
 com.ash.lake.config.Lakes :: public static java.util.Map<java.lang.String, java.lang.String> com.ash.lake.config.Lakes.environment(com.ash.lake.LakeRuntime)
 com.ash.lake.config.LakesCli :: public static int com.ash.lake.config.LakesCli.run(com.ash.lake.LakeRuntime,java.lang.String[],java.io.PrintStream)
 com.ash.lake.config.LakesCli :: public static int com.ash.lake.config.LakesCli.run(java.lang.String[],java.io.PrintStream)

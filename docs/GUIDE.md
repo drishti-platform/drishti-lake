@@ -44,6 +44,13 @@ A **lake file** (YAML, `<lakes dir>/<name>.yaml`; `lake.lakes.dir`, default `<co
 table in it. A load names it with `target.lake`, and what the file says wins (a loader key that contradicts it is refused, naming both).
 A writer never creates a table its lake file does not describe.
 
+Lake files can also come from a list: `lake.lakes.files` (`LAKE_LAKES_FILES`) names further lake files or folders, comma separated, read after
+`lake.lakes.dir` in the order given (`lakes table|dump --files a.yaml,/b/lakes`). A host whose lake files live in several places names them there. A lake
+name defined in two files is refused, naming both paths. Delta and Iceberg lake files mix freely in one list.
+
+`lake check` finds a promoted nested path (`DATES.END`) as its flat column `DATES__END` in Delta and Iceberg tables and reports a missing one by its
+full dotted name.
+
 ```yaml
 lake: risk                      # the name (the file's name)
 format: delta                   # delta | iceberg; a table may say otherwise
