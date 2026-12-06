@@ -100,6 +100,10 @@ def main(argv: list[str], out=None) -> int:
         print(f"lakeload: the configuration: {e}", file=out)
         return FAILED
     today = filedate.today(cfg.zone)
+    if cfg.zone is None and (os.environ.get("LAKE_BUSINESS_TODAY") or "").strip():     # guard.zone overrides the pin
+        print(f"lakeload: WARNING business today is fixed to {today.isoformat()} by lake.business.today (LAKE_BUSINESS_TODAY): a test and "
+              "operations pin; files without a date are loaded under it. Never set it in production; a load file's guard.zone overrides it",
+              file=sys.stderr)
     latest = today + timedelta(days=cfg.future_days)
     notes = []
     try:

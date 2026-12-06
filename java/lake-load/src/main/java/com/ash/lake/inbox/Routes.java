@@ -455,7 +455,7 @@ public final class Routes {
         LocalDate nameDate = name.error() == null && !name.tar() ? name.date() : null;
         LocalDate asOf = n.businessDate();
         String dateBy = asOf != null ? asOf + " from the .ready file" : nameDate != null ? nameDate + " from the name"
-                : FileDates.businessToday(runtime.options().today()) + " (today: no date in the name)";
+                : FileDates.businessToday(runtime.options().today()) + (runtime.options().fixedToday() ? " (fixed today (lake.business.today): no date in the name)" : " (today: no date in the name)");
         return new Route(pack, table, null, table, null, asOf, n.key() != null ? n.key() : "id", lake(n, rule),
                 rule == null ? "delta" : rule.format(), "a new table " + table + " (new-table: true)", info.dir(), "auto", nameDate, dateBy,
                 n.mode() != null ? n.mode() : defaultMode, null, domain, n.mode() != null);

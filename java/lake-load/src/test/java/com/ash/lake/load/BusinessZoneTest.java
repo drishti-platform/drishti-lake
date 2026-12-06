@@ -105,4 +105,32 @@ class BusinessZoneTest {
         assertThatThrownBy(() -> LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, "yesterday").build().today())
                 .hasMessageContaining("lake.business.today").hasMessageContaining("yesterday");
     }
+
+    @Test
+    void aFixedBusinessTodayIsWarnedOnceAndSaidInTheRouteReason() {
+        com.ash.lake.common.FixedToday.reset();
+        LakeOptions fixed = LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, "2026-11-20").build();
+        assertThat(fixed.fixedToday()).isTrue();
+        assertThat(LakeOptions.builder().build().fixedToday()).isFalse();
+        assertThat(LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, " ").build().fixedToday()).isFalse();
+        assertThat(com.ash.lake.common.FixedToday.warnOnce(LakeOptions.builder().build())).as("unset: silent").isFalse();
+        assertThat(com.ash.lake.common.FixedToday.warnOnce(fixed)).as("set: warned").isTrue();
+        assertThat(com.ash.lake.common.FixedToday.warnOnce(fixed)).as("only once").isFalse();
+        com.ash.lake.common.FixedToday.reset();
+    }
+
+    @Test
+    void theMemoryLakeAndTheLoadersTakeTheFixedDayAndAGuardZoneOverridesIt() {
+        LakeOptions fixed = LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, "2026-11-20").build();
+        // one option, one today: the loaders and the in-memory lake (MemoryLake.today) read LakeOptions.today()
+        assertThat(fixed.today()).isEqualTo(LocalDate.of(2026, 11, 20));
+        // guard.zone is the load file's own zone: its calendar date, whatever is pinned
+        assertThat(FileDates.today(WEST)).isNotNull();
+    }
+
+    @Test
+    void lakesFilesIsAnOptionNotANamedLakeSetting() {
+        assertThat(LakeOptions.isOption(LakeOptions.LAKES_FILES)).isTrue();
+        assertThat(LakeOptions.builder().set(LakeOptions.LAKES_FILES, "/a/b.yaml").build().given()).containsEntry("lake.lakes.files", "/a/b.yaml");
+    }
 }

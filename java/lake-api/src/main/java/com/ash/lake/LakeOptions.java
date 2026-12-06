@@ -85,7 +85,9 @@ public final class LakeOptions {
     public static final String BUSINESS_ZONE = "lake.business.zone";
     /**
      * A fixed business today ({@code LAKE_BUSINESS_TODAY}, an ISO date): the loaders' today instead of the zone's calendar date, for a
-     * reproducible run (the parity kit pins it; a replay of a past day). Unset: the zone's calendar date.
+     * reproducible run: a test and operations pin (the parity kit sets it), never set in production. It pins the loaders'
+     * today only (the inbox, the desk, the loader, and the in-memory lake's business date); retention is not pinned, and a load file's
+     * {@code guard.zone} overrides it. A process that has it set says so once at start (WARN). Unset: the zone's calendar date.
      */
     public static final String BUSINESS_TODAY = "lake.business.today";
     /** The business zone when nothing names one. */
@@ -99,7 +101,7 @@ public final class LakeOptions {
     public static final String ALLOW_INSECURE_TLS = "LAKE_ALLOW_INSECURE_TLS";
 
     /** Every key above (a named lake's settings, {@code lake.<name>.*}, are not options). */
-    private static final java.util.Set<String> KEYS = java.util.Set.of(HOME, CONFIG_DIR, DATA_DIR, CONNECTORS_DIR, LAKES_DIR, TMP_DIR,
+    private static final java.util.Set<String> KEYS = java.util.Set.of(HOME, CONFIG_DIR, DATA_DIR, CONNECTORS_DIR, LAKES_DIR, LAKES_FILES, TMP_DIR,
             ROW_GROUP_KB, ROW_GROUP_MB, PAGE_KB, PAGE_INDEX, FOOTER_CACHE_MB, DELETE_CACHE_ROWS, MANIFEST_CACHE_BYTES, LOADER_TRACE,
             ARCHIVE_MAX_MB, ARCHIVE_MAX_RATIO, ARCHIVE_MAX_MEMBERS, S3_ENDPOINT, S3_REGION, S3_PATH_STYLE, S3_READ_BLOCK_KB, BUSINESS_ZONE, BUSINESS_TODAY, SETTINGS_FILE, "lake.repo.root", "lake.module.root");
 
@@ -214,6 +216,12 @@ public final class LakeOptions {
         } catch (java.time.DateTimeException e) {
             throw new IllegalArgumentException(BUSINESS_ZONE + " (LAKE_BUSINESS_ZONE): '" + z + "' is not a time zone id (for example America/New_York)", e);
         }
+    }
+
+    /** Whether {@link #BUSINESS_TODAY} is set (today is fixed, not the zone's calendar date). */
+    public boolean fixedToday() {
+        String d = value(BUSINESS_TODAY);
+        return d != null && !d.isBlank();
     }
 
     /** Today: {@link #BUSINESS_TODAY} when set, else the calendar date in the {@linkplain #businessZone() business zone}. */

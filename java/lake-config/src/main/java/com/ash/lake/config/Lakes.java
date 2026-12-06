@@ -270,6 +270,30 @@ public final class Lakes {
     }
 
     /**
+     * The file that defines lake {@code name} among {@code sources} (the same files {@link #read} reads), null when none does (a shipped
+     * lake, or a lake not yet written).
+     */
+    public static Path definingFile(List<Path> sources, String name) {
+        try {
+            for (Path f : files(sources.stream().filter(java.util.Objects::nonNull).toList())) {
+                if (f.getFileName().toString().equals(name + ".yaml")) {
+                    return f;
+                }
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            // an unreadable source defines nothing here; reading the lakes reports it
+        }
+        return null;
+    }
+
+    /** Whether {@code file} is in the lake folder {@code dir} (or one of its domain folders): a file the product may add entries to. */
+    public static boolean inFolder(Path dir, Path file) {
+        Path d = dir.toAbsolutePath().normalize();
+        Path f = file.toAbsolutePath().normalize();
+        return f.startsWith(d);
+    }
+
+    /**
      * Every {@code *.yaml} of {@code dir} and its domain folders (none when the folder does not exist), references resolved with
      * {@code env}; no host: no shipped lake, and a named lake's settings only as {@code env} gives them.
      */

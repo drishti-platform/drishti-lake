@@ -94,6 +94,7 @@ public final class MemoryLake implements AutoCloseable {
     public MemoryLake(com.ash.lake.LakeRuntime runtime, MemoryLakeSettings props, ReplenishSource source, Set<String> ownedHere, java.util.function.BooleanSupplier quiet,
             Cron cron) {
         this.runtime = runtime;
+        com.ash.lake.common.FixedToday.warnOnce(runtime.options());
         this.memory = MemoryStores.of(runtime);
         this.props = props;
         this.source = source;

@@ -102,8 +102,13 @@ public final class LakesCli {
             }
             case "add-entry" -> {
                 String lake = need(o, "lake");
-                Path file = Lakes.file(dir, lake);
                 Lakes.read(rt, sources).get(lake);
+                Path defined = Lakes.definingFile(sources, lake);
+                if (defined != null && !Lakes.inFolder(dir, defined)) {
+                    throw new IllegalArgumentException("lake " + lake + " is defined by " + defined + ", a listed lake file (" + Lakes.FILES_PROPERTY
+                            + "): it is read-only here; add the entry to that file yourself");
+                }
+                Path file = defined != null ? defined : Lakes.file(dir, lake);
                 String kind = need(o, "kind");
                 LakeTable t = PackEntry.read(rt, Path.of(need(o, "pack")), kind, o.get("connector")).toTable(kind);
                 boolean added = LakeFiles.addTable(file, t);

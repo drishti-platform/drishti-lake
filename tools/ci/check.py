@@ -126,6 +126,11 @@ def main(argv=None):
             print("== parity kit stable over two runs: " + ("yes" if stable else "NO"))
             if not stable:
                 print(unstable_report(one, two))
+                keep = scratch.with_name(scratch.name + "-unstable")      # the evidence survives the scratch's removal
+                keep.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(one, keep / one.name)
+                shutil.copy2(two, keep / two.name)
+                print(f"== the two result files are kept in {keep}")
             ok &= stable
         if ok:
             ok &= step("coverage (only shrinks) and additive (cases only added) gates",

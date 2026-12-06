@@ -185,6 +185,53 @@ class NewLakeKeysTest {
         assertThat(lake.tables().get("book.trade_endur").id()).isEqualTo("OTHER_ID");
     }
 
+    /** A lake of a listed file (lake.lakes.files) is the truth: the inbox adds no folder file for it, and a read still finds it once. */
+    @Test
+    void aLakeOfAListedFileIsNeverShadowedByANewFolderFile() throws Exception {
+        Path pack = bookPack(tmp);
+        Path listed = Files.createDirectories(tmp.resolve("module")).resolve("modlake.yaml");
+        Files.writeString(listed, "lake: modlake\nformat: delta\ntables: {}\n");
+        System.setProperty(Lakes.FILES_PROPERTY, listed.toString());
+        try {
+            Routes routes = Routes.read(com.ash.lake.LakeRuntime.fromProcess(), tmp.resolve("none.yaml"), "demo", packs(pack));
+            Path marker = Files.writeString(tmp.resolve("m.ready"), "lake: modlake\n");
+            Routes.Route r = routes.route("trade_endur.2026-11-06.jsonl", ReadyNote.read(marker));
+            LoaderProcess.lakeEntry(com.ash.lake.LakeRuntime.fromProcess(), r);
+            assertThat(lakes.resolve("modlake.yaml")).as("no second file").doesNotExist();
+            assertThat(Files.readString(listed)).as("the listed file is read-only here").doesNotContain("trade_endur");
+            assertThat(Lakes.current(com.ash.lake.LakeRuntime.fromProcess()).get("modlake").name()).isEqualTo("modlake");
+        } finally {
+            System.clearProperty(Lakes.FILES_PROPERTY);
+        }
+    }
+
+    /** add-entry on a lake of a listed file is refused, naming the file; one of the lake folder is edited as before. */
+    @Test
+    void addEntryRefusesAListedLakeAndEditsAFolderLake() throws Exception {
+        Path pack = bookPack(tmp);
+        Path listed = Files.createDirectories(tmp.resolve("module")).resolve("modlake.yaml");
+        Files.writeString(listed, "lake: modlake\nformat: delta\ntables: {}\n");
+        Files.createDirectories(lakes);
+        Files.writeString(lakes.resolve("sitelake.yaml"), "lake: sitelake\nformat: delta\ntables: {}\n");
+        System.setProperty(Lakes.FILES_PROPERTY, listed.toString());
+        try {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            int code = com.ash.lake.config.LakesCli.run(new String[] {"add-entry", "--lake", "modlake", "--pack", pack.toString(), "--kind", "trade",
+                    "--connector", "trade-endur"}, new java.io.PrintStream(b));
+            assertThat(code).isEqualTo(2);
+            assertThat(b.toString()).contains("modlake").contains(listed.toString()).contains("read-only");
+            assertThat(lakes.resolve("modlake.yaml")).doesNotExist();
+            assertThat(Files.readString(listed)).doesNotContain("trade_endur");
+            b.reset();
+            code = com.ash.lake.config.LakesCli.run(new String[] {"add-entry", "--lake", "sitelake", "--pack", pack.toString(), "--kind", "trade",
+                    "--connector", "trade-endur"}, new java.io.PrintStream(b));
+            assertThat(code).as(b.toString()).isEqualTo(0);
+            assertThat(Files.readString(lakes.resolve("sitelake.yaml"))).contains("trade_endur");
+        } finally {
+            System.clearProperty(Lakes.FILES_PROPERTY);
+        }
+    }
+
     /** One file with no key: into a lake that does not exist, every row lands; the lake file's new entry carries the kind's key. */
     @Test
     void aFileIntoANewLakeWithoutKeyLoadsEveryRow() throws Exception {

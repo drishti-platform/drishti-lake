@@ -154,8 +154,13 @@ public final class LoaderProcess implements LoadRunner {
             return;                                         // a folder (the old form): the loader reads it with its one warning
         }
         Path dir = com.ash.lake.config.Lakes.dir(runtime);
-        Path file = dir.resolve(r.lake() + ".yaml");
-        if (!Files.isRegularFile(file)) {
+        Path defined = com.ash.lake.config.Lakes.definingFile(com.ash.lake.config.Lakes.sources(runtime), r.lake());
+        if (defined != null && !com.ash.lake.config.Lakes.inFolder(dir, defined)) {
+            // a lake of a listed file (lake.lakes.files: a module's own): it is the truth and read-only here, never shadowed by a folder file
+            return;
+        }
+        Path file = defined != null ? defined : dir.resolve(r.lake() + ".yaml");
+        if (defined == null) {
             if (com.ash.lake.config.Lakes.shipped(runtime).contains(r.lake())) {
                 return;                                     // a shipped lake (demo) read from the jar: its entries are the truth
             }
@@ -233,6 +238,7 @@ public final class LoaderProcess implements LoadRunner {
             given.putAll(com.ash.lake.config.NamedLakeSettings.of(runtime).all());
             given.remove(com.ash.lake.LakeOptions.TMP_DIR);
             given.remove(com.ash.lake.config.Lakes.PROPERTY);
+            given.remove(com.ash.lake.config.Lakes.FILES_PROPERTY);       // passed above, absolute
             given.forEach((k, v) -> cmd.add("-D" + k + "=" + v));
             // what the host's catalog needs its child to see (its module boot's result, say)
             runtime.catalog().childProcessSettings().forEach((k, v) -> cmd.add("-D" + k + "=" + v));

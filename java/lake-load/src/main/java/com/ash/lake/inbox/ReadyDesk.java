@@ -156,6 +156,7 @@ public final class ReadyDesk {
         this.clock = clock;
         this.node = node;
         this.rules = List.copyOf(rules);
+        com.ash.lake.common.FixedToday.warnOnce(settings.runtime().options());
     }
 
     void steps(Steps s) {

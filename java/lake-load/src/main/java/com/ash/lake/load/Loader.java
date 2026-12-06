@@ -81,6 +81,9 @@ final class Loader {
     Loader(LoadConfig cfg, List<InputFile> files) {
         this.cfg = cfg;
         this.given = files;
+        if (cfg.guard().zone() == null) {                  // guard.zone overrides a fixed business today
+            com.ash.lake.common.FixedToday.warnOnce(cfg.runtime().options());
+        }
         java.time.LocalDate today = cfg.guard().today(cfg.runtime());
         this.plan = new RowPlan(cfg.source(), cfg.target().layout().sortBy(), today, today.plusDays(cfg.guard().futureDays()));
         this.plan.contract = cfg.target().contract();

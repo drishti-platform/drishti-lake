@@ -16,10 +16,19 @@ Entries are written per release; unreleased work is listed first.
   ("promoted columns missing from the table: [DATES.END]"). It now looks the flat column up and still reports a missing path by its full
   dotted name. Proven by `LakeCheckTest` on a tiny Delta and Iceberg table. (The lake check covers the Delta and Iceberg lake formats only; the file store has no lake-file format, so it is not applicable.)
 - **A fixed business today** (additive). `lake.business.today` (`LAKE_BUSINESS_TODAY`, an ISO date) replaces the business zone's calendar
-  date as the loaders' today (`LakeOptions.today()`; the Python path reads the same variable), for a reproducible run or a replay of a past
-  day. Unset, nothing changes. The parity kit pins it (`tck.py --today`, default the reference's day), so its results and the comparison with
-  the frozen reference no longer depend on the day it runs (the `inputs/zip` cases took the business today). Proven by `BusinessZoneTest` and
-  `test_filedate.py`. `tools/ci/check.py` now names the cases and fields that differ when the kit is not stable over two runs.
+  date as the loaders' today (`LakeOptions.today()`; the Python path reads the same variable). It is a test and operations pin, never set
+  in production: it is for loaders only (the loader, the data inbox, and the in-memory lake's business date, which reads the same option);
+  retention (`--keep-days`, the Iceberg maintenance guard) is not pinned; a load file's `guard.zone` overrides it. A process that starts
+  with it set says so once (WARN "business today is fixed to ..."; the Python loader prints the same warning on stderr), and the inbox's
+  route reason for a new table's undated file reads "fixed today (lake.business.today)". Unset, nothing changes. The parity kit pins it
+  (`tck.py --today`, default the reference's day), so its results and the comparison with the frozen reference no longer depend on the day
+  it runs (the `inputs/zip` cases took the business today). Proven by `BusinessZoneTest` and `test_filedate.py`. `tools/ci/check.py` now
+  names the cases and fields that differ when the kit is not stable over two runs, and keeps the two kit result files when it is not.
+- **The data inbox and `lakes add-entry` know the lake file list.** A lake defined by a `lake.lakes.files` source is the truth and
+  read-only to the product: the inbox adds no `<lakes dir>/<lake>.yaml` for it (which made every read refuse the lake as defined twice),
+  and `add-entry` on it is refused naming the file (add the entry to that file yourself). Lakes of the lake folder are edited as before.
+  `lake.lakes.files` is now a lake option (`LakeOptions.LAKES_FILES` in its key set), so it is no longer read as a setting of a lake named
+  `lakes`, and a child process is handed it. Proven by `NewLakeKeysTest`.
 - The Python package version is 0.9.4.
 
 ## 0.9.3 (2026-12-01): a table's history, protocol and properties
