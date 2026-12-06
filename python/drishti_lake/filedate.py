@@ -52,6 +52,12 @@ def business_zone(zone: str | None = None):
 
 def today(zone: str | None = None) -> date:
     """Today: the calendar date in the business zone (``business_zone``), never the machine's zone."""
+    fixed = (os.environ.get("LAKE_BUSINESS_TODAY") or "").strip()
+    if fixed and zone is None:        # a fixed business today (a reproducible run: the parity kit pins it)
+        try:
+            return date.fromisoformat(fixed)
+        except ValueError as e:
+            raise ValueError(f"lake.business.today (LAKE_BUSINESS_TODAY): '{fixed}' is not an ISO date (yyyy-mm-dd)") from e
     return datetime.now(business_zone(zone)).date()
 
 

@@ -15,6 +15,11 @@ Entries are written per release; unreleased work is listed first.
   column `DATES__END` (Delta and Iceberg alike); the check compared the path itself with the table's columns and reported it missing
   ("promoted columns missing from the table: [DATES.END]"). It now looks the flat column up and still reports a missing path by its full
   dotted name. Proven by `LakeCheckTest` on a tiny Delta and Iceberg table. (The lake check covers the Delta and Iceberg lake formats only; the file store has no lake-file format, so it is not applicable.)
+- **A fixed business today** (additive). `lake.business.today` (`LAKE_BUSINESS_TODAY`, an ISO date) replaces the business zone's calendar
+  date as the loaders' today (`LakeOptions.today()`; the Python path reads the same variable), for a reproducible run or a replay of a past
+  day. Unset, nothing changes. The parity kit pins it (`tck.py --today`, default the reference's day), so its results and the comparison with
+  the frozen reference no longer depend on the day it runs (the `inputs/zip` cases took the business today). Proven by `BusinessZoneTest` and
+  `test_filedate.py`. `tools/ci/check.py` now names the cases and fields that differ when the kit is not stable over two runs.
 - The Python package version is 0.9.4.
 
 ## 0.9.3 (2026-12-01): a table's history, protocol and properties

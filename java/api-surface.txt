@@ -181,6 +181,7 @@ com.ash.lake.LakeOptions :: public boolean com.ash.lake.LakeOptions.readsProcess
 com.ash.lake.LakeOptions :: public java.lang.String com.ash.lake.LakeOptions.homeSetting()
 com.ash.lake.LakeOptions :: public java.lang.String com.ash.lake.LakeOptions.tmpDirSetting()
 com.ash.lake.LakeOptions :: public java.lang.String com.ash.lake.LakeOptions.value(java.lang.String)
+com.ash.lake.LakeOptions :: public java.time.LocalDate com.ash.lake.LakeOptions.today()
 com.ash.lake.LakeOptions :: public java.time.ZoneId com.ash.lake.LakeOptions.businessZone()
 com.ash.lake.LakeOptions :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.LakeOptions.given()
 com.ash.lake.LakeOptions :: public java.util.Map<java.lang.String, java.lang.String> com.ash.lake.LakeOptions.s3()
@@ -197,6 +198,7 @@ com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.La
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.ARCHIVE_MAX_MB
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.ARCHIVE_MAX_MEMBERS
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.ARCHIVE_MAX_RATIO
+com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.BUSINESS_TODAY
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.BUSINESS_ZONE
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.CONFIG_DIR
 com.ash.lake.LakeOptions :: public static final java.lang.String com.ash.lake.LakeOptions.CONNECTORS_DIR

@@ -73,6 +73,30 @@ def step(name, cmd, **kw):
     return r.returncode == 0
 
 
+def unstable_report(one, two):
+    """Which cases (and which fields of them) differ between two runs of the kit: what a failed stability step prints, so a flaky case is named."""
+    import json
+
+    def load(p):
+        return {json.loads(l)["case"]: json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()}
+
+    def walk(x, y, path, out):
+        if isinstance(x, dict) and isinstance(y, dict):
+            for k in sorted(set(x) | set(y)):
+                walk(x.get(k), y.get(k), path + "/" + str(k), out)
+        elif x != y:
+            out.append(f"{path}: {str(x)[:120]} != {str(y)[:120]}")
+
+    a, b = load(one), load(two)
+    lines = []
+    for k in sorted(set(a) | set(b)):
+        out = []
+        walk(a.get(k), b.get(k), "", out)
+        if out:
+            lines.append(f"   differs: {k}: " + "; ".join(out[:3]))
+    return "\n".join(lines[:40]) or "   (the files differ only in order or whitespace)"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--skip-build", action="store_true", help="the modules are built already (./mvnw clean verify ran)")
@@ -100,6 +124,8 @@ def main(argv=None):
         if ok:
             stable = one.read_bytes() == two.read_bytes()
             print("== parity kit stable over two runs: " + ("yes" if stable else "NO"))
+            if not stable:
+                print(unstable_report(one, two))
             ok &= stable
         if ok:
             ok &= step("coverage (only shrinks) and additive (cases only added) gates",

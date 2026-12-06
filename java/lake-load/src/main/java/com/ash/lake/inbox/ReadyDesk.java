@@ -184,6 +184,9 @@ public final class ReadyDesk {
 
     /** Today: the calendar date of the desk's clock in the runtime's business zone. */
     java.time.LocalDate today() {
+        if (settings.runtime().options().value(com.ash.lake.LakeOptions.BUSINESS_TODAY) != null) {
+            return settings.runtime().options().today();      // a fixed business today (a reproducible run)
+        }
         return java.time.LocalDate.now(clock.withZone(settings.runtime().options().businessZone()));
     }
 

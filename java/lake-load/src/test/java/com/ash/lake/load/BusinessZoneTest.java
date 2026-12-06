@@ -96,4 +96,13 @@ class BusinessZoneTest {
         assertThat(FileDates.parse("pv." + day + ".jsonl", FileDates.today(WEST)).error()).contains("in the future");
         assertThat(FileDates.parse("pv." + day + ".jsonl", FileDates.today(EAST)).date()).isEqualTo(day);
     }
+
+    @Test
+    void aFixedBusinessTodayReplacesTheZonesDateAndAWrongOneIsRefusedWithItsKey() {
+        assertThat(LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, "2026-11-20").build().today()).isEqualTo(LocalDate.of(2026, 11, 20));
+        assertThat(LakeOptions.builder().build().today()).isBetween(LocalDate.now(ZoneId.of("Pacific/Kiritimati")).minusDays(2),
+                LocalDate.now(ZoneId.of("Pacific/Kiritimati")).plusDays(2));
+        assertThatThrownBy(() -> LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, "yesterday").build().today())
+                .hasMessageContaining("lake.business.today").hasMessageContaining("yesterday");
+    }
 }

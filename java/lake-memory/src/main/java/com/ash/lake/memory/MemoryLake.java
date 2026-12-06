@@ -446,7 +446,7 @@ public final class MemoryLake implements AutoCloseable {
 
     /** Today: the calendar date in the runtime's business zone ({@code lake.business.zone}), never the JVM's default zone. */
     LocalDate today() {
-        return LocalDate.now(runtime.options().businessZone());
+        return runtime.options().today();
     }
 
     static String date(String rule, JsonNode d, LocalDate today) {

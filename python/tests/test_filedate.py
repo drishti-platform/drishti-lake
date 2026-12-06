@@ -63,3 +63,12 @@ def test_today_is_the_business_zones(monkeypatch):
     monkeypatch.setenv("LAKE_BUSINESS_ZONE", "Mars/Olympus")
     with pytest.raises(ValueError, match="lake.business.zone"):
         filedate.today()
+
+
+def test_a_fixed_business_today_replaces_the_zones_date(monkeypatch):
+    monkeypatch.setenv("LAKE_BUSINESS_TODAY", "2026-11-20")
+    assert filedate.today() == date(2026, 11, 20)
+    assert filedate.business_today() == date(2026, 11, 20)
+    monkeypatch.setenv("LAKE_BUSINESS_TODAY", "yesterday")
+    with pytest.raises(ValueError, match="LAKE_BUSINESS_TODAY"):
+        filedate.today()

@@ -147,7 +147,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
 
         /** Today in the guard's business zone (the runtime's when none is given). */
         LocalDate today(com.ash.lake.LakeRuntime rt) {
-            return com.ash.lake.common.FileDates.today(zone != null ? zone : rt.options().businessZone());
+            return zone != null ? com.ash.lake.common.FileDates.today(zone) : rt.options().today();
         }
     }
 

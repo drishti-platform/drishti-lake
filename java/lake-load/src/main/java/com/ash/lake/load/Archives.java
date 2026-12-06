@@ -233,7 +233,7 @@ final class Archives {
                     + " (a zip bomb?); nothing was read");
         }
         if (kind != Kind.ZIP) {
-            return tarFeed(path, name, kind, size, entries, latest != null ? latest : FileDates.today(io.runtime().options().businessZone()));
+            return tarFeed(path, name, kind, size, entries, latest != null ? latest : io.runtime().options().today());
         }
         List<String> notes = new ArrayList<>();
         List<Member> loose = new ArrayList<>();

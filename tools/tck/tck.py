@@ -17,6 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = ROOT / "tck" / "cases"
+FIXED_TODAY = "2026-11-20"        # a Friday: the day the reference results were frozen
 JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")
 
 
@@ -228,6 +229,8 @@ def main(argv=None):
     ap.add_argument("--stores", help="run these stores only (comma separated; the reference: delta,iceberg); default every store a case names")
     ap.add_argument("--loaders", default="java,python",
                     help="java, python (comma separated; the reference: java): the Python row runs each Delta case's loads by the Python path")
+    ap.add_argument("--today", default=FIXED_TODAY,
+                    help="the business today every load takes (lake.business.today): the kit's results never depend on the day it runs; the reference's day by default")
     a = ap.parse_args(argv)
     cases = sorted(CASES.rglob("*.yaml"))
     if a.only:
@@ -252,8 +255,9 @@ def main(argv=None):
                 run_cp = cp + os.pathsep + s3_classpath()
                 extra += [f"-Dtck.s3={scratch / 's3mock'}"]
             with open(log, "w") as lf:
-                p = subprocess.run([java, "-Xmx2g", f"-Djava.io.tmpdir={scratch}"] + extra + ["-cp", run_cp, a.runner, str(jf), str(rf)],
-                                   cwd=scratch, stdout=lf, stderr=subprocess.STDOUT)
+                p = subprocess.run([java, "-Xmx2g", f"-Djava.io.tmpdir={scratch}", f"-Dlake.business.today={a.today}"] + extra
+                                   + ["-cp", run_cp, a.runner, str(jf), str(rf)],
+                                   cwd=scratch, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, LAKE_BUSINESS_TODAY=a.today))
             if p.returncode != 0:
                 print(f"the runner ({group}) failed:\n" + log.read_text()[-4000:], file=sys.stderr)
                 return 1
