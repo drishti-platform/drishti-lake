@@ -8,7 +8,7 @@
 -->
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Lake: run loader (CLI)" type="Application" factoryName="Application" folderName="IntelliJ-lake-run">
-    <option name="MAIN_CLASS_NAME" value="com.ash.lake.load.LakeLoad" />
+    <option name="MAIN_CLASS_NAME" value="com.ash.drishtiplatform.lake.load.LakeLoad" />
     <module name="lake-load" />
     <option name="VM_PARAMETERS" value="" />
     <option name="PROGRAM_PARAMETERS" value="--help" />

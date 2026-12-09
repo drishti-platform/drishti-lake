@@ -17,7 +17,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>com.ash.lake</groupId>
+    <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
     <version>0.9.4</version>
   </parent>
@@ -25,11 +25,11 @@
   <name>Drishti Lake: storage (local, S3), ranged reads, Parquet footers, codecs</name>
 
   <dependencies>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-settings</artifactId></dependency>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-net</artifactId></dependency>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-files</artifactId></dependency>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-testkit</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-api</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-settings</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-net</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-files</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-testkit</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-api</artifactId></dependency>
     <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
     <dependency><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-yaml</artifactId></dependency>
     <dependency><groupId>com.github.ben-manes.caffeine</groupId><artifactId>caffeine</artifactId></dependency>
@@ -43,7 +43,7 @@
     <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId><version>${awssdk.version}</version></dependency>
     <dependency><groupId>software.amazon.awssdk</groupId><artifactId>apache5-client</artifactId><version>${awssdk.version}</version></dependency>
     <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-tck</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-tck</artifactId><scope>test</scope></dependency>
   </dependencies>
 
   <build>

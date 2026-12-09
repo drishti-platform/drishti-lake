@@ -10,7 +10,7 @@ The one build guide of this repository.
 | JDK | 21 or later | the Java build (`java/mvnw` downloads Maven) |
 | Python | 3.13 (3.11 is the minimum) | the Python package, the parity kit, the checks; no virtual environment: use the Python you choose |
 | [uv](https://docs.astral.sh/uv/) | any recent | the Delta interop tests (delta-rs at pinned versions), the wheel build; **required, never skipped** |
-| Drishti Tools | an installed tag | a build dependency (`com.ash.tools`, version `drishti.tools.version` in `java/lake-bom/pom.xml`) |
+| Drishti Tools | an installed tag | a build dependency (`com.ash.drishtiplatform.tools`, version `drishti.tools.version` in `java/lake-bom/pom.xml`) |
 
 No executable has to be placed on the machine: the build is Java and Python only (nothing native; the S3 simulator used by the tests runs
 in-process, so the tests run on Windows too).
@@ -18,7 +18,7 @@ in-process, so the tests run on Windows too).
 ## Install order
 
 The Drishti family installs in this order: **Drishti Tools -> Drishti Rachana -> Drishti Lake -> Drishti** (the order of the platform's `build_all.py` and its IntelliJ launcher `platform-clean-install`; each from its release tag). Each is installed from
-its release tag, never from a branch, into `~/.m2/repository/com/ash/<product>/` (Windows `C:\Users\<user>\.m2\repository\com\ash\<product>\`):
+its release tag, never from a branch, into `~/.m2/repository/com/ash/drishtiplatform/<product>/` (Windows `C:\Users\<user>\.m2\repository\com\ash\drishtiplatform\<product>\`):
 
 ```text
 git checkout vX.Y.Z && cd java && ./mvnw clean install -DskipTests     # Windows: mvnw.cmd
@@ -58,8 +58,8 @@ Open `java/pom.xml` as a project; project SDK JDK 21; **Settings, Build Tools, M
 | **Lake: build all** | the build without tests |
 | **Lake: test** | the full build with every test and guard |
 | **Lake: install release (tag only)** | `install`; on a release tag only |
-| **Lake: run loader (CLI)** | `com.ash.lake.load.LakeLoad`; give it `--config` of your own (see the loader section of [GUIDE.md](GUIDE.md)) |
-| **Lake: run check (CLI)** | `com.ash.lake.load.LakeCheck` |
+| **Lake: run loader (CLI)** | `com.ash.drishtiplatform.lake.load.LakeLoad`; give it `--config` of your own (see the loader section of [GUIDE.md](GUIDE.md)) |
+| **Lake: run check (CLI)** | `com.ash.drishtiplatform.lake.load.LakeCheck` |
 
 IntelliJ Community has no Node support; nothing here needs Node.
 

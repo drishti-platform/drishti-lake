@@ -2,7 +2,7 @@
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """The data contract of one table kind, read from its YAML file (``<kind>.contract.yaml``; the format: ``schema.json`` beside this
 file), and the profile a host adds to it: its own keys (one host's: ``mnemonic``, ``pack``, ``class``, ``binding-hint``, ``list``), which
-the reader accepts and hands back untouched. Java: ``com.ash.lake.contract.Contract`` (the same reading)."""
+the reader accepts and hands back untouched. Java: ``com.ash.drishtiplatform.lake.contract.Contract`` (the same reading)."""
 from __future__ import annotations
 
 import copy

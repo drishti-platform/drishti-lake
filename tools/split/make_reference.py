@@ -22,7 +22,7 @@ MODULE = "lake/drishti-lakeload"
 def to_host(src):
     """The runner's imports mapped back to the host's packages (the reverse of the L3 rename; longest first)."""
     for old, new in sorted(PACKAGES, key=lambda p: -len(p[1])):
-        if new == "com.ash.lake.tck":
+        if new == "com.ash.drishtiplatform.lake.tck":
             continue
         src = re.sub(r"(import\s+)" + re.escape(new) + r"\b", lambda m: m.group(1) + old, src)
     # the host at the freeze has no LakeRuntime (step L6): its readers take no runtime argument

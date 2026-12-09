@@ -32,8 +32,8 @@
       {"name": "Lake: test Python", "type": "debugpy", "request": "launch", "cwd": "${workspaceFolder:lake}", "console": "integratedTerminal", "module": "pytest", "args": ["-q", "python/tests"], "env": {"PYTHONPATH": "${workspaceFolder:lake}/python"}},
       {"name": "Lake: test TCK (this repository)", "type": "debugpy", "request": "launch", "cwd": "${workspaceFolder:lake}", "console": "integratedTerminal", "program": "${workspaceFolder:lake}/tools/tck/tck.py", "args": ["--out", "java/target/tck-local.jsonl"]},
       {"name": "Lake: check all (build, TCK twice, reference)", "type": "debugpy", "request": "launch", "cwd": "${workspaceFolder:lake}", "console": "integratedTerminal", "program": "${workspaceFolder:lake}/tools/ci/check.py"},
-      {"name": "Lake: run loader (CLI)", "type": "java", "request": "launch", "mainClass": "com.ash.lake.load.LakeLoad", "projectName": "lake-load", "cwd": "${workspaceFolder:lake}", "args": "--help"},
-      {"name": "Lake: run check (CLI)", "type": "java", "request": "launch", "mainClass": "com.ash.lake.load.LakeCheck", "projectName": "lake-load", "cwd": "${workspaceFolder:lake}"},
+      {"name": "Lake: run loader (CLI)", "type": "java", "request": "launch", "mainClass": "com.ash.drishtiplatform.lake.load.LakeLoad", "projectName": "lake-load", "cwd": "${workspaceFolder:lake}", "args": "--help"},
+      {"name": "Lake: run check (CLI)", "type": "java", "request": "launch", "mainClass": "com.ash.drishtiplatform.lake.load.LakeCheck", "projectName": "lake-load", "cwd": "${workspaceFolder:lake}"},
       {"name": "Lake: maintain release plan (dry run)", "type": "debugpy", "request": "launch", "cwd": "${workspaceFolder:lake}", "console": "integratedTerminal", "program": "${workspaceFolder:lake}/tools/release/release.py", "args": ["--version", "0.0.0"]}
     ]
   }

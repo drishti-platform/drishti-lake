@@ -23,7 +23,7 @@ go down from its value at the move. **This list only shrinks**; at `v1.0.0` it i
 ## Host types
 
 None since step L7: the last six (`ColumnSet`, `IdText`, `ListValues`, `UnreadableData`, `VectorReads`, `VectorSink`) are the
-product's own row, column and vector types (`com.ash.lake.rows`, module `lake-io`), and the module `lake-hostcompat` is gone.
+product's own row, column and vector types (`com.ash.drishtiplatform.lake.rows`, module `lake-io`), and the module `lake-hostcompat` is gone.
 
 | Type | Host type | Removed by |
 |---|---|---|

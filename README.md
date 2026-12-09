@@ -5,11 +5,11 @@ summary: >-
   A Java library and a Python package that load and read Delta, Iceberg and plain-file lakes as one lake: the lake file, the loader and
   its inbox, retention, undo and relocation, the read API, data contracts and an in-memory lake, on the official libraries, with a
   parity kit that holds every store to the same behaviour.
-coordinates: {groupId: com.ash.lake, package: com.ash.lake, python: drishti_lake}
+coordinates: {groupId: com.ash.drishtiplatform.lake, package: com.ash.drishtiplatform.lake, python: drishti_lake}
 java: 21
 python: 3.13 (minimum 3.11)
 modules: [lake-bom, lake-api, lake-io, lake-config, lake-delta, lake-iceberg, lake-files, lake-load, lake-memory, lake-contracts, lake-tck, lake-guards]
-depends-on: [Drishti Tools (com.ash.tools), delta-kernel, iceberg-core, parquet, AWS SDK 2; Python: deltalake, pyarrow, pyyaml, jsonschema]
+depends-on: [Drishti Tools (com.ash.drishtiplatform.tools), delta-kernel, iceberg-core, parquet, AWS SDK 2; Python: deltalake, pyarrow, pyyaml, jsonschema]
 commands: {build: "cd java && ./mvnw clean verify", check: "python3 tools/ci/check.py", tck: "python3 tools/tck/tck.py --out results.jsonl"}
 docs: [docs/GUIDE.md, docs/DESIGN.md, docs/TCK.md, docs/BUILD_AND_IDE.md, docs/BENCHMARK.md, docs/ROADMAP.md]
 licence: proprietary (LICENSE)
@@ -51,8 +51,8 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 
 Lake is the third product of the platform build. The platform's `build_all.py` (and its IntelliJ launcher `platform-clean-install`) builds
 **Drishti Tools -> Drishti Rachana -> Drishti Lake -> Drishti** in order and installs each product's jars into the local Maven repository
-(`~/.m2/repository/com/ash/lake/`, Windows `C:\Users\<user>\.m2\repository\com\ash\lake\`) before the next one builds. Lake builds against Drishti Tools
-(`com.ash.tools`) and Drishti builds against Lake, each from its **release tag**, never a branch. The Python package `drishti_lake` runs the
+(`~/.m2/repository/com/ash/drishtiplatform/lake/`, Windows `C:\Users\<user>\.m2\repository\com\ash\lake\`) before the next one builds. Lake builds against Drishti Tools
+(`com.ash.drishtiplatform.tools`) and Drishti builds against Lake, each from its **release tag**, never a branch. The Python package `drishti_lake` runs the
 loader for Delta on the same lake file and holds the data contracts.
 
 ## Requirements

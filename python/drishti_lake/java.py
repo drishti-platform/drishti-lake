@@ -16,9 +16,9 @@ import shutil
 import subprocess
 import sys
 
-TOOLS = {"undo": "com.ash.lake.load.LakeUndo", "retention": "com.ash.lake.load.LakeRetention",
-         "check": "com.ash.lake.load.LakeCheck", "maintain": "com.ash.lake.load.LakeMaintain",
-         "lakes": "com.ash.lake.config.LakesCli"}
+TOOLS = {"undo": "com.ash.drishtiplatform.lake.load.LakeUndo", "retention": "com.ash.drishtiplatform.lake.load.LakeRetention",
+         "check": "com.ash.drishtiplatform.lake.load.LakeCheck", "maintain": "com.ash.drishtiplatform.lake.load.LakeMaintain",
+         "lakes": "com.ash.drishtiplatform.lake.config.LakesCli"}
 
 
 class JavaError(Exception):

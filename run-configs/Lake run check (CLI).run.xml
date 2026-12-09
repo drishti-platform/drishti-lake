@@ -8,7 +8,7 @@
 -->
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Lake: run check (CLI)" type="Application" factoryName="Application" folderName="IntelliJ-lake-check">
-    <option name="MAIN_CLASS_NAME" value="com.ash.lake.load.LakeCheck" />
+    <option name="MAIN_CLASS_NAME" value="com.ash.drishtiplatform.lake.load.LakeCheck" />
     <module name="lake-load" />
     <option name="VM_PARAMETERS" value="" />
     <option name="PROGRAM_PARAMETERS" value="" />

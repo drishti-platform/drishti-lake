@@ -10,7 +10,7 @@ IDE: [BUILD_AND_IDE.md](BUILD_AND_IDE.md); the parity kit: [TCK.md](TCK.md); why
 
 ## Storage: Delta, Iceberg and plain files as one lake
 
-Drishti Lake reads and writes three table formats through **one** interface, `TableStore` (`com.ash.lake.spi`), and keeps them
+Drishti Lake reads and writes three table formats through **one** interface, `TableStore` (`com.ash.drishtiplatform.lake.spi`), and keeps them
 **feature-identical**: every operation exists on every store, and a parity kit ([TCK.md](TCK.md)) holds each store's answer equal to the
 others' for every case. A difference is a defect, never a documented limit (`tck/capabilities.yaml` declares none: `delta: {}`,
 `iceberg: {}`, `files: {}`).
@@ -95,7 +95,7 @@ Settings are read per instance (`LakeRuntime`), never from a global: a `-D` syst
 `lake.lakes.dir`, `lake.lakes.files` (further lake files or folders, comma separated, read after the lake folder in that order; a lake name in two files is refused, naming both), `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
 `lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`; S3: `lake.s3.endpoint`,
 `region`, `path-style`, `read-block-kb`; `lake.business.zone` (default `America/New_York`: the loaders' "today"); `lake.business.today` (a fixed ISO date in place of the zone's calendar date: a test and operations pin for loaders only, never set in production; it is warned at start, the in-memory lake's business date takes it too, retention is not pinned, and a load file's `guard.zone` overrides it); `lake.loader.trace`.
-The authoritative list is `com.ash.lake.LakeOptions`.
+The authoritative list is `com.ash.drishtiplatform.lake.LakeOptions`.
 
 ### Tutorial: the same data on three stores
 
@@ -112,7 +112,7 @@ JSON array (below), plain or `gz` / `zst`, or inside a `zip` / `tar` archive; no
 ### Run a load
 
 ```text
-java -Xmx8g -cp <class path> com.ash.lake.load.LakeLoad --config load.yaml [options]
+java -Xmx8g -cp <class path> com.ash.drishtiplatform.lake.load.LakeLoad --config load.yaml [options]
 ```
 
 The class path is the `lake-load` module's run-time class path (`./mvnw package dependency:build-classpath -pl lake-load -am -DskipTests
@@ -240,7 +240,7 @@ LakeRetention --lake ROOT --format delta|iceberg|files --table domain/table [--t
 LakeCheck     check [--dir LAKEFILES]
 ```
 
-All in `com.ash.lake.load`, run like `LakeLoad`. **Undo** removes exactly a load's rows, one commit per table and date; a load that replaced a date
+All in `com.ash.drishtiplatform.lake.load`, run like `LakeLoad`. **Undo** removes exactly a load's rows, one commit per table and date; a load that replaced a date
 is undone by restoring the date as it was (rows appended by later loads kept). **Retention** removes whole business dates (`--dates`) in one
 commit, or the rows older than `--ttl` on a field (default the `arrived_at` column, else the business date) or beyond `--max-rows`. **Check**
 reads the lake files and the tables on disk and reports findings.
@@ -278,7 +278,7 @@ store's own tool.
 
 ### The inbox: hand-over by `.ready` files
 
-A host that wants files to arrive by dropping them in a folder runs the **data inbox** (`com.ash.lake.inbox`: `DataInbox`, `Cycle`; its
+A host that wants files to arrive by dropping them in a folder runs the **data inbox** (`com.ash.drishtiplatform.lake.inbox`: `DataInbox`, `Cycle`; its
 settings are `DataLoadSettings`, bound by the host). A cycle, on the owner node only: finds the ready, stable files (a file is ready when its
 `<file>.ready` marker sits beside it, or `ready.all` is in the folder, and it is taken only once its size and time have not changed for `stableSeconds`; a file with no marker is never touched), claims the whole batch into `inprocess/<run>/`, skips
 files whose SHA-256 was loaded before (the **ledger**), routes each file to a table (`Routes`, rules supplied by the host), loads the files of one
@@ -318,7 +318,7 @@ target:
 **3. Load.**
 
 ```text
-java -Xmx2g -cp "$CP" com.ash.lake.load.LakeLoad --config load.yaml
+java -Xmx2g -cp "$CP" com.ash.drishtiplatform.lake.load.LakeLoad --config load.yaml
 documents read: 3, rows written: 3, rejected: 0
   business date 2026-11-20 from the name of trades.2026-11-20.jsonl
   ...
@@ -331,14 +331,14 @@ libraries print their own log lines to the console too. Read it back with the re
 **4. Undo, as a dry run, then for real.** The load id is the key in the summary's `loads` (`/work/lake/_drishti-lake/runs/<run>.json`):
 
 ```text
-java -cp "$CP" com.ash.lake.load.LakeUndo --lake /work/lake --load-id <run id>.1 --dry-run --json
+java -cp "$CP" com.ash.drishtiplatform.lake.load.LakeUndo --lake /work/lake --load-id <run id>.1 --dry-run --json
 [ { "table" : "risk/trade", "date" : "2026-11-20", "removed" : 3, "restored" : 0, "replaced" : false, "version" : -1 } ]
 ```
 
 **5. Delete a whole date, on any store.**
 
 ```text
-java -cp "$CP" com.ash.lake.load.LakeRetention --lake /work/lake --format delta --table risk/trade --dates 2026-11-20 --dry-run --json
+java -cp "$CP" com.ash.drishtiplatform.lake.load.LakeRetention --lake /work/lake --format delta --table risk/trade --dates 2026-11-20 --dry-run --json
 {"table":"risk/trade","format":"delta","dryRun":true,"held":["2026-11-20"],"dropped":3,"dates":[{"date":"2026-11-20","rows":3,"dropped":3}]}
 ```
 
@@ -347,7 +347,7 @@ The same lines, with `--format iceberg` or `files` on a lake loaded with that `t
 
 ## The read API
 
-How a host reads a lake: `com.ash.lake.read` (module `lake-api`), the same on Delta, Iceberg and files, and on each of them in memory. Own types
+How a host reads a lake: `com.ash.drishtiplatform.lake.read` (module `lake-api`), the same on Delta, Iceberg and files, and on each of them in memory. Own types
 only (records, interfaces, `String`, `double[]`, `java.time`): no Delta Kernel, Iceberg or Parquet type is in a public signature, which a build
 guard enforces. The reasoning is in [DESIGN.md](DESIGN.md), the measurements in [BENCHMARK.md](BENCHMARK.md).
 
@@ -377,10 +377,10 @@ After the three loads of [LOADER.md](#the-loader-the-inbox-and-the-upkeep-tools)
 each. Run it with `java -cp "$CP" ReadEx.java /work` (the loader's class path):
 
 ```java
-import com.ash.lake.LakeRuntime;
-import com.ash.lake.load.Stores;
-import com.ash.lake.read.*;
-import com.ash.lake.spi.AsOf;
+import com.ash.drishtiplatform.lake.LakeRuntime;
+import com.ash.drishtiplatform.lake.load.Stores;
+import com.ash.drishtiplatform.lake.read.*;
+import com.ash.drishtiplatform.lake.spi.AsOf;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
@@ -424,7 +424,7 @@ There is no static registry, no `ServiceLoader` and no hidden system-property re
 ### A table's history, protocol and properties
 
 Three questions about one table, answered the same way on Delta, Iceberg and files, and in memory, from `TableStore` (module `lake-api`,
-package `com.ash.lake.spi`):
+package `com.ash.drishtiplatform.lake.spi`):
 
 | Call | What it gives |
 |---|---|
@@ -447,7 +447,7 @@ Map<String, String> props = store.properties(runtime, table);
 A **data contract** is the shape of what may be loaded into one kind's table: its fields, their types and presence, the key, the date field,
 the cadence and the validation rules. The loader checks every row against the contract **before the first write** (`target.contract`), so a
 malformed row is rejected with a reason and never reaches a table. One YAML file per kind, `<kind>.contract.yaml`; one reader and one set of
-checks in Java (`lake-contracts`, `com.ash.lake.contract`: `Contract`, `ContractChecker`) and in Python (`drishti_lake.contracts`), which say
+checks in Java (`lake-contracts`, `com.ash.drishtiplatform.lake.contract`: `Contract`, `ContractChecker`) and in Python (`drishti_lake.contracts`), which say
 the same words (`tck/fixtures/contracts/records.json` is their shared cases). The contract files of a product belong to that product; this
 repository holds the schema, the readers, the checkers and the page generator.
 

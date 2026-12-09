@@ -15,13 +15,13 @@
  */
 package bench;
 
-import com.ash.lake.read.ColumnAsk;
-import com.ash.lake.read.IdMap;
-import com.ash.lake.read.LakeAddress;
-import com.ash.lake.read.LakeReader;
-import com.ash.lake.read.TableSnapshot;
-import com.ash.lake.read.VectorRequest;
-import com.ash.lake.spi.AsOf;
+import com.ash.drishtiplatform.lake.read.ColumnAsk;
+import com.ash.drishtiplatform.lake.read.IdMap;
+import com.ash.drishtiplatform.lake.read.LakeAddress;
+import com.ash.drishtiplatform.lake.read.LakeReader;
+import com.ash.drishtiplatform.lake.read.TableSnapshot;
+import com.ash.drishtiplatform.lake.read.VectorRequest;
+import com.ash.drishtiplatform.lake.spi.AsOf;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +31,7 @@ import java.util.Set;
 /** The bench's side through the public read API (TableStore.open): what a host's adapter calls after G4. */
 public final class ApiReads implements ReadBench.Reads {
     private final String store;
-    private final com.ash.lake.LakeRuntime rt = com.ash.lake.LakeRuntime.fromProcess();
+    private final com.ash.drishtiplatform.lake.LakeRuntime rt = com.ash.drishtiplatform.lake.LakeRuntime.fromProcess();
     private LakeReader lake;
     private TableSnapshot snap;
     private IdMap ids;
@@ -43,7 +43,7 @@ public final class ApiReads implements ReadBench.Reads {
 
     @Override
     public void open(String root, String domain, String table, LocalDate date) throws Exception {
-        lake = com.ash.lake.load.Stores.of(rt, store).open(rt, LakeAddress.of(root, domain));
+        lake = com.ash.drishtiplatform.lake.load.Stores.of(rt, store).open(rt, LakeAddress.of(root, domain));
         snap = lake.table(table).snapshot(AsOf.LATEST).orElseThrow();
         this.date = date;
     }

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """The checks of a data contract: the contract against its schema (``schema_problems``), one record against the contract (``record``,
-the loader's check before the first write: the same words as Java's ``com.ash.lake.contract.ContractChecker``, no value in them), and
+the loader's check before the first write: the same words as Java's ``com.ash.drishtiplatform.lake.contract.ContractChecker``, no value in them), and
 the contract against the data a kind holds (``drift``: fields, required, enums, types, links, id patterns)."""
 from __future__ import annotations
 

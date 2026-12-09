@@ -17,7 +17,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>com.ash.lake</groupId>
+    <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
     <version>0.9.4</version>
   </parent>
@@ -25,24 +25,24 @@
   <name>Drishti Lake: the loader, archives, retention, undo, relocate, and the inbox (.ready hand-over)</name>
 
   <dependencies>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-settings</artifactId></dependency>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-codec</artifactId></dependency>
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-files</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-io</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-files</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-contracts</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-config</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-delta</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-iceberg</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-settings</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-codec</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-files</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-io</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-files</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-contracts</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-config</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-delta</artifactId></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-iceberg</artifactId></dependency>
     <dependency><groupId>io.delta</groupId><artifactId>delta-kernel-api</artifactId><version>${delta-kernel.version}</version></dependency>
     <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
     <dependency><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-yaml</artifactId></dependency>
     <dependency><groupId>com.github.luben</groupId><artifactId>zstd-jni</artifactId></dependency>
     <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-tck</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-tck</artifactId><scope>test</scope></dependency>
     <dependency><groupId>com.adobe.testing</groupId><artifactId>s3mock</artifactId><version>${s3mock.version}</version><scope>test</scope></dependency>
     <dependency><groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-delta</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-delta</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
   </dependencies>
 
   <build>

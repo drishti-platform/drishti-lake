@@ -17,7 +17,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>com.ash.lake</groupId>
+    <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
     <version>0.9.4</version>
   </parent>
@@ -30,13 +30,13 @@
 
   <dependencies>
     <!-- the shared guard kit (header and line cap, API surface), published by drishti-tools as a test jar -->
-    <dependency><groupId>com.ash.tools</groupId><artifactId>tools-guards</artifactId><type>test-jar</type><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-guards</artifactId><type>test-jar</type><scope>test</scope></dependency>
     <!-- test scope: the API surface guard loads the public packages' compiled classes -->
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-api</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-config</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-contracts</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-load</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>com.ash.lake</groupId><artifactId>lake-memory</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-api</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-config</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-contracts</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-load</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-memory</artifactId><scope>test</scope></dependency>
   </dependencies>
 
   <build>

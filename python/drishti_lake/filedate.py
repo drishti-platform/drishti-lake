@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """The table and the business date a file's name carries, the business date of a file, and a tar archive's layout: the Python half of
-one rule. ``com.ash.lake.common.FileDates`` is the Java half; both are tested against ``tck/fixtures/file-dates/names.json``.
+one rule. ``com.ash.drishtiplatform.lake.common.FileDates`` is the Java half; both are tested against ``tck/fixtures/file-dates/names.json``.
 
 **Names.** ``<table>.<date>.<extensions>`` or ``<table>.<extensions>``: the table is everything before the first ``.`` (letters, digits,
 ``_`` and ``-``); the date, when there is one, is the second segment, ``YYYY-MM-DD`` (or ``YYYYMMDD``), a calendar date from 1900, not

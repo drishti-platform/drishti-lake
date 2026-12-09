@@ -44,11 +44,11 @@ What a host calls for each need (the public packages are those of `java/api-surf
 
 | Need | Public API |
 |---|---|
-| map errors at the edge | `com.ash.lake.LakeException` (`error()`), `com.ash.lake.LakeError` (`code()`, `status()`) |
+| map errors at the edge | `com.ash.drishtiplatform.lake.LakeException` (`error()`), `com.ash.drishtiplatform.lake.LakeError` (`code()`, `status()`) |
 | a read that fails | `LakeException` with `LakeError.UNREADABLE` (`LK-1006`): says what cannot be read and what to do, without a folder |
-| a host's own store loader reading loader rows by the load rules | `com.ash.lake.load.RowFeed` |
-| write rows into a Delta or Iceberg table | the loader, `com.ash.lake.load.LakeLoad.run(runtime, args, out)` with `source.format: loader-rows` and `target.mode` (`append`, `overwrite-dates`, `overwrite-partitions`); `target.properties` (`lake.append-only`, `lake.retention-hours`) map to each format's own; the summary carries `version` (one meaning on every store) and `nativeVersion` |
-| files beside the tables on local disk, S3 or `mem://` | `com.ash.lake.load.LakeStorage` (`storage(path)`) |
+| a host's own store loader reading loader rows by the load rules | `com.ash.drishtiplatform.lake.load.RowFeed` |
+| write rows into a Delta or Iceberg table | the loader, `com.ash.drishtiplatform.lake.load.LakeLoad.run(runtime, args, out)` with `source.format: loader-rows` and `target.mode` (`append`, `overwrite-dates`, `overwrite-partitions`); `target.properties` (`lake.append-only`, `lake.retention-hours`) map to each format's own; the summary carries `version` (one meaning on every store) and `nativeVersion` |
+| files beside the tables on local disk, S3 or `mem://` | `com.ash.drishtiplatform.lake.load.LakeStorage` (`storage(path)`) |
 
 ## Data contracts
 
@@ -69,7 +69,7 @@ identifier fields), `idSeparator` (`:`), `date` (a date column, or a timestamp w
 flattened into searchable paths, default 2) and `values` (decimals as numbers or text, binary as base64). A shape the table cannot
 answer is refused in words with `LK-1001` (no id, a date column that is not a date or timestamp, a timestamp without `date-from: day`).
 
-One rule, written once (`lake-io`, package `com.ash.lake.io.read`: `ShapedTable`, `ShapedDocument`, `ShapedSnapshot`,
+One rule, written once (`lake-io`, package `com.ash.drishtiplatform.lake.io.read`: `ShapedTable`, `ShapedDocument`, `ShapedSnapshot`,
 `ForeignTableReader`): a file's dates are the partition when it is the date, else the date column's bounds (one day: exact; a span under
 400 days: every day inexact, its rows checked), else the column read; the document is the row's columns (renamed, excluded, nested
 structs as objects, lists as arrays, timestamps ISO); the id is its columns joined by the separator, pruned by partition, bounds and
@@ -82,7 +82,7 @@ with a zone read as dates and timestamps. A memory lake holds no other engine's 
 
 | | |
 |---|---|
-| Java | groupId `com.ash.lake`, artifacts `lake-api`, `lake-io`, ... (no product prefix), package `com.ash.lake` (`.spi`, `.read`, `.config`, `.load`, `.inbox`, `.contract`; `internal` packages closed by the module boundary), Java 21 |
+| Java | groupId `com.ash.drishtiplatform.lake`, artifacts `lake-api`, `lake-io`, ... (no product prefix), package `com.ash.drishtiplatform.lake` (`.spi`, `.read`, `.config`, `.load`, `.inbox`, `.contract`; `internal` packages closed by the module boundary), Java 21 |
 | Python | distribution `drishti-lake`, import `drishti_lake` |
 | Third-party versions | pinned in the parent POM and exported to hosts by `lake-bom` |
 | Dependency allow-list | `lake-api`: the JDK and `tools-settings`; `lake-io`: Parquet, AWS SDK, codecs; `lake-delta`: delta-kernel; `lake-iceberg`: iceberg-core; no Spring, no host (a guard) |

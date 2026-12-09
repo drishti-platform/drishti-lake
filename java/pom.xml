@@ -17,12 +17,12 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>com.ash.lake</groupId>
+    <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-bom</artifactId>
     <version>0.9.4</version>
     <relativePath>lake-bom/pom.xml</relativePath>
   </parent>
-  <groupId>com.ash.lake</groupId>
+  <groupId>com.ash.drishtiplatform.lake</groupId>
   <artifactId>lake-parent</artifactId>
   <version>0.9.4</version>
   <packaging>pom</packaging>
@@ -141,7 +141,7 @@
                 <bannedDependencies>
                   <!-- No host, and no Spring outside test scope (the S3 mock is a Spring Boot application, test scope only). -->
                   <excludes>
-                    <exclude>com.ash.drishti*:*</exclude>
+                    <exclude>com.ash.drishtiplatform.framework*:*</exclude>
                     <exclude>org.springframework*:*:*:*:compile</exclude>
                     <exclude>org.springframework*:*:*:*:runtime</exclude>
                   </excludes>

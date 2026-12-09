@@ -14,17 +14,17 @@
  * See the LICENSE file in the root of this repository for the full terms.
  */
 
-import com.ash.lake.delta.NativeEngine;
-import com.ash.lake.iceberg.Table;
-import com.ash.lake.iceberg.catalog.Catalog;
-import com.ash.lake.iceberg.catalog.Catalogs;
-import com.ash.lake.iceberg.expr.Expr;
-import com.ash.lake.iceberg.read.TaskReader;
-import com.ash.lake.iceberg.scan.FileTask;
-import com.ash.lake.iceberg.types.NestedField;
-import com.ash.lake.load.LakeLoad;
-import com.ash.lake.load.LakeRetention;
-import com.ash.lake.load.LakeUndo;
+import com.ash.drishtiplatform.lake.delta.NativeEngine;
+import com.ash.drishtiplatform.lake.iceberg.Table;
+import com.ash.drishtiplatform.lake.iceberg.catalog.Catalog;
+import com.ash.drishtiplatform.lake.iceberg.catalog.Catalogs;
+import com.ash.drishtiplatform.lake.iceberg.expr.Expr;
+import com.ash.drishtiplatform.lake.iceberg.read.TaskReader;
+import com.ash.drishtiplatform.lake.iceberg.scan.FileTask;
+import com.ash.drishtiplatform.lake.iceberg.types.NestedField;
+import com.ash.drishtiplatform.lake.load.LakeLoad;
+import com.ash.drishtiplatform.lake.load.LakeRetention;
+import com.ash.drishtiplatform.lake.load.LakeUndo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -82,9 +82,9 @@ import java.util.concurrent.Executors;
 public final class TckRunner {
 
     /** The runtime the dumps read with: the process's, as a command line (the reference bridge drops it). */
-    static final com.ash.lake.memory.store.MemoryStorageProvider MEMORY = new com.ash.lake.memory.store.MemoryStorageProvider();   // lake-only
+    static final com.ash.drishtiplatform.lake.memory.store.MemoryStorageProvider MEMORY = new com.ash.drishtiplatform.lake.memory.store.MemoryStorageProvider();   // lake-only
     /** The runtime every step and dump uses: the process's options, and memory storage ({@code mem://}) for the cases' memory row. */   // lake-only
-    static final com.ash.lake.LakeRuntime RT = com.ash.lake.LakeRuntime.builder().options(com.ash.lake.LakeOptions.fromProcess()).storage(MEMORY).build();   // lake-only
+    static final com.ash.drishtiplatform.lake.LakeRuntime RT = com.ash.drishtiplatform.lake.LakeRuntime.builder().options(com.ash.drishtiplatform.lake.LakeOptions.fromProcess()).storage(MEMORY).build();   // lake-only
 
     private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
@@ -106,7 +106,7 @@ public final class TckRunner {
      * its keys in the AWS default chain: every step and dump reaches it only through the runtime, as a host's would.   // lake-only
      */   // lake-only
     static void startS3(Path dir) throws Exception {   // lake-only
-        Object server = Class.forName("com.ash.lake.tck.s3.S3MockServer").getMethod("start", Path.class, String[].class)   // lake-only
+        Object server = Class.forName("com.ash.drishtiplatform.lake.tck.s3.S3MockServer").getMethod("start", Path.class, String[].class)   // lake-only
                 .invoke(null, dir, new String[] {"tck"});   // lake-only
         Object e = server.getClass().getMethod("endpoint").invoke(server);   // lake-only
         System.setProperty("lake.s3.endpoint", (String) e.getClass().getMethod("endpoint").invoke(e));   // lake-only
@@ -135,7 +135,7 @@ public final class TckRunner {
             case "load" -> LakeLoad.run(RT, argv, ps);
             case "undo" -> LakeUndo.run(RT, argv, ps);
             case "retention" -> LakeRetention.run(RT, argv, ps);
-            case "maintain" -> com.ash.lake.load.LakeMaintain.run(RT, argv, ps);   // lake-only
+            case "maintain" -> com.ash.drishtiplatform.lake.load.LakeMaintain.run(RT, argv, ps);   // lake-only
             case "store" -> store(argv, ps);   // lake-only
             default -> throw new IllegalArgumentException("unknown op " + op);
         };
@@ -297,7 +297,7 @@ public final class TckRunner {
     /** Whether a Delta table is there (a folder with its log, or a memory table's log). */
     static boolean deltaTable(String table) throws Exception {
         if (table.startsWith("mem://")) return RT.storage(table).isDirectory(table + "/_delta_log");   // lake-only
-        if (table.startsWith("s3://")) try (var io = com.ash.lake.iceberg.io.FileAccess.local(RT)) { return io.storage(table).isDirectory(table + "/_delta_log"); }   // lake-only
+        if (table.startsWith("s3://")) try (var io = com.ash.drishtiplatform.lake.iceberg.io.FileAccess.local(RT)) { return io.storage(table).isDirectory(table + "/_delta_log"); }   // lake-only
         return Files.isDirectory(Path.of(table, "_delta_log"));
     }
 
@@ -429,7 +429,7 @@ public final class TckRunner {
     }   // lake-only
 
     /** Holds a table's snapshot open by name (a reader that started before maintain): {@code read-held} reads it later. */   // lake-only
-    static final Map<String, com.ash.lake.read.TableSnapshot> HELD = new java.util.concurrent.ConcurrentHashMap<>();   // lake-only
+    static final Map<String, com.ash.drishtiplatform.lake.read.TableSnapshot> HELD = new java.util.concurrent.ConcurrentHashMap<>();   // lake-only
 
     /**   // lake-only
      * Every row the table holds now (each copy, deleted ones left out by the store), by business date: its count and a digest of the rows   // lake-only
@@ -469,8 +469,8 @@ public final class TckRunner {
 
     /** A store operation through the TableStore SPI: {@code <op> <format> <root> <domain> <table> [arg]} (a capability case's refusal). */   // lake-only
     static int store(String[] a, PrintStream out) {   // lake-only
-        var store = com.ash.lake.load.Stores.of(RT, a[1]);   // lake-only
-        var t = new com.ash.lake.spi.TableRef(a[2], a[3], a[4]);   // lake-only
+        var store = com.ash.drishtiplatform.lake.load.Stores.of(RT, a[1]);   // lake-only
+        var t = new com.ash.drishtiplatform.lake.spi.TableRef(a[2], a[3], a[4]);   // lake-only
         try {   // lake-only
             Object done = switch (a[0]) {   // lake-only
                 case "undo" -> store.undo(RT, t, a[5], false);   // lake-only
@@ -478,20 +478,20 @@ public final class TckRunner {
                 case "delete" -> store.deleteDates(RT, t, java.util.Set.of(LocalDate.parse(a[5])), false);   // lake-only
                 case "dates" -> store.dates(RT, t);   // lake-only
                 case "versions" -> store.versions(RT, t).size() + " versions";   // lake-only
-                case "properties" -> com.ash.lake.spi.TableProperties.effective(store.properties(RT, t)).named();   // lake-only: the product's two, as the store holds them
+                case "properties" -> com.ash.drishtiplatform.lake.spi.TableProperties.effective(store.properties(RT, t)).named();   // lake-only: the product's two, as the store holds them
                 case "history" -> history(store, t, Integer.parseInt(a[5]));   // lake-only: the Lake API's history, in the words every store shares
                 case "protocol" -> store.protocol(RT, t).map(p -> p.words().isBlank() ? "protocol: no words" : "protocol: stated in words").orElse("protocol: no table");   // lake-only: its values per store are L-T4's
                 case "scan-at" -> scanAt(store, t, a[5], a.length > 6 && a[6].equals("time"));   // lake-only
                 case "raw-digest" -> labelled(rawDigest(a[1], a[2], a[3], a[4], a.length > 6 ? a[6] : null), a.length > 5 ? a[5] : null);   // lake-only: every row, by date
                 case "hold" -> {   // lake-only: a reader's snapshot taken now, read later by read-held
-                    var lake = store.open(RT, com.ash.lake.read.LakeAddress.of(a[2], a[3]));   // lake-only: open while the case runs
-                    HELD.put(a[5], lake.table(a[4]).snapshot(com.ash.lake.spi.AsOf.LATEST).orElseThrow());   // lake-only
+                    var lake = store.open(RT, com.ash.drishtiplatform.lake.read.LakeAddress.of(a[2], a[3]));   // lake-only: open while the case runs
+                    HELD.put(a[5], lake.table(a[4]).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST).orElseThrow());   // lake-only
                     yield "held " + a[5];   // lake-only
                 }   // lake-only
                 case "read-held" -> labelled(ReadVerbs.visible(HELD.get(a[5]), null), a.length > 6 ? a[6] : null);   // lake-only: the held reader, after what ran since
                 case "read-visible" -> {   // lake-only: what readers see now, by date
-                    try (var lake = store.open(RT, com.ash.lake.read.LakeAddress.of(a[2], a[3]))) {   // lake-only
-                        yield labelled(ReadVerbs.visible(lake.table(a[4]).snapshot(com.ash.lake.spi.AsOf.LATEST).orElseThrow(), a.length > 6 ? a[6] : null),   // lake-only
+                    try (var lake = store.open(RT, com.ash.drishtiplatform.lake.read.LakeAddress.of(a[2], a[3]))) {   // lake-only
+                        yield labelled(ReadVerbs.visible(lake.table(a[4]).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST).orElseThrow(), a.length > 6 ? a[6] : null),   // lake-only
                                 a.length > 5 ? a[5] : null);   // lake-only
                     }   // lake-only
                 }   // lake-only
@@ -502,17 +502,17 @@ public final class TckRunner {
             if (done == null) throw new IllegalArgumentException("unknown store op " + a[0]);   // lake-only
             out.println(done);   // lake-only
             return 0;   // lake-only
-        } catch (UnsupportedOperationException | IllegalStateException | com.ash.lake.LakeException | java.io.IOException e) {   // lake-only
+        } catch (UnsupportedOperationException | IllegalStateException | com.ash.drishtiplatform.lake.LakeException | java.io.IOException e) {   // lake-only
             out.println(e.getMessage());   // lake-only
             return 1;   // lake-only
         }   // lake-only
     }   // lake-only
 
     /**   // lake-only
-     * The newest {@code n} commits of {@link com.ash.lake.spi.TableStore#history} in what every store shares: how many of how many, whether   // lake-only
+     * The newest {@code n} commits of {@link com.ash.drishtiplatform.lake.spi.TableStore#history} in what every store shares: how many of how many, whether   // lake-only
      * they are the table's own versions newest first at their commit times, and whether each names its operation and engine.   // lake-only
      */   // lake-only
-    static String history(com.ash.lake.spi.TableStore store, com.ash.lake.spi.TableRef t, int n) throws java.io.IOException {   // lake-only
+    static String history(com.ash.drishtiplatform.lake.spi.TableStore store, com.ash.drishtiplatform.lake.spi.TableRef t, int n) throws java.io.IOException {   // lake-only
         var commits = store.history(RT, t, n);   // lake-only
         var versions = store.versions(RT, t);   // lake-only
         boolean own = commits.size() <= versions.size();   // lake-only
@@ -526,17 +526,17 @@ public final class TckRunner {
     }   // lake-only
 
     /**   // lake-only
-     * Time travel through the SPI: the table as of its version at {@code index} in {@link com.ash.lake.spi.TableStore#versions} (a store's   // lake-only
+     * Time travel through the SPI: the table as of its version at {@code index} in {@link com.ash.drishtiplatform.lake.spi.TableStore#versions} (a store's   // lake-only
      * own numbers differ: Iceberg's are snapshot ids), by that version or by its commit time; a negative index names version {@code index}   // lake-only
      * itself (none holds it). The rows' dates and ids, in order.   // lake-only
      */   // lake-only
-    static String scanAt(com.ash.lake.spi.TableStore store, com.ash.lake.spi.TableRef t, String index, boolean byTime) throws java.io.IOException {   // lake-only
+    static String scanAt(com.ash.drishtiplatform.lake.spi.TableStore store, com.ash.drishtiplatform.lake.spi.TableRef t, String index, boolean byTime) throws java.io.IOException {   // lake-only
         int i = Integer.parseInt(index);   // lake-only
         var versions = store.versions(RT, t);   // lake-only
-        var asOf = i < 0 ? com.ash.lake.spi.AsOf.version(i) : byTime ? com.ash.lake.spi.AsOf.time(versions.get(i).committed())   // lake-only
-                : com.ash.lake.spi.AsOf.version(versions.get(i).version());   // lake-only
+        var asOf = i < 0 ? com.ash.drishtiplatform.lake.spi.AsOf.version(i) : byTime ? com.ash.drishtiplatform.lake.spi.AsOf.time(versions.get(i).committed())   // lake-only
+                : com.ash.drishtiplatform.lake.spi.AsOf.version(versions.get(i).version());   // lake-only
         Map<String, List<String>> ids = new TreeMap<>();   // lake-only
-        try (var rows = store.scan(RT, t, com.ash.lake.spi.ScanRequest.all().columns("id", "business_date").asOf(asOf))) {   // lake-only
+        try (var rows = store.scan(RT, t, com.ash.drishtiplatform.lake.spi.ScanRequest.all().columns("id", "business_date").asOf(asOf))) {   // lake-only
             rows.forEachRemaining(r -> ids.computeIfAbsent(String.valueOf(r.get(1)), k -> new ArrayList<>()).add(String.valueOf(r.get(0))));   // lake-only
         }   // lake-only
         StringBuilder out = new StringBuilder();   // lake-only
@@ -548,17 +548,17 @@ public final class TckRunner {
      * A scan with {@code business_date = date and column = value} pushed down: its rows against the whole scan filtered by hand, and   // lake-only
      * what its {@code ScanStats} say (files skipped, every row it returned counted, no more rows read than the whole scan's).   // lake-only
      */   // lake-only
-    static String scanStats(com.ash.lake.spi.TableStore store, com.ash.lake.spi.TableRef t, LocalDate date, String column, String value) throws java.io.IOException {   // lake-only
-        var where = com.ash.lake.spi.Expr.and(com.ash.lake.spi.Expr.eq("business_date", date), com.ash.lake.spi.Expr.eq(column, value));   // lake-only
+    static String scanStats(com.ash.drishtiplatform.lake.spi.TableStore store, com.ash.drishtiplatform.lake.spi.TableRef t, LocalDate date, String column, String value) throws java.io.IOException {   // lake-only
+        var where = com.ash.drishtiplatform.lake.spi.Expr.and(com.ash.drishtiplatform.lake.spi.Expr.eq("business_date", date), com.ash.drishtiplatform.lake.spi.Expr.eq(column, value));   // lake-only
         List<String> all = new ArrayList<>();   // lake-only
         List<String> got = new ArrayList<>();   // lake-only
-        com.ash.lake.spi.ScanStats whole;   // lake-only
-        try (var rows = store.scan(RT, t, com.ash.lake.spi.ScanRequest.all())) {   // lake-only
+        com.ash.drishtiplatform.lake.spi.ScanStats whole;   // lake-only
+        try (var rows = store.scan(RT, t, com.ash.drishtiplatform.lake.spi.ScanRequest.all())) {   // lake-only
             rows.forEachRemaining(r -> { if (where.test(r)) all.add(String.valueOf(r.get("id"))); });   // lake-only
             whole = rows.stats();   // lake-only
         }   // lake-only
-        com.ash.lake.spi.ScanStats s;   // lake-only
-        try (var rows = store.scan(RT, t, com.ash.lake.spi.ScanRequest.all().where(where))) {   // lake-only
+        com.ash.drishtiplatform.lake.spi.ScanStats s;   // lake-only
+        try (var rows = store.scan(RT, t, com.ash.drishtiplatform.lake.spi.ScanRequest.all().where(where))) {   // lake-only
             rows.forEachRemaining(r -> got.add(String.valueOf(r.get("id"))));   // lake-only
             s = rows.stats();   // lake-only
         }   // lake-only
@@ -571,8 +571,8 @@ public final class TckRunner {
     /** A files table's rows through the files store. */   // lake-only
     static Map<String, Map<String, Object>> files(JsonNode d) throws Exception {   // lake-only
         Map<String, Map<String, Object>> out = new TreeMap<>();   // lake-only
-        var t = new com.ash.lake.spi.TableRef(d.path("root").asText(), d.path("domain").asText(), d.path("table").asText());   // lake-only
-        try (var rows = com.ash.lake.load.Stores.builtIn("files").scan(RT, t, com.ash.lake.spi.ScanRequest.all())) {   // lake-only
+        var t = new com.ash.drishtiplatform.lake.spi.TableRef(d.path("root").asText(), d.path("domain").asText(), d.path("table").asText());   // lake-only
+        try (var rows = com.ash.drishtiplatform.lake.load.Stores.builtIn("files").scan(RT, t, com.ash.drishtiplatform.lake.spi.ScanRequest.all())) {   // lake-only
             rows.forEachRemaining(r -> {   // lake-only
                 Map<String, Object> row = new TreeMap<>(r.asMap());   // lake-only
                 row.put("business_date", row.get("business_date").toString());   // lake-only
@@ -613,9 +613,9 @@ public final class TckRunner {
 final class ReadVerbs {   // lake-only
     private static final Map<String, Map<LocalDate, String>> STAMPS = new java.util.HashMap<>();   // lake-only
 
-    static String run(com.ash.lake.spi.TableStore store, String[] a) throws java.io.IOException {   // lake-only
+    static String run(com.ash.drishtiplatform.lake.spi.TableStore store, String[] a) throws java.io.IOException {   // lake-only
         List<String> args = List.of(a).subList(5, a.length);   // lake-only
-        try (var lake = store.open(TckRunner.RT, com.ash.lake.read.LakeAddress.of(a[2], a[3]))) {   // lake-only
+        try (var lake = store.open(TckRunner.RT, com.ash.drishtiplatform.lake.read.LakeAddress.of(a[2], a[3]))) {   // lake-only
             return switch (a[0]) {   // lake-only
                 case "read-tables" -> lake.tables() + " new " + lake.newTables(java.util.Set.of(a[4]));   // lake-only
                 case "read-health" -> { var h = lake.health(java.time.Instant.now()); yield "reachable=" + h.reachable() + " memory=" + h.memoryOnly() + " engine=" + !h.engine().isEmpty(); }   // lake-only
@@ -643,15 +643,15 @@ final class ReadVerbs {   // lake-only
      * (and not {@code decimals}, {@code binary}) under {@code tables.<kind>.}. Prints every date's exactness, ids, each document by id   // lake-only
      * (in full: the same JSON on every store), the asked paths' values and the vectors; a refused shape prints its words.   // lake-only
      */   // lake-only
-    static String foreign(com.ash.lake.read.LakeReader lake, String name, List<String> args) throws java.io.IOException {   // lake-only
+    static String foreign(com.ash.drishtiplatform.lake.read.LakeReader lake, String name, List<String> args) throws java.io.IOException {   // lake-only
         String kind = args.get(0);   // lake-only
         Map<String, String> settings = new java.util.LinkedHashMap<>();   // lake-only
-        List<com.ash.lake.read.ColumnAsk> cols = new ArrayList<>();   // lake-only
+        List<com.ash.drishtiplatform.lake.read.ColumnAsk> cols = new ArrayList<>();   // lake-only
         List<String> vecs = new ArrayList<>();   // lake-only
         for (String x : args.subList(1, args.size())) {   // lake-only
             if (x.startsWith("col:")) {   // lake-only
                 String path = x.substring(4).replaceAll(":n$", "");   // lake-only
-                cols.add(new com.ash.lake.read.ColumnAsk(path, path, x.endsWith(":n")));   // lake-only
+                cols.add(new com.ash.drishtiplatform.lake.read.ColumnAsk(path, path, x.endsWith(":n")));   // lake-only
             } else if (x.startsWith("vec:")) {   // lake-only
                 vecs.add(x.substring(4));   // lake-only
             } else {   // lake-only
@@ -659,19 +659,19 @@ final class ReadVerbs {   // lake-only
                 settings.put(k.startsWith("tables.") || k.equals("decimals") || k.equals("binary") ? k : "tables." + kind + "." + k, v);   // lake-only
             }   // lake-only
         }   // lake-only
-        var t = lake.foreign(name, com.ash.lake.read.TableShape.of(kind, settings));   // lake-only
-        com.ash.lake.read.TableSnapshot s;   // lake-only
+        var t = lake.foreign(name, com.ash.drishtiplatform.lake.read.TableShape.of(kind, settings));   // lake-only
+        com.ash.drishtiplatform.lake.read.TableSnapshot s;   // lake-only
         try {   // lake-only
-            s = t.snapshot(com.ash.lake.spi.AsOf.LATEST).orElse(null);   // lake-only
-        } catch (com.ash.lake.LakeException e) {   // lake-only
+            s = t.snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST).orElse(null);   // lake-only
+        } catch (com.ash.drishtiplatform.lake.LakeException e) {   // lake-only
             return "refused " + e.getMessage();   // lake-only
         }   // lake-only
         if (s == null) return "no table " + name;   // lake-only
         StringBuilder out = new StringBuilder("id ").append(s.idColumn()).append(" vectors ").append(s.vectorColumns())   // lake-only
-                .append(" paths ").append(new java.util.TreeSet<>(s.promoted().keySet())).append(" again-same=").append(t.snapshot(com.ash.lake.spi.AsOf.LATEST).orElseThrow() == s);   // lake-only
+                .append(" paths ").append(new java.util.TreeSet<>(s.promoted().keySet())).append(" again-same=").append(t.snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST).orElseThrow() == s);   // lake-only
         for (LocalDate d : s.dates()) {   // lake-only
             var day = s.day(d).orElseThrow();   // lake-only
-            long exact = day.files().stream().filter(com.ash.lake.read.DataFile::exact).count();   // lake-only
+            long exact = day.files().stream().filter(com.ash.drishtiplatform.lake.read.DataFile::exact).count();   // lake-only
             out.append("\n").append(d.equals(LocalDate.MIN) ? "(no date)" : d.toString()).append(": exact=")   // lake-only
                     .append(exact == day.files().size() ? "all" : exact == 0 ? "none" : "some");   // lake-only
             var m = s.ids(d);   // lake-only
@@ -697,7 +697,7 @@ final class ReadVerbs {   // lake-only
             }   // lake-only
             for (String v : vecs) {   // lake-only
                 List<String> lines = new ArrayList<>();   // lake-only
-                s.vectors(com.ash.lake.read.VectorRequest.of(d, v, List.of()), (id, values, length, texts) -> {   // lake-only
+                s.vectors(com.ash.drishtiplatform.lake.read.VectorRequest.of(d, v, List.of()), (id, values, length, texts) -> {   // lake-only
                     lines.add(id + " " + (length < 0 ? "null" : java.util.Arrays.toString(java.util.Arrays.copyOf(values, length))));   // lake-only
                 });   // lake-only
                 lines.sort(null);   // lake-only
@@ -711,8 +711,8 @@ final class ReadVerbs {   // lake-only
         return out.toString();   // lake-only
     }   // lake-only
 
-    static com.ash.lake.read.TableSnapshot snap(com.ash.lake.read.LakeReader lake, String table) throws java.io.IOException {   // lake-only
-        return lake.table(table).snapshot(com.ash.lake.spi.AsOf.LATEST).orElseThrow(() -> new java.io.IOException("no table " + table));   // lake-only
+    static com.ash.drishtiplatform.lake.read.TableSnapshot snap(com.ash.drishtiplatform.lake.read.LakeReader lake, String table) throws java.io.IOException {   // lake-only
+        return lake.table(table).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST).orElseThrow(() -> new java.io.IOException("no table " + table));   // lake-only
     }   // lake-only
 
     static String digest(List<String> lines) {   // lake-only
@@ -731,7 +731,7 @@ final class ReadVerbs {   // lake-only
     }   // lake-only
 
     /** Per date its stated rows and deletes; whether its stamp changed since the last read-days of the table in this case. */   // lake-only
-    static String days(com.ash.lake.read.LakeReader lake, String key, String table) throws java.io.IOException {   // lake-only
+    static String days(com.ash.drishtiplatform.lake.read.LakeReader lake, String key, String table) throws java.io.IOException {   // lake-only
         var s = snap(lake, table);   // lake-only
         Map<LocalDate, String> was = STAMPS.get(key);   // lake-only
         Map<LocalDate, String> now = new TreeMap<>();   // lake-only
@@ -748,7 +748,7 @@ final class ReadVerbs {   // lake-only
         return out.toString();   // lake-only
     }   // lake-only
 
-    static String files(com.ash.lake.read.TableSnapshot s) throws java.io.IOException {   // lake-only
+    static String files(com.ash.drishtiplatform.lake.read.TableSnapshot s) throws java.io.IOException {   // lake-only
         StringBuilder out = new StringBuilder("dates " + s.dates().size());   // lake-only
         for (LocalDate d : s.dates()) {   // lake-only
             out.append("\n").append(d).append(": files=").append(s.day(d).orElseThrow().files().size());   // lake-only
@@ -756,7 +756,7 @@ final class ReadVerbs {   // lake-only
         return out.toString();   // lake-only
     }   // lake-only
 
-    static String layout(com.ash.lake.read.TableSnapshot s) throws java.io.IOException {   // lake-only
+    static String layout(com.ash.drishtiplatform.lake.read.TableSnapshot s) throws java.io.IOException {   // lake-only
         StringBuilder out = new StringBuilder("dates " + s.dates().size());   // lake-only
         for (LocalDate d : s.dates()) {   // lake-only
             var files = new ArrayList<>(s.day(d).orElseThrow().files());   // lake-only
@@ -778,7 +778,7 @@ final class ReadVerbs {   // lake-only
         return out.toString();   // lake-only
     }   // lake-only
 
-    static String ids(com.ash.lake.read.TableSnapshot s, LocalDate d) throws java.io.IOException {   // lake-only
+    static String ids(com.ash.drishtiplatform.lake.read.TableSnapshot s, LocalDate d) throws java.io.IOException {   // lake-only
         var m = s.ids(d);   // lake-only
         int files = s.day(d).map(x -> x.files().size()).orElse(0);   // lake-only
         List<String> lines = new ArrayList<>();   // lake-only
@@ -790,7 +790,7 @@ final class ReadVerbs {   // lake-only
         }   // lake-only
         Path tmp = Files.createTempFile("tck-idmap", ".bin");   // lake-only
         String mapped;   // lake-only
-        try (var mm = com.ash.lake.read.IdMaps.write(m, tmp)) {   // lake-only
+        try (var mm = com.ash.drishtiplatform.lake.read.IdMaps.write(m, tmp)) {   // lake-only
             boolean same = mm.size() == m.size() && mm.file("ABSENT") == -1;   // lake-only
             for (int i = 0; i < m.size() && same; i++) {   // lake-only
                 same = mm.id(i).equals(m.id(i)) && mm.file(m.id(i)) == m.file(m.id(i));   // lake-only
@@ -812,7 +812,7 @@ final class ReadVerbs {   // lake-only
      * What a reader sees, date by date: each id's document with its vectors filled in (the newest copy), its count and a digest; a date's   // lake-only
      * id held twice says so ({@code twice=}).   // lake-only
      */   // lake-only
-    static String visible(com.ash.lake.read.TableSnapshot s, String from) throws java.io.IOException {   // lake-only
+    static String visible(com.ash.drishtiplatform.lake.read.TableSnapshot s, String from) throws java.io.IOException {   // lake-only
         StringBuilder out = new StringBuilder();   // lake-only
         for (LocalDate d : s.dates()) {   // lake-only
             if (from != null && d.toString().compareTo(from) < 0) {   // lake-only
@@ -833,14 +833,14 @@ final class ReadVerbs {   // lake-only
                 }   // lake-only
             }   // lake-only
             List<String> lines = new ArrayList<>();   // lake-only
-            docs.forEach((id, json) -> lines.add(id + "\t" + com.ash.lake.read.Documents.withVectors(json, vectors.getOrDefault(id, Map.of()))));   // lake-only
+            docs.forEach((id, json) -> lines.add(id + "\t" + com.ash.drishtiplatform.lake.read.Documents.withVectors(json, vectors.getOrDefault(id, Map.of()))));   // lake-only
             out.append(out.length() == 0 ? "" : "\n").append(d).append(": ids=").append(m.size()).append(" documents=").append(docs.size()).append(" twice=").append(twice[0])   // lake-only
                     .append(" digest=").append(digest(lines));   // lake-only
         }   // lake-only
         return out.toString();   // lake-only
     }   // lake-only
 
-    static String docs(com.ash.lake.read.TableSnapshot s, LocalDate d) throws java.io.IOException {   // lake-only
+    static String docs(com.ash.drishtiplatform.lake.read.TableSnapshot s, LocalDate d) throws java.io.IOException {   // lake-only
         var m = s.ids(d);   // lake-only
         List<String> byId = new ArrayList<>();   // lake-only
         List<String> filled = new ArrayList<>();   // lake-only
@@ -850,7 +850,7 @@ final class ReadVerbs {   // lake-only
             byId.add(id + "\t" + doc);   // lake-only
             if (i < 3 && !s.vectorColumns().isEmpty()) {   // lake-only
                 var v = s.vectorsOf(d, m.file(id), java.util.Set.of(id), List.copyOf(s.vectorColumns())).getOrDefault(id, Map.of());   // lake-only
-                filled.add(id + "\t" + com.ash.lake.read.Documents.withVectors(doc, v));   // lake-only
+                filled.add(id + "\t" + com.ash.drishtiplatform.lake.read.Documents.withVectors(doc, v));   // lake-only
             }   // lake-only
         }   // lake-only
         List<String> all = new ArrayList<>();   // lake-only
@@ -859,11 +859,11 @@ final class ReadVerbs {   // lake-only
                 + " absent=" + s.document(d, 0, "ABSENT").isPresent();   // lake-only
     }   // lake-only
 
-    static String columns(com.ash.lake.read.TableSnapshot s, LocalDate d, List<String> asks) throws java.io.IOException {   // lake-only
-        List<com.ash.lake.read.ColumnAsk> list = new ArrayList<>();   // lake-only
+    static String columns(com.ash.drishtiplatform.lake.read.TableSnapshot s, LocalDate d, List<String> asks) throws java.io.IOException {   // lake-only
+        List<com.ash.drishtiplatform.lake.read.ColumnAsk> list = new ArrayList<>();   // lake-only
         for (String x : asks) {   // lake-only
             String path = x.substring(0, x.indexOf(':'));   // lake-only
-            list.add(new com.ash.lake.read.ColumnAsk(path, s.promoted().getOrDefault(path, path), x.endsWith(":n")));   // lake-only
+            list.add(new com.ash.drishtiplatform.lake.read.ColumnAsk(path, s.promoted().getOrDefault(path, path), x.endsWith(":n")));   // lake-only
         }   // lake-only
         var b = s.columns(d, list);   // lake-only
         StringBuilder out = new StringBuilder(b.ids().length + " rows");   // lake-only
@@ -880,14 +880,14 @@ final class ReadVerbs {   // lake-only
         return out.toString();   // lake-only
     }   // lake-only
 
-    static String vectors(com.ash.lake.read.TableSnapshot s, LocalDate d, String column, List<String> texts) throws java.io.IOException {   // lake-only
+    static String vectors(com.ash.drishtiplatform.lake.read.TableSnapshot s, LocalDate d, String column, List<String> texts) throws java.io.IOException {   // lake-only
         StringBuilder out = new StringBuilder();   // lake-only
         List<String> order1 = null;   // lake-only
         for (int decoders : new int[] {1, 4}) {   // lake-only
             List<String> lines = new ArrayList<>();   // lake-only
             List<String> order = new ArrayList<>();   // lake-only
             int[] nulls = {0};   // lake-only
-            s.vectors(com.ash.lake.read.VectorRequest.of(d, column, texts).parallel(decoders, 1L << 20), (id, values, length, t) -> {   // lake-only
+            s.vectors(com.ash.drishtiplatform.lake.read.VectorRequest.of(d, column, texts).parallel(decoders, 1L << 20), (id, values, length, t) -> {   // lake-only
                 order.add(id);   // lake-only
                 StringBuilder l = new StringBuilder(id).append('|').append(length);   // lake-only
                 for (int i = 0; i < length; i++) {   // lake-only
@@ -910,10 +910,10 @@ final class ReadVerbs {   // lake-only
      * The read API as of a version (time-travel/versions-and-earlier-rows through snapshots): the table's version at {@code index} of   // lake-only
      * {@code TableStore.versions}, by the version or by its commit time; each date's ids (sorted, a digest) and the newest-wins documents.   // lake-only
      */   // lake-only
-    static String readAt(com.ash.lake.spi.TableStore store, com.ash.lake.read.LakeReader lake, String[] a, int index, boolean byTime, boolean before) throws java.io.IOException {   // lake-only
-        var versions = store.versions(TckRunner.RT, new com.ash.lake.spi.TableRef(a[2], a[3], a[4]));   // lake-only
+    static String readAt(com.ash.drishtiplatform.lake.spi.TableStore store, com.ash.drishtiplatform.lake.read.LakeReader lake, String[] a, int index, boolean byTime, boolean before) throws java.io.IOException {   // lake-only
+        var versions = store.versions(TckRunner.RT, new com.ash.drishtiplatform.lake.spi.TableRef(a[2], a[3], a[4]));   // lake-only
         java.time.Instant when = versions.get(index).committed().minus(java.time.Duration.ofDays(before ? 1 : 0));   // lake-only: before: a day before it
-        var asOf = byTime ? com.ash.lake.spi.AsOf.time(when) : com.ash.lake.spi.AsOf.version(versions.get(index).version());   // lake-only
+        var asOf = byTime ? com.ash.drishtiplatform.lake.spi.AsOf.time(when) : com.ash.drishtiplatform.lake.spi.AsOf.version(versions.get(index).version());   // lake-only
         var s = lake.table(a[4]).snapshot(asOf).orElse(null);   // lake-only
         if (s == null) return "no table then; problems " + lake.problems().all().size();   // lake-only
         StringBuilder out = new StringBuilder("dates " + s.dates().size());   // lake-only
@@ -927,24 +927,24 @@ final class ReadVerbs {   // lake-only
      * Statistics pruning in a vector read: {@code keep} accepts the files whose partition values or text bounds may hold {@code column =   // lake-only
      * value} (the pushdown rule); the rows with that value equal those of the full read, and no more files are read.   // lake-only
      */   // lake-only
-    static String keep(com.ash.lake.read.TableSnapshot s, LocalDate d, String vector, String column, String value) throws java.io.IOException {   // lake-only
-        var where = com.ash.lake.spi.Expr.eq(column, value);   // lake-only
+    static String keep(com.ash.drishtiplatform.lake.read.TableSnapshot s, LocalDate d, String vector, String column, String value) throws java.io.IOException {   // lake-only
+        var where = com.ash.drishtiplatform.lake.spi.Expr.eq(column, value);   // lake-only
         int[] kept = {0};   // lake-only
-        java.util.function.Predicate<com.ash.lake.read.DataFile> keep = f -> {   // lake-only
-            boolean k = com.ash.lake.io.read.Pruning.mayHold(where, d, f.partition(), f.bounds()::get);   // lake-only
+        java.util.function.Predicate<com.ash.drishtiplatform.lake.read.DataFile> keep = f -> {   // lake-only
+            boolean k = com.ash.drishtiplatform.lake.io.read.Pruning.mayHold(where, d, f.partition(), f.bounds()::get);   // lake-only
             kept[0] += k ? 1 : 0;   // lake-only
             return k;   // lake-only
         };   // lake-only
         List<String> full = new ArrayList<>();   // lake-only
         List<String> pruned = new ArrayList<>();   // lake-only
-        s.vectors(com.ash.lake.read.VectorRequest.of(d, vector, List.of(column)), (id, v, n, t) -> { if (value.equals(t[0])) full.add(id + "|" + n); });   // lake-only
-        s.vectors(com.ash.lake.read.VectorRequest.of(d, vector, List.of(column)).keep(keep), (id, v, n, t) -> { if (value.equals(t[0])) pruned.add(id + "|" + n); });   // lake-only
+        s.vectors(com.ash.drishtiplatform.lake.read.VectorRequest.of(d, vector, List.of(column)), (id, v, n, t) -> { if (value.equals(t[0])) full.add(id + "|" + n); });   // lake-only
+        s.vectors(com.ash.drishtiplatform.lake.read.VectorRequest.of(d, vector, List.of(column)).keep(keep), (id, v, n, t) -> { if (value.equals(t[0])) pruned.add(id + "|" + n); });   // lake-only
         int files = s.day(d).map(x -> x.files().size()).orElse(0);   // lake-only
         return pruned.size() + " rows equal=" + pruned.equals(full) + " kept<=files=" + (kept[0] <= files) + " kept>0=" + (kept[0] > 0);   // lake-only
     }   // lake-only
 
     /** {@code vectorsOf} in one file: one id, three ids of that file, an absent id; what each finds, and its vectors' digest. */   // lake-only
-    static String vectorsOf(com.ash.lake.read.TableSnapshot s, LocalDate d, String column) throws java.io.IOException {   // lake-only
+    static String vectorsOf(com.ash.drishtiplatform.lake.read.TableSnapshot s, LocalDate d, String column) throws java.io.IOException {   // lake-only
         var m = s.ids(d);   // lake-only
         int file = m.file(m.id(0));   // lake-only
         List<String> same = new ArrayList<>();   // lake-only
@@ -961,17 +961,17 @@ final class ReadVerbs {   // lake-only
         return out.toString().strip();   // lake-only
     }   // lake-only
 
-    static String identity(com.ash.lake.spi.TableStore store, String[] a, com.ash.lake.read.LakeReader lake) throws java.io.IOException {   // lake-only
+    static String identity(com.ash.drishtiplatform.lake.spi.TableStore store, String[] a, com.ash.drishtiplatform.lake.read.LakeReader lake) throws java.io.IOException {   // lake-only
         var one = lake.table(a[4]).identity();   // lake-only
-        var other = com.ash.lake.LakeRuntime.builder().options(com.ash.lake.LakeOptions.fromProcess()).storage(TckRunner.MEMORY).build();   // lake-only
-        try (var again = store.open(other, com.ash.lake.read.LakeAddress.of(a[2], a[3]))) {   // lake-only
+        var other = com.ash.drishtiplatform.lake.LakeRuntime.builder().options(com.ash.drishtiplatform.lake.LakeOptions.fromProcess()).storage(TckRunner.MEMORY).build();   // lake-only
+        try (var again = store.open(other, com.ash.drishtiplatform.lake.read.LakeAddress.of(a[2], a[3]))) {   // lake-only
             var two = again.table(a[4]).identity();   // lake-only
             String differs = a.length > 5 ? " differs-from-" + a[5] + "=" + !lake.table(a[5]).identity().text().equals(one.text()) : "";   // lake-only
             return "kind-is-the-format=" + one.kind().equals(store.format()) + " stable=" + one.equals(two) + differs;   // lake-only
         }   // lake-only
     }   // lake-only
 
-    static String purge(com.ash.lake.read.LakeReader lake, String table, LocalDate d) throws java.io.IOException {   // lake-only
+    static String purge(com.ash.drishtiplatform.lake.read.LakeReader lake, String table, LocalDate d) throws java.io.IOException {   // lake-only
         String before = ids(snap(lake, table), d);   // lake-only
         lake.purge();   // lake-only
         String after = ids(snap(lake, table), d);   // lake-only
@@ -981,7 +981,7 @@ final class ReadVerbs {   // lake-only
     }   // lake-only
 
     /** A date's first data file moved away: the read fails with its reason and is listed; moved back: the problem is cleared. */   // lake-only
-    static String problems(com.ash.lake.read.LakeReader lake, String table, LocalDate d) throws java.io.IOException {   // lake-only
+    static String problems(com.ash.drishtiplatform.lake.read.LakeReader lake, String table, LocalDate d) throws java.io.IOException {   // lake-only
         var s = snap(lake, table);   // lake-only
         var file = s.day(d).orElseThrow().files().get(0).local().orElseThrow();   // lake-only
         Path aside = file.resolveSibling(file.getFileName() + ".aside");   // lake-only
@@ -1020,15 +1020,15 @@ final class DeleteRow {   // lake-only
         LocalDate date = LocalDate.parse(a[5]);   // lake-only
         if (format.equals("files")) {   // lake-only
             List<String> keep = new ArrayList<>();   // lake-only
-            for (String l : com.ash.lake.files.FilesStore.dayLines(TckRunner.RT, root, domain, table, date)) {   // lake-only
+            for (String l : com.ash.drishtiplatform.lake.files.FilesStore.dayLines(TckRunner.RT, root, domain, table, date)) {   // lake-only
                 if (!l.contains("\"id\":\"" + id + "\"")) keep.add(l);   // lake-only
             }   // lake-only
-            com.ash.lake.files.FilesStore.rewriteDay(TckRunner.RT, root, domain, table, date, keep, "delete");   // lake-only
+            com.ash.drishtiplatform.lake.files.FilesStore.rewriteDay(TckRunner.RT, root, domain, table, date, keep, "delete");   // lake-only
             return "deleted one row";   // lake-only
         }   // lake-only
         if (!format.equals("delta")) throw new UnsupportedOperationException("no row delete for " + format + " in the kit");   // lake-only
         String path = root + "/" + domain + "/" + table;   // lake-only
-        Engine engine = com.ash.lake.delta.NativeEngine.create(TckRunner.RT);   // lake-only
+        Engine engine = com.ash.drishtiplatform.lake.delta.NativeEngine.create(TckRunner.RT);   // lake-only
         Snapshot snapshot = io.delta.kernel.Table.forPath(engine, path).getLatestSnapshot(engine);   // lake-only
         try (var files = snapshot.getScanBuilder().build().getScanFiles(engine)) {   // lake-only
             while (files.hasNext()) {   // lake-only

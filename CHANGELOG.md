@@ -116,8 +116,8 @@ Entries are written per release; unreleased work is listed first.
   whoever wrote it). The next date now expects the version relayout itself committed; another writer's commit between two dates still
   stops it, nothing written. Kit case `maintain/relayout-several-dates` (two drifted dates: every date laid out, what readers see the
   same, one copy an id, a second run has nothing to do).
-- **The public surface a host needs (G4 F6)**: `LakeException` and `LakeError` are `com.ash.lake` (were `com.ash.lake.common`); `RowFeed`
-  (a host's store loader's input by the load rules) is `com.ash.lake.load` (was `com.ash.lake.common`); new `com.ash.lake.load.LakeStorage`
+- **The public surface a host needs (G4 F6)**: `LakeException` and `LakeError` are `com.ash.drishtiplatform.lake` (were `com.ash.drishtiplatform.lake.common`); `RowFeed`
+  (a host's store loader's input by the load rules) is `com.ash.drishtiplatform.lake.load` (was `com.ash.drishtiplatform.lake.common`); new `com.ash.drishtiplatform.lake.load.LakeStorage`
   (local disk, S3 with the runtime's and the caller's `s3.*` settings, `mem://`: a `Storage` to write or check files beside the tables, with
   `isLocal`/`localPath`). Not public, with what to call instead: the Delta manifest writer (`LakeWriter`, `LakeManifest`, `LakeCli`) and
   the Iceberg appender (`IcebergAppender`): the loader (`LakeLoad.run(runtime, args, out)` with `source.format: loader-rows`,
@@ -263,7 +263,7 @@ Entries are written per release; unreleased work is listed first.
 - **Data contracts (L11)**: the contract schema, reader, checks and page generator are the product's. Python `drishti_lake.contracts`
   (`schema.json` without the host's keys; `Profile` adds a host's keys, handed back untouched; `schema_problems`, `record`, `drift`;
   `pages` with a host's words through a `PageProfile`; `python -m drishti_lake contracts check|pages`). Java `lake-contracts`
-  (`com.ash.lake.contract`: `Contract`, `ContractChecker.standard()`, the same words as Python's `record`, `records.json`); the loader's
+  (`com.ash.drishtiplatform.lake.contract`: `Contract`, `ContractChecker.standard()`, the same words as Python's `record`, `records.json`); the loader's
   `target.contract` (Java and Python) rejects a row that breaks its contract, after the row rules and before the first write (case
   `load/contract-rejects-rows`); `PackEntry.contractKey` and the inbox's contract check read through `Contract`. Proof
   (`tools/split/contracts_proof.py`, Drishti at the freeze, read only): its 139 contracts read and validate identically with its profile
@@ -276,17 +276,17 @@ Entries are written per release; unreleased work is listed first.
   them); an existing table keeps its own element type. `ColumnType.FLOAT_LIST` (and `ColumnType.vector()`) in the SPI: Delta and Iceberg
   report a float32 vector as such. Case `read/float32-and-null-vector` (exact widening, a null and an empty vector, a null element, an
   append keeping float32) equal on every store and row: RA-S9's 20 cases complete.
-- **The newest load, one rule (`com.ash.lake.rows.LoadOrder`)**: two loads are ordered by their run's time; runs that started in the
+- **The newest load, one rule (`com.ash.drishtiplatform.lake.rows.LoadOrder`)**: two loads are ordered by their run's time; runs that started in the
   same millisecond by their commit (Delta: the version that added the file, read through the Kernel's commit range only then; Iceberg:
   the file's data sequence number; files: the line's place), never by the process id's text (`-77-9` sorted after `-77-10`); then by
   the id. Delta, Iceberg and the files store follow it (the files store took the last line whatever the run's time). Case
   `read/newest-wins-same-millisecond` (three runs of one millisecond, text order the reverse of the commits'), 30 runs on every row
   identical; `LoadOrderTest`.
 - **Drishti Tools adopted (G3)**: Lake's copies of the shared utilities are deleted (21 files: the 13 TLS and proxy classes of
-  `com.ash.lake.io.net`, `Placeholders`, `SettingsFile`, `SingleFlight`, `LoadGuard`, `FakeProxy`, `TlsFixture`, `TestPki`) and
-  `com.ash.tools.{settings,net,concurrent,time,testkit}` used instead, at one version through `lake-bom` (`drishti.tools.version`,
-  `tools-bom` imported). Public API changed on purpose before the tag: `com.ash.lake.Placeholders`/`SettingsFile` and
-  `LakeRoots.isAbsolute`/`anchorValue` are gone (`com.ash.tools.settings.PathAnchors` is the one path rule); `LakeOptions.SETTINGS_FILE`
+  `com.ash.drishtiplatform.lake.io.net`, `Placeholders`, `SettingsFile`, `SingleFlight`, `LoadGuard`, `FakeProxy`, `TlsFixture`, `TestPki`) and
+  `com.ash.drishtiplatform.tools.{settings,net,concurrent,time,testkit}` used instead, at one version through `lake-bom` (`drishti.tools.version`,
+  `tools-bom` imported). Public API changed on purpose before the tag: `com.ash.drishtiplatform.lake.Placeholders`/`SettingsFile` and
+  `LakeRoots.isAbsolute`/`anchorValue` are gone (`com.ash.drishtiplatform.tools.settings.PathAnchors` is the one path rule); `LakeOptions.SETTINGS_FILE`
   (`lake.settings.file`, passed to `SettingsFile.applyFrom`) and `LakeOptions.ALLOW_INSECURE_TLS` (`LAKE_ALLOW_INSECURE_TLS`, passed
   to `TlsContexts.build`) name Lake's own words. The test client certificate is `CN=client`.
 - **Read API: I2 and part of RA-S9**: Iceberg vector reads cut a date's files into row-group pieces for their decoding threads, as
@@ -308,12 +308,12 @@ Entries are written per release; unreleased work is listed first.
     and lake maintain write one file run per partition tuple; a table with another partition-by is refused in Delta's words; an
     empty value is null (tuple and column, as Delta; files store too). Case `layout/partition-by-beside-the-date` (every store);
     `config:source.partition-by` left the coverage baseline; iceberg-core reads such a table (`IcebergSpecInteropTest`).
-  - *RA-S7, pushdown*: one rule (`com.ash.lake.io.read.Pruning`): a scan's `where` prunes dates, partition values and text bounds
+  - *RA-S7, pushdown*: one rule (`com.ash.drishtiplatform.lake.io.read.Pruning`): a scan's `where` prunes dates, partition values and text bounds
     before a file is read (Delta's log statistics, Iceberg's manifests, the files store's commit statistics); every row is still
     tested. `RowScan.stats()` reports files read and skipped, rows read and returned. Case `read/scan-skips-files`.
   - `tools/bench/bench.py --repeat N`: interleaved rounds (one JVM per side and round, order reversed every other round), a summary
     of medians, spread and the ratio to the first side.
-- **The read API, built through RA-S5** (READ_API): `com.ash.lake.read` (`lake-api`) entered through
+- **The read API, built through RA-S5** (READ_API): `com.ash.drishtiplatform.lake.read` (`lake-api`) entered through
   `TableStore.open`, own types only (in `api-surface.txt`), on Delta, Iceberg and files (and the memory rows): snapshots, days and files
   with rows, bounds and one stamp rule, id maps and one mapped id-map format, documents, promoted columns as arrays, vectors into a
   reused buffer (1 or more decoders, file order), a page of vectors, file scans, identity, health, problems (`LK-1006`), purges.
@@ -321,7 +321,7 @@ Entries are written per release; unreleased work is listed first.
   commits carry rows and text bounds), F2 (files table id); I1 proven (`IcebergReadDeletesTest`). Kit: 11 `read/*` cases equal on every
   store. `tools/bench` (`ReadBench` over Drishti's jars at the freeze and over the API): `tck/bench/`. Not yet: I2, P1 (Iceberg
   `partition-by`), pushdown and `ScanStats` (RA-S7), foreign-table shapes (RA-S8), the rest of RA-S9.
-- **The read API, designed** (docs/design/READ_API.md; nothing built): `com.ash.lake.read` entered through
+- **The read API, designed** (docs/design/READ_API.md; nothing built): `com.ash.drishtiplatform.lake.read` entered through
   `TableStore.open`, own types only, the same on Delta, Iceberg, files and `mem://`; every call of the host's source adapters mapped;
   the stores' defects to close (deletes in column and vector reads, files statistics and identity, Iceberg `partition-by`); 20 parity
   cases; the performance proof; steps RA-S0 to RA-S10; decisions RA-1 to RA-12 open.
@@ -333,12 +333,12 @@ Entries are written per release; unreleased work is listed first.
   L3, moves later, divides, stays) and destination; `tools/split/l3-paths.txt` is the same list for `git filter-repo`. Scan of the
   listed paths over all their history: no file over 1 MB, no key or token, no real trading-system value.
 - **L3, the move with history.** 587 files and their 283 commits, extracted with `git filter-repo` from a fresh clone and merged with
-  `--allow-unrelated-histories`; the packages renamed in one commit (`com.ash.drishti.{lakeio, lakeconfig, deltalake, iceberg,
-  lakeload, dataload}` and the plug-ins' table layer to `com.ash.lake.{io, config, delta, iceberg, load, inbox, delta.table,
-  iceberg.table, iceberg.external}`; `FileDates`, `RowRetention`, `TempFiles`, `JvmTempDir` taken into `com.ash.lake.common`; the test
-  support into `com.ash.lake.tck`; the loaders' shared fixtures into `tck/fixtures`).
-- **The reactor.** `java/pom.xml`, groupId `com.ash.lake`, version `0.9.0-SNAPSHOT`, Java 21, `mvnw`; the host's third-party versions.
-- **hostcompat and the guards.** 41 host types copied with their package changed into `com.ash.lake.hostcompat`
+  `--allow-unrelated-histories`; the packages renamed in one commit (`com.ash.drishtiplatform.framework.{lakeio, lakeconfig, deltalake, iceberg,
+  lakeload, dataload}` and the plug-ins' table layer to `com.ash.drishtiplatform.lake.{io, config, delta, iceberg, load, inbox, delta.table,
+  iceberg.table, iceberg.external}`; `FileDates`, `RowRetention`, `TempFiles`, `JvmTempDir` taken into `com.ash.drishtiplatform.lake.common`; the test
+  support into `com.ash.drishtiplatform.lake.tck`; the loaders' shared fixtures into `tck/fixtures`).
+- **The reactor.** `java/pom.xml`, groupId `com.ash.drishtiplatform.lake`, version `0.9.0-SNAPSHOT`, Java 21, `mvnw`; the host's third-party versions.
+- **hostcompat and the guards.** 41 host types copied with their package changed into `com.ash.drishtiplatform.lake.hostcompat`
   ([java/SPLIT_EXEMPTIONS.md](java/SPLIT_EXEMPTIONS.md)); `lake-guards`: names no host (no host package; host-word files 79, only
   down), exemptions only shrink (host types and parked checks listed, each still needed), header, the 2,500-line cap.
 - **Green on its own.** `./mvnw clean verify`: 348 tests, 0 failures, 1 skipped (a host-reading check parked); two host-reading checks
@@ -354,19 +354,19 @@ Entries are written per release; unreleased work is listed first.
   (`compare_results.py`: 30 of 30 identical).
 - **L4, part 1: own errors, TLS and proxy.** `LakeException` and `LakeError` (`LK-1001` bad request, `LK-1002` not found, `LK-1003`
   too large, `LK-1004` ready refused; each with its HTTP status for a host to map) replace the host's `DrishtiException` and
-  `ErrorCode`; the TLS and proxy records (13 types) are the product's own, `com.ash.lake.io.net`; the insecure-TLS switch is
+  `ErrorCode`; the TLS and proxy records (13 types) are the product's own, `com.ash.drishtiplatform.lake.io.net`; the insecure-TLS switch is
   `LAKE_ALLOW_INSECURE_TLS`. hostcompat 41 → 26. Parity kit equal to the reference (30/30).
-- **L4, part 2: small utilities.** `ChannelIo`, `SingleFlight` and `LoadGuard` are the product's own (`com.ash.lake.common`); the
+- **L4, part 2: small utilities.** `ChannelIo`, `SingleFlight` and `LoadGuard` are the product's own (`com.ash.drishtiplatform.lake.common`); the
   quarantine's business zone variable is `LAKE_BUSINESS_ZONE`; `Extensions` stays listed until L5 (`Vocabularies` needs it).
   hostcompat 26 → 23. Parity kit equal to the reference (30/30).
 - **L4, part 3: own settings.** `LakeOptions` (new module `lake-api`, the JDK only) is the one place the product reads a setting:
   `lake.*` names and their `LAKE_*` variables (home, configuration, data, lake-file, connectors and temp folders; Parquet row group,
   page, page index, footer cache; Iceberg delete and manifest caches; archive caps; loader trace); built options read nothing from the
-  process. `LakeRoots`, `Placeholders` and `SettingsFile` (`lake.settings.file`) are the product's own (`com.ash.lake`), `RowFeed`
-  `com.ash.lake.common`; `DataDir` folded into `LakeRoots`. The loader's child process gets the `lake.*` settings. `StartOnFewCoresTest`:
+  process. `LakeRoots`, `Placeholders` and `SettingsFile` (`lake.settings.file`) are the product's own (`com.ash.drishtiplatform.lake`), `RowFeed`
+  `com.ash.drishtiplatform.lake.common`; `DataDir` folded into `LakeRoots`. The loader's child process gets the `lake.*` settings. `StartOnFewCoresTest`:
   eight loads at once, Delta and Iceberg, on one carrier thread. Names persisted into tables keep the host's prefix until L7.
   hostcompat 23 → 18, host-word files 79 → 73. Parity kit equal to the reference (30/30).
-- **L5: the configuration divided.** `LakeCatalog` (`com.ash.lake.spi`): what a host adds to the lake configuration (shipped lake
+- **L5: the configuration divided.** `LakeCatalog` (`com.ash.drishtiplatform.lake.spi`): what a host adds to the lake configuration (shipped lake
   files, pack files, connector templates, named lake writers, extensions such as a `ReadyRule`, the child loader's settings); with no
   host, `LakeCatalog.NONE` (a pack folder read as it lies). The named `[lake.<name>]` settings are the product's (`NamedLakeSettings`).
   The 12 pack and module types leave hostcompat (18 → 6); one parked check returns (2 → 1). `tools/split/lake_models.py`: the host's
@@ -376,7 +376,7 @@ Entries are written per release; unreleased work is listed first.
   Iceberg delete-file cache and manifest purge list, the temporary folder); built with `LakeRuntime.builder()` (a host: everything
   registered explicitly) or `LakeRuntime.fromProcess()` (a command line: `-D`, then the environment). `LakeOptions.current()`,
   `LakeCatalog.current()`, the `ServiceLoader`-filled `StorageProviders`, `Lakes.useProperties` and `NamedLakeSettings.useView` are
-  gone; `StorageProvider`, `Storage`, `FileEntry` and `RangeReader` move to `com.ash.lake.spi`. Every reader, writer, loader, inbox
+  gone; `StorageProvider`, `Storage`, `FileEntry` and `RangeReader` move to `com.ash.drishtiplatform.lake.spi`. Every reader, writer, loader, inbox
   and maintenance entry takes its runtime (`LoadConfig`, `DataLoadSettings` and `FileAccess`/`NativeFileIO` carry it); a lake file's
   reader reads only the lookup it is given (no system property behind it). The REST catalog's tables get their file IO from Iceberg's
   session catalog's builder (no `io-impl` class name). `JvmTempDir` and the process-wide temp folder stay with the host's server.
@@ -384,31 +384,31 @@ Entries are written per release; unreleased work is listed first.
   Host-word files 73 → 72. Parity kit equal to the reference (30/30).
 - **L7, part 1: official libraries, own row types, persisted names.** `LakeCheck` moves to `lake-load` (the lake-file model in
   `lake-config` reads no table format) and reads a table's shape through the Delta Kernel's snapshot and Iceberg's current metadata;
-  its command line is `com.ash.lake.load.LakeCheck check` (`LakesCli` keeps dump, table, migrate-config, add-entry, pack-tables).
+  its command line is `com.ash.drishtiplatform.lake.load.LakeCheck check` (`LakesCli` keeps dump, table, migrate-config, add-entry, pack-tables).
   `LakeUndo` finds the commit that replaced a date through the Kernel's commit range (add and remove actions), in object storage too;
   the reflective calls of the Iceberg maintenance are direct calls. The official-libraries list is empty. The last six host types
-  (`ColumnSet`, `IdText`, `ListValues`, `UnreadableData`, `VectorReads`, `VectorSink`) are the product's own (`com.ash.lake.rows`) and
+  (`ColumnSet`, `IdText`, `ListValues`, `UnreadableData`, `VectorReads`, `VectorSink`) are the product's own (`com.ash.drishtiplatform.lake.rows`) and
   `lake-hostcompat` is gone (hostcompat 6 → 0). Persisted names (`PersistedNames`): written `lake.<name>` (snapshot summaries, table
   properties, the writer's per-column options `lake.parquet.*`), read `lake.<name>` then `drishti.<name>`; a lake file's `${drishti.x}`
   and `${lake.x}` stand in for each other; the Delta commits' engine info names the product. TCK case `undo/undo-a-replace-restores-the-date`
   (reference regenerated over Drishti's jars at `9ce7c3170`: the 30 earlier results unchanged). Host-word files 72 → 70. Parity kit
   equal to the reference (32/32).
 - **L7, part 2: the Delta lake opener, native path only.** `LakeStore`, `NativeLake`, `NamedTables` and `NewTables` moved with their
-  history (7 commits, `tools/split/l7-paths.txt`, the L3 filename callback) into `com.ash.lake.delta.table`; `LakeStore.of(runtime,
+  history (7 commits, `tools/split/l7-paths.txt`, the L3 filename callback) into `com.ash.drishtiplatform.lake.delta.table`; `LakeStore.of(runtime,
   root, domain, settings)` opens a lake through the runtime's native engine (local disk, S3, a registered provider's scheme);
   `engine: hadoop` is refused naming LK-9 (`EngineKind` and `HadoopLake` stay in Drishti's adapter until G4). `LakeStoreTest`. The
   Hadoop client on the class path of `lake-io` and `lake-delta` reviewed: `parquet-hadoop` and the Kernel's default engine need
   Hadoop's `Configuration`; no Hadoop file system is used; until L12. Parity kit equal to the reference (32/32).
-- **L7, part 3: the `TableStore` SPI.** `com.ash.lake.spi` (`lake-api`, the JDK only): `TableStore` (format, declared
+- **L7, part 3: the `TableStore` SPI.** `com.ash.drishtiplatform.lake.spi` (`lake-api`, the JDK only): `TableStore` (format, declared
   `Capabilities`, exists, columns, dates, scan, the loader's `TableWriter`, delete dates, undo) over the product's own `TableRef`,
   `Columns`/`Column`/`ColumnType`, `Row`, `Expr`, `ScanRequest`, `RowScan`, `DateChange`, `WriteSpec`, `LoadRow`;
   `LakeRuntime.Builder.store(..)` registers a store per format. The loader's package-private `TableTarget` is gone: `DeltaTarget` and
   `IcebergTarget` are `TableWriter`s built from a `WriteSpec`, the loader asks `Stores.of(runtime, format)` (the runtime's store, else
   the built-in `DeltaStore`/`IcebergStore`), its row is a `LoadRow`. `ApiSurfaceTest` (as Rachana's CG5): `java/api-surface.txt` is the
-  public API of `com.ash.lake`, `.spi`, `.config`, `.load`, `.inbox`, any change fails until the file is rewritten in the same commit,
+  public API of `com.ash.drishtiplatform.lake`, `.spi`, `.config`, `.load`, `.inbox`, any change fails until the file is rewritten in the same commit,
   and no line may name a Delta Kernel, Iceberg, Parquet or Hadoop type (none does). `TableStoreTest`. Parity kit equal (32/32).
 - **L8, part 1: the files store, a full `TableStore` (LK-8).** `JsonlDay`, `JsonlFormat` and `JsonlLoader` moved with their history
-  (10 commits, `tools/split/l8-paths.txt`, `l8_rename.py`) into the new module `lake-files` (`com.ash.lake.files`; the file connector's
+  (10 commits, `tools/split/l8-paths.txt`, `l8_rename.py`) into the new module `lake-files` (`com.ash.drishtiplatform.lake.files`; the file connector's
   `SourcePlugin` half and its document tree stay in the host). `FilesStore` (`<root>/<domain>/<date>/<table>.jsonl`, rows `id`,
   `business_date`, `doc`): exists, columns, dates, scan, delete dates (the lake's delete of a files table now goes through it), and
   the loader's `FilesWriter` (part files joined and moved onto the day in one atomic rename; replace, or append without a batch). Its
@@ -424,7 +424,7 @@ Entries are written per release; unreleased work is listed first.
   three stores: Delta through the Kernel's snapshot at a version or timestamp and its commit range, Iceberg through its snapshot log
   (snapshot id or time), files through its log (each commit now records when it was committed). `tck/capabilities.yaml` is empty for
   every store; parity case `time-travel/versions-and-earlier-rows` equal on Delta, Iceberg and files (and the memory row).
-- **Delta interop with delta-rs runs, both ways, never skipped.** `com.ash.lake.tck.DeltaRs` runs `tools/ci/delta_rs.py` under
+- **Delta interop with delta-rs runs, both ways, never skipped.** `com.ash.drishtiplatform.lake.tck.DeltaRs` runs `tools/ci/delta_rs.py` under
   `uv run --with` the pins of `tools/ci/interop-pins.txt` (`deltalake==1.6.6`, `pyarrow==26.0.1`; from uv's cache, else fetched);
   `DeltaInteropTest` (47 partition values of every special-character class × 2 dates): our lake writer writes, delta-rs (`DeltaTable`
   and `pyarrow.dataset`) reads every row, each folder is Spark's Hive escaping, each `add.path` decodes to a file; our loader's ids and

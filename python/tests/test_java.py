@@ -19,8 +19,8 @@ ENTRY = {"name": "risk/scenario-pv", "domain": "risk", "table": "scenario_pv", "
 
 def test_each_tool_runs_its_java_class_with_the_product_class_path():
     env = {"LAKE_CLASSPATH": "/cp/a.jar:/cp/b.jar", "LAKE_JAVA": "/jdk/bin/java"}
-    assert java.command("undo", ["--lake", "/l"], env) == ["/jdk/bin/java", "-cp", "/cp/a.jar:/cp/b.jar", "com.ash.lake.load.LakeUndo", "--lake", "/l"]
-    assert java.command("maintain", [], env)[3] == "com.ash.lake.load.LakeMaintain"
+    assert java.command("undo", ["--lake", "/l"], env) == ["/jdk/bin/java", "-cp", "/cp/a.jar:/cp/b.jar", "com.ash.drishtiplatform.lake.load.LakeUndo", "--lake", "/l"]
+    assert java.command("maintain", [], env)[3] == "com.ash.drishtiplatform.lake.load.LakeMaintain"
     assert java.command("lakes", [], {"LAKE_CLASSPATH": "x", "JAVA_HOME": "/j"})[0] == "/j/bin/java"
     with pytest.raises(java.JavaError, match="set LAKE_CLASSPATH"):
         java.command("retention", [], {})
@@ -42,7 +42,7 @@ def test_a_tool_runs_and_its_output_and_code_come_back(monkeypatch, tmp_path):
     monkeypatch.setattr(java, "command", lambda tool, args, env=None: [sys.executable, str(fake), "cp", java.TOOLS[tool]] + list(args))
     out = io.StringIO()
     assert java.run("undo", ["--load-id", "x"], out) == 3
-    assert out.getvalue() == "ran com.ash.lake.load.LakeUndo --load-id x\n"
+    assert out.getvalue() == "ran com.ash.drishtiplatform.lake.load.LakeUndo --load-id x\n"
 
 
 def test_a_named_lake_takes_the_entry(monkeypatch):

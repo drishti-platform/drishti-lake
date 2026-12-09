@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")
 REFERENCE = ROOT / "tck" / "results" / "reference-9ce7c3170.jsonl.gz"
 PINS = ROOT / "tools" / "ci" / "interop-pins.txt"
-# the tests that run delta-rs (com.ash.lake.tck.DeltaRs): each must have run, with none skipped
-INTEROP = {"lake-load": ["com.ash.lake.load.DeltaInteropTest", "com.ash.lake.load.TableHistoryParityTest"],
-           "lake-memory": ["com.ash.lake.memory.DeleteDatesParityTest", "com.ash.lake.memory.RetentionParityTest"]}
+# the tests that run delta-rs (com.ash.drishtiplatform.lake.tck.DeltaRs): each must have run, with none skipped
+INTEROP = {"lake-load": ["com.ash.drishtiplatform.lake.load.DeltaInteropTest", "com.ash.drishtiplatform.lake.load.TableHistoryParityTest"],
+           "lake-memory": ["com.ash.drishtiplatform.lake.memory.DeleteDatesParityTest", "com.ash.drishtiplatform.lake.memory.RetentionParityTest"]}
 
 
 def pins():

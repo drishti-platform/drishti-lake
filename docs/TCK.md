@@ -59,7 +59,7 @@ the kit's results over the code before it was moved here; differences are listed
 
 ## For a backend author
 
-The SPI is in `com.ash.lake.spi` (module `lake-api`, which depends on the JDK and the settings library only):
+The SPI is in `com.ash.drishtiplatform.lake.spi` (module `lake-api`, which depends on the JDK and the settings library only):
 
 | Implement | When | Contract |
 |---|---|---|

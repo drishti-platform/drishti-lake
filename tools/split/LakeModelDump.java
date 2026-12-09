@@ -2,7 +2,7 @@
 // The lake-file model check of step L5 (design section 7): every lake file of a folder read through Lakes.read, dumped as sorted JSON,
 // one line per lake (no setting is named: each placeholder takes its default); a folder whose file refuses gives the refusal. Run over this code and, its import mapped back
 // (lake_models.py), over the host's jars at the freeze commit: the two outputs must be equal.
-import com.ash.lake.config.Lakes;
+import com.ash.drishtiplatform.lake.config.Lakes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;

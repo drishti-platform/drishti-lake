@@ -8,7 +8,7 @@ pages (``pages``: a page per group and an index, a host's words through a ``Page
     python -m drishti_lake contracts pages FILE... --out DIR [--check]              a page per folder of contracts and README.md
 
 A profile file is ``{"properties": {...}, "required": [...]}`` (JSON schema of the host's keys). The loader checks every row against
-``target.contract`` (a contract file) before the first write (the Java loader: ``com.ash.lake.contract``)."""
+``target.contract`` (a contract file) before the first write (the Java loader: ``com.ash.drishtiplatform.lake.contract``)."""
 from __future__ import annotations
 
 import argparse

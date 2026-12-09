@@ -22,11 +22,11 @@ import tck  # noqa: E402
 
 JAVA_HOME = tck.JAVA_HOME
 DATE = "2026-10-27"
-TO_HOST = [("package com.ash.lake.delta.table;", "package com.ash.drishti.plugin.delta;"),
-           ("package com.ash.lake.iceberg.table;", "package com.ash.drishti.plugin.iceberg;"),
-           ("com.ash.lake.rows.", "com.ash.drishti.api.")]
-SIDES = {"delta": "com.ash.lake.delta.table.DeltaReads", "iceberg": "com.ash.lake.iceberg.table.IcebergReads"}
-HOST_SIDES = {"delta": "com.ash.drishti.plugin.delta.DeltaReads", "iceberg": "com.ash.drishti.plugin.iceberg.IcebergReads"}
+TO_HOST = [("package com.ash.drishtiplatform.lake.delta.table;", "package com.ash.drishtiplatform.framework.plugin.delta;"),
+           ("package com.ash.drishtiplatform.lake.iceberg.table;", "package com.ash.drishtiplatform.framework.plugin.iceberg;"),
+           ("com.ash.drishtiplatform.lake.rows.", "com.ash.drishtiplatform.api.")]
+SIDES = {"delta": "com.ash.drishtiplatform.lake.delta.table.DeltaReads", "iceberg": "com.ash.drishtiplatform.lake.iceberg.table.IcebergReads"}
+HOST_SIDES = {"delta": "com.ash.drishtiplatform.framework.plugin.delta.DeltaReads", "iceberg": "com.ash.drishtiplatform.framework.plugin.iceberg.IcebergReads"}
 API = "bench.ApiReads"
 
 
@@ -66,7 +66,7 @@ target:
   layout:
     file-size-mb: 10
 """, encoding="utf-8")
-    subprocess.run([f"{JAVA_HOME}/bin/java", "-Xmx4g", "-cp", cp, "com.ash.lake.load.LakeLoad", "--config", str(cfg)], check=True,
+    subprocess.run([f"{JAVA_HOME}/bin/java", "-Xmx4g", "-cp", cp, "com.ash.drishtiplatform.lake.load.LakeLoad", "--config", str(cfg)], check=True,
                    stdout=subprocess.DEVNULL)
     return lake
 

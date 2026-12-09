@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
-"""A load's ``target.properties`` (the Java ``com.ash.lake.spi.TableProperties``, the same words): ``lake.append-only`` and
+"""A load's ``target.properties`` (the Java ``com.ash.drishtiplatform.lake.spi.TableProperties``, the same words): ``lake.append-only`` and
 ``lake.retention-hours`` written as the format's native property (the Python path writes Delta: ``delta.appendOnly``,
 ``delta.deletedFileRetentionDuration`` and ``delta.logRetentionDuration``); any format's native name of the two is taken too; every
 other key is written as given. Set when the load creates the table; an append-only table refuses a replace."""

@@ -2,25 +2,25 @@
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """Move step L3, the rename commit: every file under the folders given gets this repository's header line and the host's packages
 renamed to this repository's (docs/MOVE_ALLOWLIST.md); a host type the moved code still names points at its copy in
-com.ash.lake.hostcompat (java/SPLIT_EXEMPTIONS.md). Usage: python3 tools/split/l3_rename_packages.py java"""
+com.ash.drishtiplatform.lake.hostcompat (java/SPLIT_EXEMPTIONS.md). Usage: python3 tools/split/l3_rename_packages.py java"""
 import pathlib
 import re
 import sys
 
 PACKAGES = [  # longest first: a word boundary ends each
-    ("com.ash.drishti.plugin.icebergext", "com.ash.lake.iceberg.external"),
-    ("com.ash.drishti.plugin.iceberg", "com.ash.lake.iceberg.table"),
-    ("com.ash.drishti.plugin.delta", "com.ash.lake.delta.table"),
-    ("com.ash.drishti.lakeconfig", "com.ash.lake.config"),
-    ("com.ash.drishti.deltalake", "com.ash.lake.delta"),
-    ("com.ash.drishti.lakeload", "com.ash.lake.load"),
-    ("com.ash.drishti.dataload", "com.ash.lake.inbox"),
-    ("com.ash.drishti.lakeio", "com.ash.lake.io"),
-    ("com.ash.drishti.iceberg", "com.ash.lake.iceberg"),
-    ("com.ash.drishti.testkit", "com.ash.lake.tck"),
-    ("com.ash.drishti.testroots", "com.ash.lake.tck"),
+    ("com.ash.drishtiplatform.framework.plugin.icebergext", "com.ash.drishtiplatform.lake.iceberg.external"),
+    ("com.ash.drishtiplatform.framework.plugin.iceberg", "com.ash.drishtiplatform.lake.iceberg.table"),
+    ("com.ash.drishtiplatform.framework.plugin.delta", "com.ash.drishtiplatform.lake.delta.table"),
+    ("com.ash.drishtiplatform.framework.lakeconfig", "com.ash.drishtiplatform.lake.config"),
+    ("com.ash.drishtiplatform.framework.deltalake", "com.ash.drishtiplatform.lake.delta"),
+    ("com.ash.drishtiplatform.framework.lakeload", "com.ash.drishtiplatform.lake.load"),
+    ("com.ash.drishtiplatform.framework.dataload", "com.ash.drishtiplatform.lake.inbox"),
+    ("com.ash.drishtiplatform.framework.lakeio", "com.ash.drishtiplatform.lake.io"),
+    ("com.ash.drishtiplatform.framework.iceberg", "com.ash.drishtiplatform.lake.iceberg"),
+    ("com.ash.drishtiplatform.framework.testkit", "com.ash.drishtiplatform.lake.tck"),
+    ("com.ash.drishtiplatform.framework.testroots", "com.ash.drishtiplatform.lake.tck"),
 ]
-TAKEN_IN = {"FileDates", "RowRetention", "TempFiles", "JvmTempDir"}           # moved with their history into com.ash.lake.common
+TAKEN_IN = {"FileDates", "RowRetention", "TempFiles", "JvmTempDir"}           # moved with their history into com.ash.drishtiplatform.lake.common
 HOSTCOMPAT = {
     "ChannelIo", "ColumnSet", "DataDir", "DrishtiException", "ErrorCode", "IdText", "ListValues", "LoadGuard", "PackFolders",
     "NoProxy", "ProxySettings", "SiteProxy", "ConfigResolution", "ModuleHomes", "ModuleTemplates", "PackResolver",
@@ -29,7 +29,7 @@ HOSTCOMPAT = {
     "ModuleLoaders", "NamedResources", "RowFeed", "DomainVocabulary", "Placeholders", "SettingsFile", "ProxyException",
     "PemReader", "Vocabularies", "Der",
 }
-HOST_TYPE = re.compile(r"com\.ash\.drishti\.(?:api(?:\.[a-z]\w*)?|common|settingsfile|kernel\.api\.vocabulary)\.([A-Z]\w*)")
+HOST_TYPE = re.compile(r"com\.ash\.drishtiplatform\.framework\.(?:api(?:\.[a-z]\w*)?|common|settingsfile|kernel\.api\.vocabulary)\.([A-Z]\w*)")
 OLD_LINE = "Project Drishti · Any data. Any domain. One grammar."
 NEW_LINE = "Drishti Lake · Delta, Iceberg and plain files, loaded and read as one lake."
 
@@ -37,9 +37,9 @@ NEW_LINE = "Drishti Lake · Delta, Iceberg and plain files, loaded and read as o
 def host_type(m):
     name = m.group(1)
     if name in TAKEN_IN:
-        return "com.ash.lake.common." + name
+        return "com.ash.drishtiplatform.lake.common." + name
     if name in HOSTCOMPAT:
-        return "com.ash.lake.hostcompat." + name
+        return "com.ash.drishtiplatform.lake.hostcompat." + name
     return m.group(0)
 
 
@@ -47,7 +47,7 @@ def rewrite(text):
     text = text.replace(OLD_LINE, NEW_LINE)
     for old, new in PACKAGES:
         text = re.sub(re.escape(old) + r"\b", new, text)
-    text = text.replace("package com.ash.drishti.common;", "package com.ash.lake.common;")   # the three taken in
+    text = text.replace("package com.ash.drishtiplatform.framework.common;", "package com.ash.drishtiplatform.lake.common;")   # the three taken in
     return HOST_TYPE.sub(host_type, text)
 
 

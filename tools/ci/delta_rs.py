@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
-"""delta-rs (the ``deltalake`` package) on a table, for the Delta interop tests (com.ash.lake.tck.DeltaRs runs it under uv with the
+"""delta-rs (the ``deltalake`` package) on a table, for the Delta interop tests (com.ash.drishtiplatform.lake.tck.DeltaRs runs it under uv with the
 pins of tools/ci/interop-pins.txt; never skipped):
 
     delta_rs.py read TABLE [COLUMNS]        # one JSON object on stdout: rows (DeltaTable and pyarrow.dataset), the add paths, missing files

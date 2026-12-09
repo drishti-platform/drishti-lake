@@ -13,7 +13,7 @@
  *
  * See the LICENSE file in the root of this repository for the full terms.
  */
-package com.ash.lake.iceberg.table;
+package com.ash.drishtiplatform.lake.iceberg.table;
 
 import bench.ReadBench;
 import java.time.LocalDate;
@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
  * maps the packages to the host's for the reference run.
  */
 public final class IcebergReads implements ReadBench.Reads {
-    static final com.ash.lake.LakeRuntime RT = com.ash.lake.LakeRuntime.fromProcess();   // lake-only
+    static final com.ash.drishtiplatform.lake.LakeRuntime RT = com.ash.drishtiplatform.lake.LakeRuntime.fromProcess();   // lake-only
 
     private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
     private LakeTables lake;
@@ -64,9 +64,9 @@ public final class IcebergReads implements ReadBench.Reads {
 
     @Override
     public void vectors(String column, List<String> texts, int decoders, ReadBench.Sink sink) {
-        com.ash.lake.rows.VectorSink to = sink::row;
+        com.ash.drishtiplatform.lake.rows.VectorSink to = sink::row;
         IcebergVectors.vectors(table, layout, day, IcebergLayout.column(column), texts.stream().map(IcebergLayout::column).toList(),
-                com.ash.lake.rows.VectorReads.parallel(to, new com.ash.lake.rows.VectorReads.Options(decoders, 64L << 20)));
+                com.ash.drishtiplatform.lake.rows.VectorReads.parallel(to, new com.ash.drishtiplatform.lake.rows.VectorReads.Options(decoders, 64L << 20)));
     }
 
     @Override

@@ -29,18 +29,18 @@ def src(rel):
 def items():
     """Every item the kit must cover, from the product's own sources."""
     out = set()
-    cfg = src("lake-load/src/main/java/com/ash/lake/load/LoadConfig.java")
+    cfg = src("lake-load/src/main/java/com/ash/drishtiplatform/lake/load/LoadConfig.java")
     block = cfg[cfg.index("Map<String, Set<String>> KEYS = Map.of("):]
     block = block[:block.index(");\n")]
     for section, keys in re.findall(r'"([a-z.\-]*)",\s*Set\.of\(([^)]*)\)', block):
         for k in re.findall(r'"([^"]+)"', keys):
             out.add("config:" + (section + "." if section else "") + k)
-    for flag in re.findall(r'case "(--[a-z][a-z\-]*)"', src("lake-load/src/main/java/com/ash/lake/load/LakeLoad.java")):
+    for flag in re.findall(r'case "(--[a-z][a-z\-]*)"', src("lake-load/src/main/java/com/ash/drishtiplatform/lake/load/LakeLoad.java")):
         out.add("flag:" + flag)
-    ready = src("lake-load/src/main/java/com/ash/lake/inbox/ReadyNote.java")
+    ready = src("lake-load/src/main/java/com/ash/drishtiplatform/lake/inbox/ReadyNote.java")
     keys = ready[ready.index("KEYS = List.of("):]
     out |= {"ready:" + k for k in re.findall(r'"([^"]+)"', keys[:keys.index(");")])}
-    out |= {"code:" + c for c in re.findall(r'"(LK-\d+)"', src("lake-api/src/main/java/com/ash/lake/LakeError.java"))}
+    out |= {"code:" + c for c in re.findall(r'"(LK-\d+)"', src("lake-api/src/main/java/com/ash/drishtiplatform/lake/LakeError.java"))}
     return out
 
 

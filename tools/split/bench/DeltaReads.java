@@ -13,7 +13,7 @@
  *
  * See the LICENSE file in the root of this repository for the full terms.
  */
-package com.ash.lake.delta.table;
+package com.ash.drishtiplatform.lake.delta.table;
 
 import bench.ReadBench;
 import java.time.LocalDate;
@@ -27,7 +27,7 @@ import java.util.Set;
  * the packages to the host's for the reference run (Drishti's jars at the freeze); over this build it is the "before" of the read API.
  */
 public final class DeltaReads implements ReadBench.Reads {
-    static final com.ash.lake.LakeRuntime RT = com.ash.lake.LakeRuntime.fromProcess();   // lake-only
+    static final com.ash.drishtiplatform.lake.LakeRuntime RT = com.ash.drishtiplatform.lake.LakeRuntime.fromProcess();   // lake-only
 
     private LakeStore lake;
     private DeltaTable table;
@@ -61,9 +61,9 @@ public final class DeltaReads implements ReadBench.Reads {
 
     @Override
     public void vectors(String column, List<String> texts, int decoders, ReadBench.Sink sink) {
-        com.ash.lake.rows.VectorSink to = sink::row;
+        com.ash.drishtiplatform.lake.rows.VectorSink to = sink::row;
         table.vectors(layout, date, column, texts,
-                com.ash.lake.rows.VectorReads.parallel(to, new com.ash.lake.rows.VectorReads.Options(decoders, 64L << 20)));
+                com.ash.drishtiplatform.lake.rows.VectorReads.parallel(to, new com.ash.drishtiplatform.lake.rows.VectorReads.Options(decoders, 64L << 20)));
     }
 
     @Override
