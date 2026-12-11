@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.9.4</version>
+    <version>0.9.5</version>
   </parent>
   <artifactId>lake-config</artifactId>
   <name>Drishti Lake: the lake file: model, checks, locations (the host's pack half leaves at L5)</name>
