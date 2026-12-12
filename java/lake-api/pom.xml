@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.9.5</version>
+    <version>0.9.6</version>
   </parent>
   <artifactId>lake-api</artifactId>
   <name>Drishti Lake: the public options and settings (the JDK and Drishti Tools settings only)</name>

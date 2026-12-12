@@ -3,6 +3,10 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## 0.9.6 (unreleased): `managed:` is a lake key
+
+A lake file may say `managed: true|false` (default `true`). `false` marks a lake Drishti does not write to, a source root (a server folder or bucket an administrator opens to users). `Lakes` reads and checks the key (any other value is refused in words), `Lake.managed()` and `Lake.describe()` expose it, `Lakes.managedOf(file)` reads the flag alone, and `LakeCheck` accepts it because it reads through `Lakes`. No other behaviour changes; Python reads lake files through the Java reader and is as 0.9.5 apart from its version.
+
 ## 0.9.5 (2026-12-11): the group id rename
 
 No change of behaviour. The i10 wave 0 rename: group `com.ash.drishtiplatform.lake`, packages `com.ash.drishtiplatform.lake.*` (was `com.ash.lake`), so that every Drishti product has the one prefix; builds on Drishti Tools 1.2.0. Python (`drishti_lake`) is as 0.9.4 apart from its version. A consumer that names Lake 0.9.4 by its old coordinates keeps working on the 0.9.4 tag; one that moves to i10a names the new group and 0.9.5.

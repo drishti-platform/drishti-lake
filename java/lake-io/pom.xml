@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.9.5</version>
+    <version>0.9.6</version>
   </parent>
   <artifactId>lake-io</artifactId>
   <name>Drishti Lake: storage (local, S3), ranged reads, Parquet footers, codecs</name>

@@ -35,9 +35,17 @@ import java.util.Optional;
  *                {@code idle-trim-minutes}; empty otherwise
  * @param tables  the tables by {@code <domain>.<kind>}, the lake's {@code defaults:} applied
  * @param file    the file it was read from (null when built in code)
+ * @param managed {@code managed:} of the file, default true; false is a lake Drishti does not write to (a source root: a server folder or bucket an
+ *                administrator opens to users)
  */
 public record Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
-        Map<String, String> memory, Map<String, LakeTable> tables, Path file) {
+        Map<String, String> memory, Map<String, LakeTable> tables, Path file, boolean managed) {
+
+    /** A managed lake (the default). */
+    public Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
+            Map<String, String> memory, Map<String, LakeTable> tables, Path file) {
+        this(name, format, root, storage, catalog, memory, tables, file, true);
+    }
 
     /** The scheme of an in-memory store's root. */
     public static final String MEMORY_SCHEME = "mem://";
@@ -136,6 +144,7 @@ public record Lake(String name, String format, String root, Map<String, String> 
         m.put("format", format);
         m.put("root", root);
         m.put("in-memory", inMemory());
+        m.put("managed", managed);
         m.put("storage", storage);
         m.put("catalog", catalog);
         m.put("memory", memory);
