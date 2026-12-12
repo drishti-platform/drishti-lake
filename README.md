@@ -25,7 +25,7 @@ licence: proprietary (LICENSE)
 
 Drishti Lake is the data-lake layer a risk or analytics system needs to keep its lake right. One library reads a lake file; writes and reads
 Delta and Iceberg tables through the official libraries (Delta Kernel, iceberg-core, Parquet) and plain JSON Lines day files through the same
-interface; loads JSON Lines (plain, gzip, zstd, zip, tar) concurrently; takes hand-overs from an inbox (`.ready` files); and keeps tables healthy
+interface; loads JSON Lines (plain, gzip, zstd, zip, tar) concurrently; takes hand-overs from an inbox (`.ready` files, routed to the lake of the kind's connector); and keeps tables healthy
 (retention, delete by date, undo of a load, relocation, and one maintenance command for every store: compaction, checkpoint, vacuum). The
 three stores are **feature-identical**, local, on S3 or in memory,
 and a parity kit proves it case by case. It is not a query engine and not a catalog service.
@@ -38,7 +38,7 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 |---|---|
 | `lake-api` | the facade (`LakeRuntime`, `LakeOptions`), the SPI (`TableStore`, `StorageProvider`, `LakeCatalog`, `Capabilities`) and the read API (`LakeReader`, `TableSnapshot`) |
 | `lake-io` | storage (local disk, S3 with TLS and proxies), ranged reads, cached Parquet footers, codecs |
-| `lake-config` | the lake file: tables, roots, partitions, locations, checks |
+| `lake-config` | the lake file: tables, roots, partitions, locations, checks, and `managed:` (a lake Drishti writes to, or a source root it only reads) |
 | `lake-delta`, `lake-iceberg`, `lake-files` | the three stores, each on local disk, S3 and memory; Iceberg catalogs: files, REST, S3 Tables, Glue |
 | `lake-load` | the loader (archives, child kinds, modes, rejects), undo, retention, check, and the inbox (`.ready` hand-over, ledger, routes) |
 | `lake-memory` | the in-memory lake (`mem://`) with a hard cap, retention and a replenish source |
@@ -51,8 +51,9 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 
 Lake is the third product of the platform build. The platform's `build_all.py` (and its IntelliJ launcher `platform-clean-install`) builds
 **Drishti Tools -> Drishti Rachana -> Drishti Lake -> Drishti** in order and installs each product's jars into the local Maven repository
-(`~/.m2/repository/com/ash/drishtiplatform/lake/`, Windows `C:\Users\<user>\.m2\repository\com\ash\lake\`) before the next one builds. Lake builds against Drishti Tools
-(`com.ash.drishtiplatform.tools`) and Drishti builds against Lake, each from its **release tag**, never a branch. The Python package `drishti_lake` runs the
+(`~/.m2/repository/com/ash/drishtiplatform/lake/`, Windows `C:\Users\<user>\.m2\repository\com\ash\drishtiplatform\lake\`) before the next one builds. Lake 0.9.6 builds against Drishti Tools 1.2.0
+(`com.ash.drishtiplatform.tools`); Drishti, the Drishti API and Drishti Risk build against Lake, each from its **release tag**, never a branch. Versions
+that go together are in the index repository's `COMPATIBILITY.md`. The Python package `drishti_lake` runs the
 loader for Delta on the same lake file and holds the data contracts.
 
 ## Requirements
@@ -102,7 +103,7 @@ Steps, the Windows `PKIX path building failed` fix and the install order: [docs/
 | [docs/TCK.md](docs/TCK.md) | the parity kit: cases, matrix, gates, and what a backend author implements |
 | [docs/BUILD_AND_IDE.md](docs/BUILD_AND_IDE.md) | prepare, build, install from a tag, IntelliJ, PyCharm, VS Code, Windows |
 | [docs/BENCHMARK.md](docs/BENCHMARK.md) | the benchmark runs |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | wanted, not built |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | the open items of the design |
 | [java/README.md](java/README.md), [java/SPLIT_EXEMPTIONS.md](java/SPLIT_EXEMPTIONS.md) | the reactor and what the code still owes its first host (the guards read it) |
 | [tools/split/README.md](tools/split/README.md) | the reference-comparison tools |
 | [docs/contracts/](docs/contracts/README.md) | generated sample contract pages |
