@@ -35,14 +35,28 @@ import java.util.Optional;
  *                {@code idle-trim-minutes}; empty otherwise
  * @param tables  the tables by {@code <domain>.<kind>}, the lake's {@code defaults:} applied
  * @param file    the file it was read from (null when built in code)
+ * @param storageRefs the {@code storage:} entries as written (references such as {@code ${ENV}} unresolved), for a caller that must
+ *                keep a credential a reference; not part of {@link #describe()}
+ * @param description {@code description:} of the file, what the lake is, for the pickers; empty when none
+ * @param managed {@code managed:} of the file, default true; false is a lake Drishti does not write to (a source root: a server folder or bucket an
+ *                administrator opens to users)
  */
 public record Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
-        Map<String, String> memory, Map<String, LakeTable> tables, Path file) {
+        Map<String, String> memory, Map<String, LakeTable> tables, Path file, Map<String, String> storageRefs,
+        boolean managed, String description) {
+
+    /** A managed lake (the default). */
+    public Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
+            Map<String, String> memory, Map<String, LakeTable> tables, Path file) {
+        this(name, format, root, storage, catalog, memory, tables, file, Map.of(), true, "");
+    }
 
     /** The scheme of an in-memory store's root. */
     public static final String MEMORY_SCHEME = "mem://";
 
     public Lake {
+        description = description == null ? "" : description;
+        storageRefs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(storageRefs));
         storage = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(storage));
         catalog = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(catalog));
         memory = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(memory));
@@ -136,6 +150,8 @@ public record Lake(String name, String format, String root, Map<String, String> 
         m.put("format", format);
         m.put("root", root);
         m.put("in-memory", inMemory());
+        m.put("managed", managed);
+        m.put("description", description);
         m.put("storage", storage);
         m.put("catalog", catalog);
         m.put("memory", memory);

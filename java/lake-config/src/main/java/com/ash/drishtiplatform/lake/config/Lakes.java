@@ -68,7 +68,7 @@ public final class Lakes {
     public static final String LAKES_PARENT = "${lake.data.dir:./data}/delta";
     private static final Set<String> SECRETS = Set.of("access-key", "secret-key", "session-token", "credential", "token", "password",
             "client-secret", "s3.access-key", "s3.secret-key", "s3.session-token");
-    private static final Set<String> TOP = Set.of("lake", "format", "root", "storage", "catalog", "defaults", "tables", "memory", "description");
+    private static final Set<String> TOP = Set.of("lake", "format", "root", "storage", "catalog", "defaults", "tables", "memory", "description", "managed");
     static final Set<String> TABLE = Set.of("kind", "path", "format", "partition-by", "promote", "vectors", "flatten", "id", "date", "latest-by",
             "load-mode", "sort-by", "file-rows", "row-group-rows", "file-size-mb", "row-group-mb", "compression", "vector-compression",
             "retention", "maintenance", "time-travel", "properties", "uri", "contract");
@@ -416,6 +416,7 @@ public final class Lakes {
         if (expected != null && !expected.equals(name)) {
             throw new IllegalArgumentException(where + ": lake: " + name + " differs from the file's name " + expected + ".yaml");
         }
+        boolean managed = managed(where, root);
         String format = format(where, "format", v.text(root, "format", "delta"));
         String rootPath = v.text(root, "root", "");
         Map<String, String> storage = v.map(root.path("storage"), "storage");
@@ -446,6 +447,9 @@ public final class Lakes {
         if (format.equals("delta") && !ctype.equals("none")) {
             throw new IllegalArgumentException(where + ": catalog: is Iceberg's; a Delta lake's tables are paths under its root");
         }
+        if (!managed && rootPath.isBlank()) {
+            throw new IllegalArgumentException(where + ": root: an unmanaged lake (managed: false) names the folder or bucket it is; it has no default");
+        }
         if (rootPath.isBlank() && !Set.of("rest", "glue", "s3tables").contains(ctype)) {      // a catalog says where its tables are
             rootPath = v.resolve("root", defaultRoot(name, format));     // no root: the lake's own folder, <data>/delta/<lake> (<data>/iceberg/<lake>)
         }
@@ -469,7 +473,7 @@ public final class Lakes {
             var e = it.next();
             tables.put(e.getKey(), table(v.anchored("lake.root", rootPath), where, format, e.getKey(), e.getValue(), defaults));
         }
-        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file);
+        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, storageRefs(root.path("storage")), managed, v.text(root, "description", ""));
     }
 
     /** One table's entry over the lake's defaults. */
@@ -555,6 +559,41 @@ public final class Lakes {
                 v.text(pick.apply("latest-by"), null), mode, v.list(pick.apply("sort-by")), layout, retention, rowRetention,
                 v.map(pick.apply("maintenance"), "maintenance"), v.text(pick.apply("time-travel"), null), v.map(pick.apply("properties"), "properties"),
                 uri, v.text(t.path("contract"), null));
+    }
+
+    /** {@code managed:} of a lake document: true when absent; only true or false (or those words in text) is accepted. */
+    static boolean managed(String where, JsonNode root) {
+        JsonNode m = root.path("managed");
+        if (m.isMissingNode() || m.isNull()) {
+            return true;
+        }
+        if (m.isBoolean()) {
+            return m.asBoolean();
+        }
+        if (m.isTextual() && (m.asText().equalsIgnoreCase("true") || m.asText().equalsIgnoreCase("false"))) {
+            return Boolean.parseBoolean(m.asText());
+        }
+        throw new IllegalArgumentException(where + ": managed: is true or false (default true; false is a lake Drishti does not write to)");
+    }
+
+    /** The {@code managed:} flag of a lake file, without reading the rest of it (a file that is not a mapping is managed). */
+    public static boolean managedOf(Path file) {
+        try {
+            JsonNode n = new YAMLMapper().readTree(Files.readString(file));
+            return n == null || !n.isObject() || managed(file.toString(), n);
+        } catch (IOException e) {
+            throw new IllegalArgumentException(file + ": not readable YAML: " + e.getMessage(), e);
+        }
+    }
+
+    private static Map<String, String> storageRefs(JsonNode storage) {
+        Map<String, String> out = new LinkedHashMap<>();
+        storage.fields().forEachRemaining(e -> {
+            if (!e.getValue().isContainerNode() && !e.getValue().isNull()) {
+                out.put(e.getKey(), e.getValue().asText());
+            }
+        });
+        return out;
     }
 
     /** Every lake by name. */

@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.9.5</version>
+    <version>0.9.6</version>
   </parent>
   <artifactId>lake-iceberg</artifactId>
   <name>Drishti Lake: Iceberg tables on iceberg-core (native reader and writer), the table layer</name>
