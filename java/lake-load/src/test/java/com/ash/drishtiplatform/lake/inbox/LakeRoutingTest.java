@@ -80,6 +80,91 @@ class LakeRoutingTest {
         };
     }
 
+    /** The fixture's packs, whose kind {@code trade} is served by connectors reading these lakes (one entry each; null: lake not known). */
+    static Routes.Packs serving(Fixture f, Set<String> read, List<String> served) {
+        Routes.Packs p = reading(f, read);
+        return new Routes.Packs() {
+            @Override
+            public Routes.PackInfo find(String name) {
+                return p.find(name);
+            }
+
+            @Override
+            public List<String> names() {
+                return p.names();
+            }
+
+            @Override
+            public Set<String> lakesRead() {
+                return read;
+            }
+
+            @Override
+            public List<String> lakesServing(String pack, String kind) {
+                return served;
+            }
+        };
+    }
+
+    @Test
+    void aKindWithOneConnectorOnAKnownLakeLoadsThereWhenNoLakeIsNamed() throws Exception {
+        Fixture f = new Fixture(tmp);
+        Files.writeString(f.rules, "dataload:\n  rules:\n    - match: \"trades-*\"\n      pack: demo-pack\n      kind: trade\n    - match: \"named-*\"\n      pack: demo-pack\n      kind: trade\n      lake: rulelake\n");
+        Routes one = Routes.read(com.ash.drishtiplatform.lake.LakeRuntime.fromProcess(), f.rules, "demo", serving(f, Set.of("genomics"), List.of("genomics")));
+        Routes.Route r = one.route("trades-a.2026-11-02.jsonl", null);
+        assertThat(r.lake()).isEqualTo("genomics");
+        assertThat(r.lakeBy()).isEqualTo("connector");
+        assertThat(one.route("anything.jsonl", ReadyNote.of("demo-pack", "trade", null, null, null)).lake()).isEqualTo("genomics");
+        // a lake named (.ready or rule): unchanged
+        Path marker = tmp.resolve("m.ready");
+        Files.writeString(marker, "lake: risklake\n");
+        assertThat(one.route("trades-a.2026-11-02.jsonl", ReadyNote.read(marker)).lake()).isEqualTo("risklake");
+        assertThat(one.route("named-a.2026-11-02.jsonl", null)).satisfies(x -> {
+            assertThat(x.lake()).isEqualTo("rulelake");
+            assertThat(x.lakeBy()).isEqualTo("named");
+        });
+        // two connectors, none, or a lake not known: the inbox default
+        for (List<String> served : java.util.Arrays.<List<String>>asList(List.of("genomics", "other"), List.of(), java.util.Collections.singletonList((String) null), null)) {
+            Routes many = Routes.read(com.ash.drishtiplatform.lake.LakeRuntime.fromProcess(), f.rules, "demo", serving(f, Set.of("genomics"), served));
+            assertThat(many.route("trades-a.2026-11-02.jsonl", null).lake()).as(String.valueOf(served)).isEqualTo("demo");
+            assertThat(many.route("trades-a.2026-11-02.jsonl", null).lakeBy()).isEqualTo("default");
+        }
+    }
+
+    @Test
+    void theLoadSaysWhereItWentAndTheWarningNamesTheLakesTheConnectorsRead() throws Exception {
+        // one connector: loaded into its lake, said so, no warning
+        Fixture f = new Fixture(Files.createDirectories(tmp.resolve("one")));
+        f.drop("trades-a.2026-11-02.jsonl", Fixture.rows("2026-11-02", "A1"), "");
+        Cycle.Report r = new Cycle(f.settings, "node-a", f.clock, Fixture.ZONE, serving(f, Set.of("genomics"), List.of("genomics")), f.fakeLoader(),
+                f.signal(), () -> null, null).run("test");
+        assertThat(r.files()).as(r.toString()).singleElement().satisfies(o -> assertThat(o.outcome()).isEqualTo("loaded"));
+        assertThat(r.notices()).containsExactly(Cycle.chosenText("genomics", "trade"));
+        JsonNode rep = report(f, "trades-a.2026-11-02.jsonl.loaded.json");
+        assertThat(rep.path("route").path("lake").asText()).isEqualTo("genomics");
+        assertThat(rep.path("note").asText()).isEqualTo(Cycle.chosenText("genomics", "trade"));
+        assertThat(rep.has("warning")).isFalse();
+
+        // two connectors: the default lake, the warning names both
+        Fixture g = new Fixture(Files.createDirectories(tmp.resolve("two")));
+        g.settings = g.settings.at(g.root.toString(), "demo", g.rules.toString());
+        g.drop("trades-a.2026-11-02.jsonl", Fixture.rows("2026-11-02", "A1"), "");
+        Cycle.Report two = new Cycle(g.settings, "node-a", g.clock, Fixture.ZONE, serving(g, Set.of("a", "b"), List.of("a", "b")), g.fakeLoader(),
+                g.signal(), () -> null, null).run("test");
+        String warning = Cycle.unreadText("demo", "demo-pack", "trade", List.of("a", "b"));
+        assertThat(two.notices()).containsExactly(warning);
+        assertThat(warning).contains("the connectors of trade read a, b").contains("lake: a");
+        assertThat(report(g, "trades-a.2026-11-02.jsonl.loaded.json").path("route").path("lake").asText()).isEqualTo("demo");
+
+        // none: the default lake and today's warning
+        Fixture h = new Fixture(Files.createDirectories(tmp.resolve("none")));
+        h.settings = h.settings.at(h.root.toString(), "demo", h.rules.toString());
+        h.drop("trades-a.2026-11-02.jsonl", Fixture.rows("2026-11-02", "A1"), "");
+        Cycle.Report none = new Cycle(h.settings, "node-a", h.clock, Fixture.ZONE, serving(h, Set.of("x"), List.of()), h.fakeLoader(), h.signal(),
+                () -> null, null).run("test");
+        assertThat(none.notices()).containsExactly(Cycle.unreadText("demo", "demo-pack"));
+    }
+
     @Test
     void theReadyFileNamesTheLakeOverTheRuleAndTheDefault() throws Exception {
         Fixture f = new Fixture(tmp);

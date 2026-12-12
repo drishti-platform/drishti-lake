@@ -3,7 +3,10 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.9.6 (unreleased): `managed:` is a lake key
+## 0.9.6 (unreleased): `managed:` is a lake key; a load goes to its kind's connector's lake
+
+**The data inbox's lake (a deliberate behaviour change).** A file that names no lake (no `lake:` in its `.ready` file, none in the rule) now goes to the lake of its kind's connector when the kind has exactly one enabled connector and it reads a known lake; before, it went to the inbox's default lake. `Routes.Packs` gains `lakesServing(pack, kind)` (one entry per connector serving the kind, null for an unknown lake; default null) and `lakeOf(pack, kind)`; `Routes.Route` gains `lakeBy` (named, connector, default). A lake named, no connector, several connectors or an unknown lake keep the default as before. The load report carries `note` and the cycle's notices say *no lake was named: loaded into X, the lake the connector of K reads*; the *no connector reads it* warning names the lake(s) the kind's connector(s) read.
+
 
 A lake file may say `managed: true|false` (default `true`). `false` marks a lake Drishti does not write to, a source root (a server folder or bucket an administrator opens to users). `Lakes` reads and checks the key (any other value is refused in words), `Lake.managed()` and `Lake.describe()` expose it, `Lakes.managedOf(file)` reads the flag alone, and `LakeCheck` accepts it because it reads through `Lakes`. `Lake.description()` carries the file's `description:`. An unmanaged lake must name its `root:` (it has no default folder). `Lake.storageRefs()` keeps the `storage:` entries as written, so a caller keeps a credential as a reference. No other behaviour changes; Python reads lake files through the Java reader and is as 0.9.5 apart from its version.
 

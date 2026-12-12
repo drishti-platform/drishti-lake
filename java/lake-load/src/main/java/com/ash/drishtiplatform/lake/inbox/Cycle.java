@@ -416,6 +416,13 @@ public final class Cycle {
             ObjectNode rep = report(c.name(), run, Ledger.LOADED).put("sha256", c.sha()).put("size", c.size());
             rep.set("route", routeNode);
             rep.put("dateBy", c.route().dateBy());                              // this file's business date, and where it came from
+            String chosen = chosen(c.route());
+            if (chosen != null) {
+                rep.put("note", chosen);
+                if (!notices.contains(chosen)) {
+                    notices.add(chosen);
+                }
+            }
             String unread = unread(c.route());
             if (unread != null) {
                 rep.put("warning", unread);
@@ -519,6 +526,11 @@ public final class Cycle {
         rep.set("tables", tables);
         rep.put("dateBy", "each table and date from the archive's folders");
         for (Routes.Route r : tar.tables()) {
+            String chosen = chosen(r);
+            if (chosen != null && !notices.contains(chosen)) {
+                notices.add(chosen);
+                rep.put("note", chosen);
+            }
             String unread = unread(r);
             if (unread != null && !notices.contains(unread)) {
                 notices.add(unread);
@@ -677,12 +689,31 @@ public final class Cycle {
         if (read == null || read.contains(r.lake())) {
             return null;
         }
-        return unreadText(r.lake(), r.pack());
+        java.util.List<String> served = packs.lakesServing(r.pack(), r.kind());
+        java.util.List<String> kindLakes = served == null ? java.util.List.of() : served.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        return kindLakes.isEmpty() ? unreadText(r.lake(), r.pack()) : unreadText(r.lake(), r.pack(), r.kind(), kindLakes);
     }
 
-    /** The words of {@link #unread}. */
+    /** What the load did when the kind's one connector chose the lake (no lake was named): said in the report and the cycle's notices. */
+    String chosen(Routes.Route r) {
+        return r != null && "connector".equals(r.lakeBy()) ? chosenText(r.lake(), r.kind()) : null;
+    }
+
+    /** The words of {@link #chosen}. */
+    public static String chosenText(String lake, String kind) {
+        return "no lake was named: loaded into " + lake + ", the lake the connector of " + kind + " reads";
+    }
+
+    /** The words of {@link #unread}, when no connector of the kind reads a known lake. */
     public static String unreadText(String lake, String pack) {
         return "loaded into " + lake + ", but no connector reads it: point " + pack + "'s connectors at it (lake: " + lake + ") and restart";
+    }
+
+    /** The words of {@link #unread}, naming the lake(s) the kind's connector(s) read (the load stayed where the file or the inbox put it). */
+    public static String unreadText(String lake, String pack, String kind, java.util.List<String> kindLakes) {
+        return "loaded into " + lake + ", but no connector reads it: the connector" + (kindLakes.size() == 1 ? " of " : "s of ") + kind + " read"
+                + (kindLakes.size() == 1 ? "s " : " ") + String.join(", ", kindLakes) + ". Name that lake in the .ready file (lake: " + kindLakes.get(0)
+                + ") or in a rule, or point " + pack + "'s connectors at " + lake + " (lake: " + lake + ") and restart";
     }
 
     /** The folder of a lake for an undo: a lake of config/lakes/ by its root, else the folder given (the old form). */
