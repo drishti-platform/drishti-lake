@@ -462,6 +462,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         LakeTable entry = null;
         if (lakeRef != null && isLakeName(rt, lakeRef)) {
             lake = Lakes.read(rt, Lakes.sources(rt)).get(lakeRef);
+            refuseUnmanaged(lake);
             String kind = r.text(t, "kind", null);
             if (kind == null) {
                 throw new IllegalArgumentException("target.kind: name the kind whose table of lake " + lakeRef + " this load writes");
@@ -601,6 +602,9 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
                 iceberg = cat;
             }
         }
+        if (entry == null && path != null) {
+            refuseUnmanagedRoot(rt, path);
+        }
         props = com.ash.drishtiplatform.lake.spi.TableProperties.forStore(tf, props);     // the product's names as the format's own (TableProperties)
         Target tgt = new Target(tf, path, r.text(t, "lake", null), domain, r.text(t, "kind", null), table, targetStorage, props, iceberg, layout,
                 loadMode, batchId, modeFrom, contract(r.text(t, "contract", null)), partitionsOnly);
@@ -675,6 +679,48 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         } catch (IOException | RuntimeException e) {
             throw new IllegalArgumentException("target.contract " + file + ": cannot be read (" + e.getMessage() + ")");
         }
+    }
+
+    /** A load never writes into a lake that is not Drishti's to write to ({@code managed: false}: a source root, a folder or bucket someone else owns). */
+    static void refuseUnmanaged(Lake lake) {
+        if (!lake.managed()) {
+            throw new IllegalArgumentException("target.lake " + lake.name() + ": this lake is unmanaged (managed: false in its lake file): it is a folder or bucket "
+                    + "that is read, never written to, so no load writes into it. Load into a managed lake, or remove managed: false from its lake file if "
+                    + "Drishti is to own it");
+        }
+    }
+
+    /** As {@link #refuseUnmanaged}, for a load that names a table's folder ({@code target.path}) at or inside the root of an unmanaged lake. */
+    static void refuseUnmanagedRoot(com.ash.drishtiplatform.lake.LakeRuntime rt, String path) {
+        Lakes all;
+        try {
+            all = Lakes.read(rt, Lakes.sources(rt));
+        } catch (RuntimeException e) {
+            return;                                     // lake files that cannot be read are reported where they are read
+        }
+        String p = norm(path);
+        for (Lake l : all.all().values()) {
+            if (l.managed() || l.inMemory() || l.root() == null) {
+                continue;
+            }
+            String root = norm(l.root());
+            if (!root.isEmpty() && (p.equals(root) || p.startsWith(root + "/"))) {
+                throw new IllegalArgumentException("target.path " + path + ": this folder is inside the root of lake " + l.name() + ", which is unmanaged "
+                        + "(managed: false): it is read, never written to, so no load writes into it");
+            }
+        }
+    }
+
+    private static String norm(String path) {
+        String r = path.replace('\\', '/');
+        if (!r.contains("://")) {
+            try {
+                r = java.nio.file.Path.of(r).toAbsolutePath().normalize().toString().replace('\\', '/');
+            } catch (RuntimeException e) {
+                // a path the platform cannot parse is compared as written
+            }
+        }
+        return r.length() > 1 && r.endsWith("/") ? r.substring(0, r.length() - 1) : r;
     }
 
     /** Whether {@code target.lake} is a lake file's name (a plain name; anything else is refused by {@link #folderLake}). */

@@ -94,6 +94,23 @@ class LakeFileLoadTest {
     }
 
     @Test
+    void anUnmanagedLakeIsNeverLoadedInto() throws Exception {
+        Files.createDirectories(tmp.resolve("lakes"));
+        Files.writeString(tmp.resolve("lakes/theirs.yaml"), "lake: theirs\nformat: delta\nroot: '" + tmp.resolve("theirs") + "'\nmanaged: false\ntables:\n"
+                + "  risk.scenario-pv:\n    id: POSITION_ID\n    date: BUSINESS_DATE\n    load-mode: replace\n"
+                + "    promote: [LEGAL_ENTITY, DESK, TT_BOOK, TRADE_ID, QUANTITY, BASE_PV, CCY, POSITION_ID]\n    vectors: [SCENARIO_PV]\n");
+        Path in = PvData.write(tmp.resolve("in/pv.jsonl"), PvData.lines(20, 5, 1, 1));
+        JsonNode byName = LakeLoadTest.load(tmp, config(in).replace("lake: risk", "lake: theirs"));
+        assertThat(byName.path("exit").asInt()).isNotZero();
+        assertThat(byName.path("said").asText() + byName.path("error").asText()).contains("theirs").contains("unmanaged").contains("never written to");
+        String byPath = "source:\n  files: '" + in + "'\ntarget:\n  format: delta\n  path: '" + tmp.resolve("theirs/risk/scenario-pv") + "'\n";
+        JsonNode viaPath = LakeLoadTest.load(tmp, byPath);
+        assertThat(viaPath.path("exit").asInt()).isNotZero();
+        assertThat(viaPath.path("said").asText() + viaPath.path("error").asText()).contains("unmanaged").contains("theirs");
+        assertThat(tmp.resolve("theirs")).doesNotExist();
+    }
+
+    @Test
     void aKindTheLakeFileLacksIsRefused() throws Exception {
         lakeFile("replace", null);
         Path in = PvData.write(tmp.resolve("in/pv.jsonl"), PvData.lines(20, 5, 1, 1));
