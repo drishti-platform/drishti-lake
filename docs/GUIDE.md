@@ -2,7 +2,7 @@
 # Guide
 
 How to use Drishti Lake: the stores and the lake file, the loader, the read API, data contracts and the Python package. Build and
-IDE: [BUILD_AND_IDE.md](BUILD_AND_IDE.md); the parity kit: [TCK.md](TCK.md); why it is shaped so: [DESIGN.md](DESIGN.md).
+IDE: [BUILD_AND_IDE.md](BUILD_AND_IDE.md); the parity kit: [TCK.md](TCK.md); reading a lake from PostgreSQL: [POSTGRES.md](POSTGRES.md); why it is shaped so: [DESIGN.md](DESIGN.md).
 
 ## Contents
 

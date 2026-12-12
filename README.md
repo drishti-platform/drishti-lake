@@ -11,7 +11,7 @@ python: 3.13 (minimum 3.11)
 modules: [lake-bom, lake-api, lake-io, lake-config, lake-delta, lake-iceberg, lake-files, lake-load, lake-memory, lake-contracts, lake-tck, lake-guards]
 depends-on: [Drishti Tools (com.ash.drishtiplatform.tools), delta-kernel, iceberg-core, parquet, AWS SDK 2; Python: deltalake, pyarrow, pyyaml, jsonschema]
 commands: {build: "cd java && ./mvnw clean verify", check: "python3 tools/ci/check.py", tck: "python3 tools/tck/tck.py --out results.jsonl"}
-docs: [docs/GUIDE.md, docs/DESIGN.md, docs/TCK.md, docs/BUILD_AND_IDE.md, docs/BENCHMARK.md, docs/ROADMAP.md]
+docs: [docs/GUIDE.md, docs/DESIGN.md, docs/TCK.md, docs/POSTGRES.md, docs/BUILD_AND_IDE.md, docs/BENCHMARK.md, docs/ROADMAP.md]
 licence: proprietary (LICENSE)
 ---
 
@@ -98,6 +98,7 @@ Steps, the Windows `PKIX path building failed` fix and the install order: [docs/
 |---|---|
 | [docs/GUIDE.md](docs/GUIDE.md) | how to use it: the three stores and the lake file, the loader and the inbox, the read API, data contracts, the Python package; tutorials that were run |
 | [docs/DESIGN.md](docs/DESIGN.md) | why it is shaped so: positioning, the rules of the design, shaped reads of foreign tables |
+| [docs/POSTGRES.md](docs/POSTGRES.md) | read a lake's Delta (or Iceberg) tables from PostgreSQL in place with pg_duckdb |
 | [docs/TCK.md](docs/TCK.md) | the parity kit: cases, matrix, gates, and what a backend author implements |
 | [docs/BUILD_AND_IDE.md](docs/BUILD_AND_IDE.md) | prepare, build, install from a tag, IntelliJ, PyCharm, VS Code, Windows |
 | [docs/BENCHMARK.md](docs/BENCHMARK.md) | the benchmark runs |
