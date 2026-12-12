@@ -491,7 +491,7 @@ public final class ReadyChecks {
 
     private Map<List<String>, Long> facts(Routes.Route r, String kind, LocalDate date) throws IOException {
         Routes.Route same = r.kind().equals(kind) ? r
-                : new Routes.Route(r.pack(), kind, null, null, null, null, null, r.lake(), r.format(), r.by(), r.packDir(), r.dateFrom(), null, r.dateBy(), r.mode(), null);
+                : new Routes.Route(r.pack(), kind, null, null, null, null, null, r.lake(), r.format(), r.by(), r.packDir(), r.dateFrom(), null, r.dateBy(), r.mode(), null, null, false, r.lakeBy());
         Located l = locate(same);
         if (l.location() == null) {
             return Map.of();

@@ -62,6 +62,24 @@ public final class Routes {
         }
 
         /**
+         * The lakes read by the enabled connectors that serve {@code kind} of {@code pack}: one entry per connector (its {@code lake:}, or
+         * the lake whose root is its {@code root:}; null for a connector whose lake is not known). Null: not known (no connector rule).
+         */
+        default List<String> lakesServing(String pack, String kind) {
+            return null;
+        }
+
+        /**
+         * The lake a file of {@code kind} goes to when it names none: the lake of the kind's connector, when the kind has exactly ONE
+         * enabled connector and it reads a known lake (DATA_LAKE_GUIDE.md section 4); empty otherwise (none, several, or not known).
+         */
+        default java.util.Optional<String> lakeOf(String pack, String kind) {
+            List<String> served = lakesServing(pack, kind);
+            return served != null && served.size() == 1 && served.get(0) != null
+                    && com.ash.drishtiplatform.lake.config.Lakes.validName(served.get(0)) ? java.util.Optional.of(served.get(0)) : java.util.Optional.empty();
+        }
+
+        /**
          * The inbox rules the installed modules that are on bring ({@code dataload:} of each module), read after the site's own: the module
          * and its rules as YAML ({@code dataload: {rules: [...]}}).
          */
@@ -80,15 +98,22 @@ public final class Routes {
      * {@code auto}, a date at the end of a file's name (an archive member's own first: {@code FileDates}) is every row's business date, or
      * {@code field}, the rows' own; {@code nameDate} the date the file's name carries (what the Admin screen shows), {@code dateBy} where the
      * date comes from in words. {@code mode} is the load mode, {@code modeGiven} whether the {@code .ready} file gave it (else it is the
-     * inbox's default-mode, which a lake file's entry for the table overrides: DATA_LAKE_GUIDE.md section 5).
+     * inbox's default-mode, which a lake file's entry for the table overrides: DATA_LAKE_GUIDE.md section 5). {@code lakeBy} says who chose the
+     * lake: {@code named} (the {@code .ready} file or a rule), {@code connector} (the kind's one connector, {@link Packs#lakeOf}) or {@code default}.
      */
     public record Route(String pack, String kind, String connector, String table, String dateField, LocalDate asOf, String key, String lake,
             String format, String by, Path packDir, String dateFrom, LocalDate nameDate, String dateBy, String mode, String dataset, String newDomain,
-            boolean modeGiven) {
+            boolean modeGiven, String lakeBy) {
 
         Route(String pack, String kind, String connector, String table, String dateField, LocalDate asOf, String key, String lake, String format,
                 String by, Path packDir, String dateFrom, LocalDate nameDate, String dateBy, String mode, String dataset) {
-            this(pack, kind, connector, table, dateField, asOf, key, lake, format, by, packDir, dateFrom, nameDate, dateBy, mode, dataset, null, false);
+            this(pack, kind, connector, table, dateField, asOf, key, lake, format, by, packDir, dateFrom, nameDate, dateBy, mode, dataset, null, false, "default");
+        }
+
+        /** This route in {@code other}'s lake, chosen by the kind's connector. */
+        Route inConnectorLake(String other) {
+            return new Route(pack, kind, connector, table, dateField, asOf, key, other, format, by, packDir, dateFrom, nameDate, dateBy, mode, dataset,
+                    newDomain, modeGiven, "connector");
         }
 
         /** The files of one table and one way of reading them go to one load. */
@@ -100,7 +125,7 @@ public final class Routes {
         /** The same route for one table folder of a tar ({@code source.dataset}). */
         Route forFolder(String folder, String pack2, String kind2, String connector2, Path dir2, String by2) {
             return new Route(pack2, kind2, connector2, null, dateField, null, key, lake, format, by2, dir2, dateFrom, null,
-                    "each table and date from the archive's folders", mode, folder, null, modeGiven);
+                    "each table and date from the archive's folders", mode, folder, null, modeGiven, lakeBy);
         }
     }
 
@@ -423,10 +448,26 @@ public final class Routes {
             dateBy = "the rows' own business date (no date given or in the name: a replace refuses rows with none or several)";
         }
         String mode = n.mode() != null ? n.mode() : defaultMode;
-        return new Route(pack, kind, n.connector() != null ? n.connector() : rule != null && rule.connector() != null ? rule.connector() : tableConnector,
+        Route route = new Route(pack, kind, n.connector() != null ? n.connector() : rule != null && rule.connector() != null ? rule.connector() : tableConnector,
                 rule == null ? null : rule.table(), rule == null ? null : rule.dateField(), asOf,
                 n.key() != null ? n.key() : rule == null ? null : rule.key(), lake(n, rule),
-                rule == null ? "delta" : rule.format(), by, info.dir(), dateFrom, nameDate, dateBy, mode, null, null, n.mode() != null);
+                rule == null ? "delta" : rule.format(), by, info.dir(), dateFrom, nameDate, dateBy, mode, null, null, n.mode() != null, lakeBy(n, rule));
+        return anyPack ? route : byConnector(route);
+    }
+
+    /**
+     * A file that names no lake goes to the lake of its kind's connector when the kind has exactly one enabled connector reading a known
+     * lake; every other case (none, several, or a lake named) keeps the lake the route has (DATA_LAKE_GUIDE.md section 4).
+     */
+    private Route byConnector(Route r) {
+        if (!r.lakeBy().equals("default") || packs == null) {
+            return r;
+        }
+        return packs.lakeOf(r.pack(), r.kind()).map(r::inConnectorLake).orElse(r);
+    }
+
+    private static String lakeBy(ReadyNote n, Rule rule) {
+        return n.lake() != null || rule != null && rule.lake() != null ? "named" : "default";
     }
 
     /**
@@ -458,7 +499,7 @@ public final class Routes {
                 : FileDates.businessToday(runtime.options().today()) + (runtime.options().fixedToday() ? " (fixed today (lake.business.today): no date in the name)" : " (today: no date in the name)");
         return new Route(pack, table, null, table, null, asOf, n.key() != null ? n.key() : "id", lake(n, rule),
                 rule == null ? "delta" : rule.format(), "a new table " + table + " (new-table: true)", info.dir(), "auto", nameDate, dateBy,
-                n.mode() != null ? n.mode() : defaultMode, null, domain, n.mode() != null);
+                n.mode() != null ? n.mode() : defaultMode, null, domain, n.mode() != null, lakeBy(n, rule));
     }
 
     /**
@@ -484,8 +525,8 @@ public final class Routes {
                 if (info == null) {
                     throw new Unrouted("no loaded pack is named " + pk[0]);
                 }
-                out.add(base.forFolder(t, pk[0], pk[1], pk[2], info.dir(), "the archive's folder " + t + (pack != null ? " (pack " + pack + ")" : "")
-                        + (pk[2] != null ? " (the table of " + pk[2] + ")" : "")));
+                out.add(byConnector(base.forFolder(t, pk[0], pk[1], pk[2], info.dir(), "the archive's folder " + t + (pack != null ? " (pack " + pack + ")" : "")
+                        + (pk[2] != null ? " (the table of " + pk[2] + ")" : ""))));
             } catch (Unrouted e) {
                 problems.add(e.getMessage());
             }
