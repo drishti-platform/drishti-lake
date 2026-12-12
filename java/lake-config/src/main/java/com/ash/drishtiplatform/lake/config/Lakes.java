@@ -447,6 +447,9 @@ public final class Lakes {
         if (format.equals("delta") && !ctype.equals("none")) {
             throw new IllegalArgumentException(where + ": catalog: is Iceberg's; a Delta lake's tables are paths under its root");
         }
+        if (!managed && rootPath.isBlank()) {
+            throw new IllegalArgumentException(where + ": root: an unmanaged lake (managed: false) names the folder or bucket it is; it has no default");
+        }
         if (rootPath.isBlank() && !Set.of("rest", "glue", "s3tables").contains(ctype)) {      // a catalog says where its tables are
             rootPath = v.resolve("root", defaultRoot(name, format));     // no root: the lake's own folder, <data>/delta/<lake> (<data>/iceberg/<lake>)
         }
@@ -470,7 +473,7 @@ public final class Lakes {
             var e = it.next();
             tables.put(e.getKey(), table(v.anchored("lake.root", rootPath), where, format, e.getKey(), e.getValue(), defaults));
         }
-        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, managed);
+        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, storageRefs(root.path("storage")), managed);
     }
 
     /** One table's entry over the lake's defaults. */
@@ -581,6 +584,16 @@ public final class Lakes {
         } catch (IOException e) {
             throw new IllegalArgumentException(file + ": not readable YAML: " + e.getMessage(), e);
         }
+    }
+
+    private static Map<String, String> storageRefs(JsonNode storage) {
+        Map<String, String> out = new LinkedHashMap<>();
+        storage.fields().forEachRemaining(e -> {
+            if (!e.getValue().isContainerNode() && !e.getValue().isNull()) {
+                out.put(e.getKey(), e.getValue().asText());
+            }
+        });
+        return out;
     }
 
     /** Every lake by name. */

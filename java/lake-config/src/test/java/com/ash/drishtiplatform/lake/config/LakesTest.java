@@ -139,6 +139,8 @@ class LakesTest {
         assertEquals(false, open.managed());
         assertEquals(false, open.describe().get("managed"));
         assertEquals(false, Lakes.parse("lake: main\nmanaged: \"false\"\nroot: /x\n", "main", ENV).managed());
+        assertRefused("lake: main\nmanaged: false\n", "an unmanaged lake");
+        assertEquals("${AK}", Lakes.parse("lake: main\nmanaged: false\nroot: /x\nstorage:\n  access-key: ${AK}\n", "main", k -> "v").storageRefs().get("access-key"));
         assertRefused("lake: main\nmanaged: maybe\nroot: /x\n", "managed: is true or false");
         assertRefused("lake: main\nmanaged: 3\nroot: /x\n", "managed: is true or false");
         java.nio.file.Path f = java.nio.file.Files.createTempFile(java.nio.file.Path.of(System.getProperty("java.io.tmpdir")), "main", ".yaml");
