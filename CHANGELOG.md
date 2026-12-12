@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.9.6 (unreleased): `managed:` is a lake key; a load goes to its kind's connector's lake
+## 0.9.6 (2026-12-12): `managed:` is a lake key; a load goes to its kind's connector's lake
 
 **The data inbox's lake (a deliberate behaviour change).** A file that names no lake (no `lake:` in its `.ready` file, none in the rule) now goes to the lake of its kind's connector when the kind has exactly one enabled connector and it reads a known lake; before, it went to the inbox's default lake. `Routes.Packs` gains `lakesServing(pack, kind)` (one entry per connector serving the kind, null for an unknown lake; default null) and `lakeOf(pack, kind)`; `Routes.Route` gains `lakeBy` (named, connector, default). A lake named, no connector, several connectors or an unknown lake keep the default as before. The load report carries `note` and the cycle's notices say *no lake was named: loaded into X, the lake the connector of K reads*; the *no connector reads it* warning names the lake(s) the kind's connector(s) read.
 
