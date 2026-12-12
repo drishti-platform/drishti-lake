@@ -473,7 +473,7 @@ public final class Lakes {
             var e = it.next();
             tables.put(e.getKey(), table(v.anchored("lake.root", rootPath), where, format, e.getKey(), e.getValue(), defaults));
         }
-        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, storageRefs(root.path("storage")), managed);
+        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, storageRefs(root.path("storage")), managed, v.text(root, "description", ""));
     }
 
     /** One table's entry over the lake's defaults. */

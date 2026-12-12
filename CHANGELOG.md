@@ -5,7 +5,7 @@ Entries are written per release; unreleased work is listed first.
 
 ## 0.9.6 (unreleased): `managed:` is a lake key
 
-A lake file may say `managed: true|false` (default `true`). `false` marks a lake Drishti does not write to, a source root (a server folder or bucket an administrator opens to users). `Lakes` reads and checks the key (any other value is refused in words), `Lake.managed()` and `Lake.describe()` expose it, `Lakes.managedOf(file)` reads the flag alone, and `LakeCheck` accepts it because it reads through `Lakes`. An unmanaged lake must name its `root:` (it has no default folder). `Lake.storageRefs()` keeps the `storage:` entries as written, so a caller keeps a credential as a reference. No other behaviour changes; Python reads lake files through the Java reader and is as 0.9.5 apart from its version.
+A lake file may say `managed: true|false` (default `true`). `false` marks a lake Drishti does not write to, a source root (a server folder or bucket an administrator opens to users). `Lakes` reads and checks the key (any other value is refused in words), `Lake.managed()` and `Lake.describe()` expose it, `Lakes.managedOf(file)` reads the flag alone, and `LakeCheck` accepts it because it reads through `Lakes`. `Lake.description()` carries the file's `description:`. An unmanaged lake must name its `root:` (it has no default folder). `Lake.storageRefs()` keeps the `storage:` entries as written, so a caller keeps a credential as a reference. No other behaviour changes; Python reads lake files through the Java reader and is as 0.9.5 apart from its version.
 
 ## 0.9.5 (2026-12-11): the group id rename
 
