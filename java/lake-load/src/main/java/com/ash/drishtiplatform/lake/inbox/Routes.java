@@ -105,6 +105,14 @@ public final class Routes {
             String format, String by, Path packDir, String dateFrom, LocalDate nameDate, String dateBy, String mode, String dataset, String newDomain,
             boolean modeGiven, String lakeBy) {
 
+        /** The 0.9.5 form (no {@code lakeBy}: the lake is the default's); kept so a caller built on 0.9.5 still compiles and links. */
+        public Route(String pack, String kind, String connector, String table, String dateField, LocalDate asOf, String key, String lake, String format,
+                String by, Path packDir, String dateFrom, LocalDate nameDate, String dateBy, String mode, String dataset, String newDomain,
+                boolean modeGiven) {
+            this(pack, kind, connector, table, dateField, asOf, key, lake, format, by, packDir, dateFrom, nameDate, dateBy, mode, dataset, newDomain, modeGiven,
+                    "default");
+        }
+
         Route(String pack, String kind, String connector, String table, String dateField, LocalDate asOf, String key, String lake, String format,
                 String by, Path packDir, String dateFrom, LocalDate nameDate, String dateBy, String mode, String dataset) {
             this(pack, kind, connector, table, dateField, asOf, key, lake, format, by, packDir, dateFrom, nameDate, dateBy, mode, dataset, null, false, "default");
