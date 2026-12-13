@@ -51,9 +51,9 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 
 Lake is the third product of the platform build. The platform's `build_all.py` (and its IntelliJ launcher `platform-clean-install`) builds
 **Drishti Tools -> Drishti Rachana -> Drishti Lake -> Drishti** in order and installs each product's jars into the local Maven repository
-(`~/.m2/repository/com/ash/drishtiplatform/lake/`, Windows `C:\Users\<user>\.m2\repository\com\ash\drishtiplatform\lake\`) before the next one builds. Lake 0.9.6 builds against Drishti Tools 1.2.0
-(`com.ash.drishtiplatform.tools`); Drishti, the Drishti API and Drishti Risk build against Lake, each from its **release tag**, never a branch. Versions
-that go together are in the index repository's `COMPATIBILITY.md`. The Python package `drishti_lake` runs the
+(`~/.m2/repository/com/ash/drishtiplatform/lake/`, Windows `C:\Users\<user>\.m2\repository\com\ash\drishtiplatform\lake\`) before the next one builds. Lake builds against the released Drishti Tools
+(`com.ash.drishtiplatform.tools`); Drishti, the Drishti API and Drishti Risk build against Lake, each from its **release tag**, never a branch. The versions
+that go together are in the index repository's [COMPATIBILITY.md](https://github.com/drishti-platform/drishti-platform/blob/main/COMPATIBILITY.md). The Python package `drishti_lake` runs the
 loader for Delta on the same lake file and holds the data contracts.
 
 ## Requirements
@@ -97,7 +97,7 @@ Steps, the Windows `PKIX path building failed` fix and the install order: [docs/
 
 | Document | What |
 |---|---|
-| [docs/GUIDE.md](docs/GUIDE.md) | how to use it: the three stores and the lake file, the loader and the inbox, the read API, data contracts, the Python package; tutorials that were run |
+| [docs/GUIDE.md](docs/GUIDE.md) | how to use it: the three stores and the lake file, the loader and the inbox, the read API, data contracts, the Python package; tutorials with their commands |
 | [docs/DESIGN.md](docs/DESIGN.md) | why it is shaped so: positioning, the rules of the design, shaped reads of foreign tables |
 | [docs/POSTGRES.md](docs/POSTGRES.md) | read a lake's Delta (or Iceberg) tables from PostgreSQL in place with pg_duckdb |
 | [docs/TCK.md](docs/TCK.md) | the parity kit: cases, matrix, gates, and what a backend author implements |

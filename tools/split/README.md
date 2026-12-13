@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE. -->
 # Reference comparison tools
 
-The parity kit's results over the product are compared with **reference results**: the kit run over the lake code as it was before it moved here
+The parity kit's results over the product are compared with **reference results**: the kit run over the original lake code
 (`tck/results/reference-9ce7c3170.jsonl.gz`). These scripts make and use them; [docs/TCK.md](../../docs/TCK.md) says where they sit in the check.
 
 | File | What |
