@@ -22,5 +22,5 @@
 Third-party versions are pinned in `java/pom.xml` and exported to hosts by `lake-bom`; the product's own pins are the versions the build
 resolves. The enforcer refuses any host artifact and any Spring artifact outside test scope.
 
-Tests: four JVMs (`lake.test.forks`), each with its temp folder under the module's `target/tmp`. What the code still owes its first host, and
+Tests: four JVMs (`lake.test.forks`), each with its temp folder under the module's `target/tmp`. The third-party and host types the code still carries, and
 the guards that make that list only shrink: [SPLIT_EXEMPTIONS.md](SPLIT_EXEMPTIONS.md). Build, install and the IDE: [../docs/BUILD_AND_IDE.md](../docs/BUILD_AND_IDE.md).
