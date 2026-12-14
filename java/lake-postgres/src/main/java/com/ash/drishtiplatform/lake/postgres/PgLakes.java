@@ -77,7 +77,13 @@ public final class PgLakes implements TableStore {
 
     /** Binds {@code root} to the {@code database:} settings {@code database} (the keys of the lake file's block). A second, different binding replaces the first. */
     public static void bind(String root, Map<String, String> database) {
-        Map<String, String> copy = Map.copyOf(database);
+        Map<String, String> filled = new LinkedHashMap<>(database);
+        if (isRoot(root)) {                                   // a block with only the login and tls keys (a load file's target.database) takes its url and schema from the root
+            Map<String, String> fromRoot = parts(norm(root));
+            filled.putIfAbsent("url", fromRoot.get("url"));
+            filled.putIfAbsent("schema", fromRoot.get("schema"));
+        }
+        Map<String, String> copy = Map.copyOf(filled);
         Map<String, String> old = BOUND.put(norm(root), copy);
         if (old != null && !old.equals(copy)) {
             synchronized (STORES) {
@@ -119,19 +125,7 @@ public final class PgLakes implements TableStore {
         if (bound != null) {
             return bound;
         }
-        String r = norm(root);
-        String prefix = "postgresql://";
-        if (!r.startsWith(prefix)) {
-            throw new IllegalArgumentException("a postgres table's root is postgresql://host:port/database/schema, not " + root);
-        }
-        int slash = r.lastIndexOf('/');
-        int db = r.indexOf('/', prefix.length());
-        if (db < 0 || slash <= db) {
-            throw new IllegalArgumentException("a postgres table's root is postgresql://host:port/database/schema, not " + root);
-        }
-        Map<String, String> out = new LinkedHashMap<>();
-        out.put("url", "jdbc:postgresql://" + r.substring(prefix.length(), slash));
-        out.put("schema", r.substring(slash + 1));
+        Map<String, String> out = parts(norm(root));
         String user = runtime.setting("postgres.user");
         if (user != null && !user.isBlank()) {
             out.put("user", user.strip());
@@ -142,6 +136,23 @@ public final class PgLakes implements TableStore {
                 out.put(k, v.strip());
             }
         }
+        return out;
+    }
+
+    /** The url and schema a root {@code postgresql://host:port/database/schema} names. */
+    private static Map<String, String> parts(String r) {
+        String prefix = "postgresql://";
+        if (!r.startsWith(prefix)) {
+            throw new IllegalArgumentException("a postgres table's root is postgresql://host:port/database/schema, not " + r);
+        }
+        int slash = r.lastIndexOf('/');
+        int db = r.indexOf('/', prefix.length());
+        if (db < 0 || slash <= db) {
+            throw new IllegalArgumentException("a postgres table's root is postgresql://host:port/database/schema, not " + r);
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put("url", "jdbc:postgresql://" + r.substring(prefix.length(), slash));
+        out.put("schema", r.substring(slash + 1));
         return out;
     }
 

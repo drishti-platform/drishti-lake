@@ -64,6 +64,14 @@ class PgSettingsTest {
     }
 
     @Test
+    void aLoadFilesDatabaseBlockWithOnlyTheLoginTakesItsUrlAndSchemaFromTheRoot() {
+        String root = "postgresql://db.test:5432/lake/lake_bound";
+        PgLakes.bind(root, Map.of("user", "u", "password-env", "PG_PW"));
+        assertEquals(Map.of("url", "jdbc:postgresql://db.test:5432/lake", "schema", "lake_bound", "user", "u", "password-env", "PG_PW"), PgLakes.settingsOf(null, root));
+        assertFalse(PgConnect.hasPassword(""));
+    }
+
+    @Test
     void aSchemaIsExplicitAndAnUnsetPasswordVariableOrBothPasswordFormsAreRefusedInWords() {
         Map<String, String> noSchema = given();
         noSchema.remove("schema");

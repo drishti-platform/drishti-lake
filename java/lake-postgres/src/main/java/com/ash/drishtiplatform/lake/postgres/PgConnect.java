@@ -199,6 +199,9 @@ public final class PgConnect implements AutoCloseable {
 
     /** Whether a url carries a password ({@code ?password=...} or {@code user:password@host}): refused, so no url ever printed holds one. */
     public static boolean hasPassword(String url) {
+        if (url.isEmpty()) {
+            return false;
+        }
         String lower = url.toLowerCase(Locale.ROOT);
         int q = lower.indexOf('?');
         int slash = lower.indexOf('/', lower.indexOf("//") + 2);

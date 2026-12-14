@@ -106,7 +106,7 @@ replace, a delete of dates and an undo. A new table is loaded; nothing is migrat
 
 **Loading into a postgres lake.** The loader writes a postgres table like any other (`target.format: postgres`, or a lake file's `format: postgres`): `target.path`
 is `<root>/<domain>/<table>` with the lake's root `postgresql://host:port/database/schema`, and `target.database` (the lake file's `database:` block when a lake
-file names the table) gives the connection; without it the settings `postgres.user`, `postgres.password-env`, `postgres.tls.*` and `postgres.pool.*` of the runtime
+file names the table, or only the login and tls keys: `user`, `password-env`, `tls.*`, `pool.*`, whose `url` and `schema` then come from the root) gives the connection; without it the settings `postgres.user`, `postgres.password-env`, `postgres.tls.*` and `postgres.pool.*` of the runtime
 complete the root. A text value with a 0x00 byte (which PostgreSQL cannot store) is a counted reject of its row, with its reason in the summary; the other rows load. The
 Python path writes Delta tables only and refuses a postgres target in words. `lake undo`, `lake delete`, `lake retention` and `lake maintain` work on a postgres lake as on
 the others: `--relayout` writes a date again as readers see it (the newest load's copies, sorted by id, one segment a partition), `--compact` packs small segments, and
