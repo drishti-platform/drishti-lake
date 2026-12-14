@@ -63,6 +63,9 @@ public final class AsLogBackend implements LogBackend {
         WritePolicy p = new WritePolicy(c.getWritePolicyDefault());
         p.recordExistsAction = RecordExistsAction.CREATE_ONLY;
         try {
+            if (expectedHead >= 0 && !c.exists(null, entry(expectedHead))) {
+                return false;                                   // the head the caller saw is not there: no gap is ever written
+            }
             c.put(p, entry(entry.version()), new Bin("t", tbl), new Bin("e", entry.toJson()));
             return true;
         } catch (AerospikeException e) {

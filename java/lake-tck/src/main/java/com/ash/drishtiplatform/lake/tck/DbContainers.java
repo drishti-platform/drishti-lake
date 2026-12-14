@@ -75,7 +75,30 @@ public final class DbContainers {
                     .waitingFor(Wait.forLogMessage(".*service ready: soon there will be cake.*\\n", 1))
                     .withStartupTimeout(Duration.ofMinutes(3)));
         }
+        awaitAerospike();
         return new Endpoint(aerospike.getHost(), aerospike.getMappedPort(3000));
+    }
+
+    private static boolean aerospikeReady;
+
+    /** The log line says the service started; a client may still be told "node not yet fully initialized": wait until the server's own status answers ok. */
+    private static void awaitAerospike() {
+        if (aerospikeReady) {
+            return;
+        }
+        long until = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (!exec(aerospike, "asinfo", "-v", "status").strip().startsWith("ok")) {
+            if (System.nanoTime() > until) {
+                throw new IllegalStateException("the Aerospike container did not answer status ok within 60 s");
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        aerospikeReady = true;
     }
 
     /** True when the server answers: PostgreSQL's own readiness probe, Aerospike's own status. */

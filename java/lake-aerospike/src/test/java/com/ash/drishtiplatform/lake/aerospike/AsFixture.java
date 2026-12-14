@@ -61,7 +61,24 @@ final class AsFixture implements AutoCloseable {
         DbContainers.Endpoint e = DbContainers.aerospike();
         Map<String, String> given = new java.util.HashMap<>(Map.of("hosts", e.host() + ":" + e.port(), "namespace", DbContainers.AEROSPIKE_NAMESPACE));
         given.putAll(more);
-        return AsConnect.of(AsConnect.settings(given, k -> null), k -> null);
+        AsConnect connect = AsConnect.of(AsConnect.settings(given, k -> null), k -> null);
+        long until = System.nanoTime() + java.time.Duration.ofSeconds(60).toNanos();
+        while (true) {                       // a fresh server answers "node not yet fully initialized" for a moment after its log says ready
+            try {
+                connect.client();
+                return connect;
+            } catch (com.aerospike.client.AerospikeException.Connection refused) {
+                if (System.nanoTime() > until) {
+                    throw refused;
+                }
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw refused;
+                }
+            }
+        }
     }
 
     /** Another store on the same cluster, as another process's loader would have. */
