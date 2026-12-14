@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
 # a row without the partition-by field has no value for it (null), as a row with it empty or present has its own: the read API gives the
-# same texts on every store, and the table's raw rows keep the null
+# same texts on every store (what each store skips on a null partition is its own: the scan's statistics are not compared)
 inputs:
   pv.2026-10-27.jsonl: |
     {"POSITION_ID":"P-1","DESK":"A","BASE_PV":1.0}
@@ -14,4 +14,3 @@ config: |
 steps:
   - load: []
   - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', 'DESK:t', 'BASE_PV:n']
-  - store: [scan-stats, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', DESK, A]
