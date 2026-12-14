@@ -173,7 +173,7 @@ final class AerospikeWriter implements TableWriter {
                             if (v != null) {
                                 List<Double> l = new ArrayList<>(v.length);
                                 for (double d : v) {
-                                    l.add(d);
+                                    l.add(spec.layout().float32Vectors() ? (double) (float) d : d);      // a float32 vector is stored as the float it is, read back widened
                                 }
                                 cells[i] = l;
                             }

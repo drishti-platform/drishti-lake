@@ -319,7 +319,7 @@ class AerospikeReadContainerTest {
         assertFalse(h.toString().toLowerCase().contains("password"), h.toString());
         var id = lake.table("trade").identity();
         assertEquals("aerospike", id.kind());
-        assertTrue(id.id().startsWith("risk/trade@"), id.id());
+        assertTrue(id.id().startsWith(fx.domain + "/trade@"), id.id());
         assertEquals(id, lake.table("trade").identity());
         assertTrue(lake.problems().isEmpty());
     }
