@@ -37,19 +37,15 @@ final class PgFilter {
     /** The SQL condition (with {@code ?} for each value added to {@code params}), or null when nothing of the filter translates. */
     static String sql(Expr e, Columns columns, List<Object> params) {
         return switch (e) {
-            case Expr.Eq q when text(columns, q.column()) && q.value() instanceof String v -> {
+            case Expr.Eq q when text(columns, q.column()) && q.value() instanceof String v && v.indexOf('\0') < 0 -> {
                 params.add(v);
-                yield col(q.column()) + " = ?";
+                yield col(q.column()) + " COLLATE \"C\" = ?";
             }
             case Expr.In in when text(columns, in.column()) && in.values().stream().allMatch(String.class::isInstance) && !in.values().isEmpty() -> {
-                StringBuilder s = new StringBuilder(col(in.column()) + " IN (");
-                boolean first = true;
-                for (Object v : in.values()) {
-                    s.append(first ? "?" : ", ?");
-                    params.add(v);
-                    first = false;
-                }
-                yield s.append(')').toString();
+                // one array parameter, however many values; a value with a 0x00 byte matches no stored text (PostgreSQL cannot hold one), so it is left out
+                String[] values = in.values().stream().map(String.class::cast).filter(v -> v.indexOf('\0') < 0).toArray(String[]::new);
+                params.add(values);
+                yield col(in.column()) + " COLLATE \"C\" = ANY(?)";
             }
             case Expr.IsNull n when columns.indexOf(n.column()) >= 0 -> col(n.column()) + " IS NULL";
             case Expr.And a -> {

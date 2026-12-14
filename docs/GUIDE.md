@@ -108,8 +108,9 @@ replace, a delete of dates and an undo. A new table is loaded; nothing is migrat
 at a version first and then reads only the segments that version lists (`business_date` and `_segment`), so rows of a load that has not committed
 or of a segment a rewrite replaced are never seen, and a version older than the sweep removed is refused. A date's segments are its files, in the
 log's order; the newest copy of an id is the one in the latest segment (its greatest row). Ids compare in byte order. Reads stream through
-cursors (no date is held in memory beyond the answer: the ids, the arrays of `columns`) on a pool of their own, separate from the loader's
-(`pool.size` connections each). The filter of a scan is pushed to the database for equality, `IN` and `IS NULL` on text columns (joined by AND,
+cursors (no date is held in memory beyond the answer: the ids, the arrays of `columns`; a small batch when documents or vectors are read) in one
+transaction per date read, on one reader pool per process shared by every lake and domain, separate from the loader's pool: a process holds at
+most **2 x `pool.size`** connections. A held snapshot whose version a sweep removed fails with "no longer held" instead of reading less. The filter of a scan is pushed to the database for equality, `IN` and `IS NULL` on text columns (joined by AND,
 or by OR when every branch pushes); every row is then tested again by the same filter as in the other stores, so the answer is identical. A null
 vector element is NaN; a null vector has length -1. The columns are the log's.
 

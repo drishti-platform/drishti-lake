@@ -316,6 +316,69 @@ class PostgresReadContainerTest {
     }
 
     @Test
+    void aSnapshotHeldAcrossASweepFailsLoudlyInsteadOfReadingNothing() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"));
+        TableSnapshot held = latest("trade");
+        load(fx.store, spec("trade", false, "L2"), D1, row("b", "L2"));
+        fx.store.sweep(fx.table("trade"), java.time.Duration.ZERO, false);
+        var e = assertThrows(Exception.class, () -> held.ids(D1));
+        assertTrue(e.getMessage().contains("no longer held"), e.getMessage());
+        assertThrows(Exception.class, () -> held.documents(D1, (id, doc) -> { }));
+        assertThrows(Exception.class, () -> held.document(D1, 0, "a"));
+        assertThrows(Exception.class, () -> held.columns(D1, List.of()));
+        assertThrows(Exception.class, () -> held.vectorsOf(D1, 0, Set.of("a"), List.of("pnl")));
+        assertEquals("b", latest("trade").ids(D1).id(0));
+    }
+
+    @Test
+    void aLargeInSetAndAValueWithANulByteAreAnsweredAsTheClientWould() throws Exception {
+        var s = spec("trade", false, null, Map.of(), List.of(), List.of("desk"), List.of(), "L1");
+        load(fx.store, s, D1, row("a", "L1").promoted("FX"), row("b", "L1").promoted("RATES"));
+        TableSnapshot snap = latest("trade");
+        Set<String> many = new java.util.HashSet<>();
+        for (int i = 0; i < 70_000; i++) {
+            many.add("D" + i);
+        }
+        many.add("RATES");
+        List<String> ids = new ArrayList<>();
+        snap.scanFile(D1, 0, List.of("id"), Expr.in("desk", many), r -> ids.add((String) r[0]));
+        assertEquals(List.of("b"), ids);
+        ids.clear();
+        snap.scanFile(D1, 0, List.of("id"), Expr.eq("desk", "F\u0000X"), r -> ids.add((String) r[0]));
+        assertEquals(List.of(), ids);
+        snap.scanFile(D1, 0, List.of("id"), Expr.in("desk", Set.of("F\u0000X", "FX")), r -> ids.add((String) r[0]));
+        assertEquals(List.of("a"), ids);
+    }
+
+    @Test
+    void oneLoadCutIntoSegmentsAndTwoLoadsAreBothReadRight() throws Exception {
+        var s = spec("trade", false, null, Map.of(), List.of("desk"), List.of(), List.of(), "L1");
+        load(fx.store, s, D1, row("a", "L1").part("A"), row("b", "L1").part("B"), row("c", "L1").part("C"));
+        assertEquals(3, latest("trade").ids(D1).size());
+        assertEquals(2, latest("trade").ids(D1).file("c"));
+        var more = spec("trade", true, null, Map.of(), List.of("desk"), List.of(), List.of(), "L2");
+        load(fx.store, more, D1, row("b", "L2").part("B"));
+        var snap = latest("trade");
+        assertEquals(3, snap.ids(D1).size());
+        assertEquals(3, snap.ids(D1).file("b"));
+        Map<String, String> docs = new LinkedHashMap<>();
+        snap.documents(D1, docs::put);
+        assertEquals(3, docs.size());
+    }
+
+    @Test
+    void readersShareOnePoolPerStoreAndClosingOneLeavesTheOthersAndTheScan() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"));
+        LakeReader other = fx.store.open(PgFixture.RUNTIME, LakeAddress.of(PgFixture.ROOT, "risk"));
+        assertTrue(fx.store.readerPool() == fx.store.readerPool());
+        other.close();
+        assertEquals("a", latest("trade").ids(D1).id(0));
+        try (RowScan scan = fx.store.scan(PgFixture.RUNTIME, fx.table("trade"), ScanRequest.all().columns("id"))) {
+            assertEquals("a", scan.next().get("id"));
+        }
+    }
+
+    @Test
     void aTableOfAnotherEngineIsNotReadAsAShapedTable() {
         assertThrows(UnsupportedOperationException.class, () -> lake.foreign("x", null));
     }

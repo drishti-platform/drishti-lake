@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 class PostgresReadHeapTest {
 
     static final int ROWS = 200_000;
+    static final int SECOND = 1_000;       // a second load (so the repeated-ids path runs) of ids the first one has
     static final LocalDate D1 = LocalDate.of(2026, 12, 1);
 
     @Test
@@ -46,7 +47,17 @@ class PostgresReadHeapTest {
                 double[] v = new double[20];
                 for (int i = 0; i < ROWS; i++) {
                     java.util.Arrays.fill(v, i);
-                    out.write(PgFixture.row("T" + String.format("%07d", i), "L1").promoted((double) i, i % 2 == 0 ? "FX" : "RATES").vector(v));
+                    out.write(PgFixture.row("T" + String.format("%07d", i), "L1").promoted((double) i, i % 2 == 0 ? "FX" : "RATES").vector(v).pad(i < 5_000 ? 20_000 : 0));
+                }
+                w.commit(D1, List.of(out.finish()));
+            }
+            var again = spec("trade", true, null, Map.of(), List.of(), List.of("notional", "desk"), List.of("pnl"), "L2");
+            try (TableWriter w = fx.store.writer(again)) {
+                w.open(new TableWriter.LoadColumns(again.promoted(), new boolean[] {true, false}, new boolean[] {true, true}, new boolean[2]));
+                w.begin(D1);
+                var out = w.newFile(D1, new String[0], "again");
+                for (int i = 0; i < SECOND; i++) {
+                    out.write(PgFixture.row("T" + String.format("%07d", i), "L2").promoted((double) i, i % 2 == 0 ? "FX" : "RATES").vector(new double[20]).pad(20_000));
                 }
                 w.commit(D1, List.of(out.finish()));
             }
@@ -57,7 +68,7 @@ class PostgresReadHeapTest {
             Process p = pb.start();
             String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             assertEquals(0, p.waitFor(), out);
-            assertTrue(out.contains("OK " + ROWS + " " + (20L * ROWS) + " " + ROWS / 2 + " " + ROWS), out);
+            assertTrue(out.contains("OK " + ROWS + " " + (20L * ROWS) + " " + (ROWS / 2 - SECOND / 2) + " " + ROWS), out);
         }
     }
 }

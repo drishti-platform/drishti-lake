@@ -88,6 +88,7 @@ final class PgFixture implements AutoCloseable {
         String[] partition = new String[0];
         Object[] promoted = new Object[0];
         double[] vector;
+        int pad;
 
         Row(String id, String load) {
             this.id = id;
@@ -104,6 +105,12 @@ final class PgFixture implements AutoCloseable {
             return this;
         }
 
+        /** A document of about {@code bytes} bytes. */
+        Row pad(int bytes) {
+            this.pad = bytes;
+            return this;
+        }
+
         Row vector(double... v) {
             this.vector = v;
             return this;
@@ -116,7 +123,7 @@ final class PgFixture implements AutoCloseable {
 
         @Override
         public byte[] doc() {
-            return ("{\"id\":\"" + id + "\"}").getBytes(StandardCharsets.UTF_8);
+            return ("{\"id\":\"" + id + "\"" + (pad > 0 ? ",\"pad\":\"" + "x".repeat(pad) + "\"" : "") + "}").getBytes(StandardCharsets.UTF_8);
         }
 
         @Override

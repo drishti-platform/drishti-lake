@@ -84,6 +84,7 @@ public final class PostgresStore implements TableStore {
     private static final Capabilities CAPABILITIES = Capabilities.all();
 
     private final PgConnect connect;
+    private PgConnect readers;
     private final Duration minRetention;
     /** Wraps each table's log backend (tests only: the identity in production). */
     private java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> backends = b -> b;
@@ -108,6 +109,17 @@ public final class PostgresStore implements TableStore {
     PostgresStore wrapBackends(java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> wrap) {
         this.backends = wrap;
         return this;
+    }
+
+    /**
+     * The pool every reader of this store shares (made on first use, closed with the store's connector): reads never wait for a load's
+     * connections, and a process holds at most {@code 2 x pool.size} connections however many lakes or domains it opens.
+     */
+    synchronized PgConnect readerPool() {
+        if (readers == null) {
+            readers = connect.sibling();
+        }
+        return readers;
     }
 
     public PgConnect connect() {
@@ -187,7 +199,7 @@ public final class PostgresStore implements TableStore {
 
     @Override
     public RowScan scan(LakeRuntime runtime, TableRef table, ScanRequest request) throws IOException {
-        PgLakeReader reader = new PgLakeReader(this, connect, runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        PgLakeReader reader = new PgLakeReader(this, readerPool(), runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
         com.ash.drishtiplatform.lake.read.TableSnapshot snap = reader.table(table.table()).snapshot(request.asOf())
                 .orElseThrow(() -> new IOException("no PostgreSQL table " + table.location()));
         Columns all = snap.columns();
@@ -222,7 +234,7 @@ public final class PostgresStore implements TableStore {
 
     @Override
     public com.ash.drishtiplatform.lake.read.LakeReader open(LakeRuntime runtime, com.ash.drishtiplatform.lake.read.LakeAddress address) {
-        return new PgLakeReader(this, connect.sibling(), runtime, address);      // the reader's own pool: reads and loads never wait for each other's connections
+        return new PgLakeReader(this, readerPool(), runtime, address);
     }
 
     @Override

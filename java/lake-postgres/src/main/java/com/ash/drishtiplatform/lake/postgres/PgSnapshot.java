@@ -36,6 +36,7 @@ import com.ash.drishtiplatform.lake.spi.ColumnType;
 import com.ash.drishtiplatform.lake.spi.Columns;
 import com.ash.drishtiplatform.lake.spi.Expr;
 import com.ash.drishtiplatform.lake.spi.Row;
+import com.ash.drishtiplatform.lake.spi.TableRef;
 import java.io.IOException;
 import java.sql.Array;
 import java.sql.Connection;
@@ -69,10 +70,14 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class PgSnapshot implements TableSnapshot {
 
+    /** Rows per round trip of a cursor holding only small values (ids, numbers, short texts). */
     private static final int FETCH = 5000;
+    /** Rows per round trip when a document or a vector is read: a row may be kilobytes, so the batch stays small. */
+    private static final int FETCH_WIDE = 100;
 
     private final PgLakeReader lake;
     private final String name;
+    private final TableRef ref;
     private final String relation;
     private final Snapshot snap;
     private final Columns columns;
@@ -81,10 +86,11 @@ final class PgSnapshot implements TableSnapshot {
     private final Map<LocalDate, DayFiles> dayFiles = new ConcurrentHashMap<>();
     private final Map<LocalDate, Map<String, long[]>> shadows = new ConcurrentHashMap<>();
 
-    PgSnapshot(PgLakeReader lake, String name, String relation, Snapshot snap, Columns columns) {
+    PgSnapshot(PgLakeReader lake, String name, TableRef ref, Snapshot snap, Columns columns) {
         this.lake = lake;
         this.name = name;
-        this.relation = relation;
+        this.ref = ref;
+        this.relation = PgNames.relation(ref);
         this.snap = snap;
         this.columns = columns;
         this.promoted = columns.promoted("id");
@@ -92,7 +98,21 @@ final class PgSnapshot implements TableSnapshot {
     }
 
     private <T> T read(LocalDate date, Problems.Read<T> body) {
-        return lake.problems.read(name, date, snap.version(), body);
+        return lake.problems.read(name, date, snap.version(), () -> {
+            T out = body.run();
+            held();
+            return out;
+        });
+    }
+
+    /**
+     * Fails when a sweep has cut past this version while it was read: the sweep logs its cut before it deletes any row, so a check after
+     * the read is exact, and a read of rows that were removed is never taken for an empty answer.
+     */
+    private void held() throws IOException {
+        if (lake.store.log(ref).sweptThrough() > snap.version()) {
+            throw new IOException(name + ": version " + snap.version() + " is no longer held: the sweep removed its rows (time travel reaches back the retention)");
+        }
     }
 
     private String table() {
@@ -225,7 +245,7 @@ final class PgSnapshot implements TableSnapshot {
      * ({@code _row}, by the index on {@code (business_date, _segment, _row)}), one cursor at a time; {@code extra} is an added condition
      * with its {@code params}. The columns follow {@code _row} in the result (1-based: 1 is {@code _row}).
      */
-    private void stream(LocalDate date, List<Integer> indices, String select, String extra, List<Object> params, Rows each) throws IOException {
+    private void stream(LocalDate date, List<Integer> indices, String select, String extra, List<Object> params, int fetch, Rows each) throws IOException {
         List<Segment> segs = snap.segments(date);
         try (PgConnect.Lease l = lake.connect.lease()) {
             Connection c = l.get();
@@ -233,12 +253,17 @@ final class PgSnapshot implements TableSnapshot {
             try (PreparedStatement s = c.prepareStatement("SELECT " + PgNames.q(PgNames.ROW) + (select.isEmpty() ? "" : ", " + select) + " FROM " + table()
                     + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT) + " = ?" + (extra == null ? "" : " AND " + extra) + " ORDER BY "
                     + PgNames.q(PgNames.ROW))) {
-                s.setFetchSize(FETCH);
+                s.setFetchSize(fetch);
                 for (int i : indices) {
                     s.setObject(1, date);
                     s.setString(2, segs.get(i).id());
                     for (int p = 0; p < params.size(); p++) {
-                        s.setObject(3 + p, params.get(p));
+                        Object v = params.get(p);
+                        if (v instanceof String[] a) {
+                            s.setArray(3 + p, c.createArrayOf("text", a));
+                        } else {
+                            s.setObject(3 + p, v);
+                        }
                     }
                     try (ResultSet r = s.executeQuery()) {
                         while (r.next()) {
@@ -273,7 +298,7 @@ final class PgSnapshot implements TableSnapshot {
         }
         List<Segment> segs = snap.segments(date);
         Map<String, long[]> out = new HashMap<>();
-        if (segs.size() > 1) {
+        if (segs.size() > 1 && severalLoads(segs)) {         // one load writes each id once: its segments cannot repeat one
             String[] ids = segs.stream().map(Segment::id).toArray(String[]::new);
             try (PgConnect.Lease l = lake.connect.lease()) {
                 Connection c = l.get();
@@ -303,6 +328,21 @@ final class PgSnapshot implements TableSnapshot {
         }
         shadows.put(date, out);
         return out;
+    }
+
+    /** Whether the segments come from more than one load (the only way a date holds an id twice). A segment without its loads counted counts as one of its own. */
+    private static boolean severalLoads(List<Segment> segs) {
+        Set<String> loads = new java.util.HashSet<>();
+        for (Segment s : segs) {
+            if (s.loadRows().isEmpty()) {
+                return true;
+            }
+            loads.addAll(s.loadRows().keySet());
+            if (loads.size() > 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean live(Map<String, long[]> shadow, String id, int segment, long rowNo) {
@@ -378,7 +418,7 @@ final class PgSnapshot implements TableSnapshot {
         DocumentSink sink = Problems.caller(callerSink);        // the caller's refusal stays its own, never a read problem
         read(date, () -> {
             Map<String, long[]> shadow = shadow(date);
-            stream(date, all(date), "id, doc", null, List.of(), (seg, row, r) -> {
+            stream(date, all(date), "id, doc", null, List.of(), FETCH_WIDE, (seg, row, r) -> {
                 String id = r.getString(2);
                 if (id != null && live(shadow, id, seg, row)) {
                     sink.document(id, r.getString(3));
@@ -404,39 +444,51 @@ final class PgSnapshot implements TableSnapshot {
                 }
             }
             List<String> ids = new ArrayList<>();
-            List<List<Object>> values = new ArrayList<>();
-            asks.forEach(a -> values.add(new ArrayList<>()));
-            stream(date, all(date), select.toString(), null, List.of(), (seg, row, r) -> {
+            double[][] nums = new double[asks.size()][];
+            String[][] strs = new String[asks.size()][];
+            for (int c = 0; c < nums.length; c++) {
+                if (asks.get(c).numeric()) {
+                    nums[c] = new double[1024];
+                } else {
+                    strs[c] = new String[1024];
+                }
+            }
+            Map<String, String>[] pools = new Map[asks.size()];
+            for (int c = 0; c < pools.length; c++) {
+                pools[c] = new HashMap<>();
+            }
+            stream(date, all(date), select.toString(), null, List.of(), FETCH, (seg, row, r) -> {
                 String id = r.getString(2);
                 if (id == null || !live(shadow, id, seg, row)) {
                     return;
                 }
+                int n = ids.size();
                 ids.add(id);
                 int col = 3;
                 for (int i = 0; i < at.length; i++) {
                     Object v = at[i] < 0 ? null : cell(r, col++, types.get(i));
-                    values.get(i).add(asks.get(i).numeric() ? (Object) (v instanceof Double d ? d : Double.NaN) : text(v));
+                    if (nums[i] != null) {
+                        if (n == nums[i].length) {
+                            nums[i] = Arrays.copyOf(nums[i], n * 2);
+                        }
+                        nums[i][n] = v instanceof Double d ? d : Double.NaN;
+                    } else {
+                        if (n == strs[i].length) {
+                            strs[i] = Arrays.copyOf(strs[i], n * 2);
+                        }
+                        String t = text(v);
+                        strs[i][n] = t == null || pools[i].size() > 200_000 ? t : pools[i].computeIfAbsent(t, x -> x);      // repeated texts share one String
+                    }
                 }
             });
             Map<String, double[]> numbers = new LinkedHashMap<>();
             Map<String, String[]> texts = new LinkedHashMap<>();
             for (int c = 0; c < asks.size(); c++) {
                 ColumnAsk a = asks.get(c);
-                List<Object> v = values.get(c);
-                if (a.numeric()) {
-                    double[] out = new double[v.size()];
-                    for (int i = 0; i < out.length; i++) {
-                        out[i] = (Double) v.get(i);
-                    }
-                    numbers.put(a.path(), out);
+                if (nums[c] != null) {
+                    numbers.put(a.path(), Arrays.copyOf(nums[c], ids.size()));
                 } else {
-                    String[] out = new String[v.size()];
-                    Map<String, String> pool = new HashMap<>();
-                    for (int i = 0; i < out.length; i++) {
-                        String s = (String) v.get(i);
-                        out[i] = s == null || pool.size() > 200_000 ? s : pool.computeIfAbsent(s, x -> x);     // repeated texts share one String
-                    }
-                    texts.put(a.path(), out);
+                    texts.put(a.path(), Arrays.copyOf(strs[c], ids.size()));
                 }
             }
             return new ColumnBlock(ids.toArray(new String[0]), numbers, texts);
@@ -486,7 +538,7 @@ final class PgSnapshot implements TableSnapshot {
             }
             double[][] buf = {new double[512]};
             String[] texts = new String[request.texts().size()];
-            stream(date, kept, select.toString(), null, List.of(), (seg, row, r) -> {
+            stream(date, kept, select.toString(), null, List.of(), FETCH_WIDE, (seg, row, r) -> {
                 String id = r.getString(2);
                 if (id == null || !live(shadow, id, seg, row)) {
                     return;
@@ -572,23 +624,26 @@ final class PgSnapshot implements TableSnapshot {
             need.add("id");
             need.addAll(PgFilter.columns(where));
             List<Integer> fetch = new ArrayList<>();
+            boolean wide = false;
             StringBuilder select = new StringBuilder();
             for (int i = 0; i < columns.size(); i++) {
                 if (need.contains(columns.get(i).name())) {
                     fetch.add(i);
+                    wide |= columns.get(i).type().vector();
                     select.append(select.length() == 0 ? "" : ", ").append(PgNames.q(columns.get(i).name()));
                 }
             }
             List<Object> params = new ArrayList<>();
             String pushed = PgFilter.sql(where, columns, params);
             Map<String, long[]> shadow = shadow(date);
+            int idAt = columns.indexOf("id");
             Object[] out = new Object[pick.length];
-            stream(date, List.of(file), select.toString(), pushed, params, (seg, rowNo, r) -> {
+            stream(date, List.of(file), select.toString(), pushed, params, wide ? FETCH_WIDE : FETCH, (seg, rowNo, r) -> {
                 Object[] v = new Object[columns.size()];
                 for (int k = 0; k < fetch.size(); k++) {
                     v[fetch.get(k)] = cell(r, 2 + k, columns.get(fetch.get(k)).type());
                 }
-                if (!live(shadow, (String) v[0], seg, rowNo) || !where.test(new Row(columns, v))) {
+                if (!live(shadow, (String) v[idAt], seg, rowNo) || !where.test(new Row(columns, v))) {
                     return;
                 }
                 for (int k = 0; k < pick.length; k++) {

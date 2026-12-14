@@ -155,8 +155,7 @@ final class PgLakeReader implements LakeReader {
 
     @Override
     public void close() {
-        refresh();
-        connect.close();
+        refresh();                                            // the pool is the store's, shared by every reader: it is not closed here
     }
 
     /** One table: its snapshots per version (the newest four). */
@@ -186,8 +185,10 @@ final class PgLakeReader implements LakeReader {
                 TableRef ref = ref(name);
                 List<TableCommit> all = store.log(ref).history(Integer.MAX_VALUE);
                 String where = ref.location();
-                identity = all.isEmpty() ? new TableIdentity("location", connect.describe() + ":" + where, where)
-                        : new TableIdentity(PostgresStore.FORMAT, PgNames.key(ref) + "@" + all.get(all.size() - 1).committed().toEpochMilli(), where);
+                if (all.isEmpty()) {                                  // not committed yet: nothing to keep, the first commit gives the identity
+                    return new TableIdentity("location", connect.settings().url() + "/" + connect.schema() + ":" + where, where);
+                }
+                identity = new TableIdentity(PostgresStore.FORMAT, PgNames.key(ref) + "@" + all.get(all.size() - 1).committed().toEpochMilli(), where);
             }
             return identity;
         }
@@ -225,7 +226,7 @@ final class PgLakeReader implements LakeReader {
                 synchronized (this) {
                     s = kept.get(snap.version());
                     if (s == null) {
-                        s = new PgSnapshot(PgLakeReader.this, name, PgNames.relation(ref), snap, store.columnsOf(snap));
+                        s = new PgSnapshot(PgLakeReader.this, name, ref, snap, store.columnsOf(snap));
                         kept.put(snap.version(), s);
                         while (kept.size() > 4) {
                             kept.remove(kept.keySet().iterator().next());
