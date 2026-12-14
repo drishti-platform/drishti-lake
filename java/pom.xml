@@ -49,7 +49,11 @@
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <!-- the third-party versions are lake-bom's (the parent) -->
     <s3mock.version>4.12.4</s3mock.version>
+    <testcontainers.version>2.0.5</testcontainers.version>
     <lake.test.forks>4</lake.test.forks>
+    <!-- the default run selects no container test (not selected is not skipped); -Pcontainers selects only them (Q6) -->
+    <lake.test.excluded>containers</lake.test.excluded>
+    <lake.test.groups></lake.test.groups>
     <argLine></argLine>
   </properties>
 
@@ -99,6 +103,19 @@
     <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
   </dependencies>
 
+  <profiles>
+    <!-- The containers part: only the tests tagged "containers" (a PostgreSQL and an Aerospike server in Docker, one of each per JVM).
+         Without Docker it FAILS in words: it never skips. -->
+    <profile>
+      <id>containers</id>
+      <properties>
+        <lake.test.excluded></lake.test.excluded>
+        <lake.test.groups>containers</lake.test.groups>
+        <lake.test.forks>1</lake.test.forks>
+      </properties>
+    </profile>
+  </profiles>
+
   <build>
     <pluginManagement>
       <plugins>
@@ -116,6 +133,8 @@
         <configuration>
           <forkCount>${lake.test.forks}</forkCount>
           <reuseForks>true</reuseForks>
+          <excludedGroups>${lake.test.excluded}</excludedGroups>
+          <groups>${lake.test.groups}</groups>
           <!-- the test JVMs' temp folder is the module's target/tmp, never the system /tmp -->
           <tempDir>tmp</tempDir>
           <argLine>@{argLine} -Djava.io.tmpdir=${project.build.directory}/tmp</argLine>

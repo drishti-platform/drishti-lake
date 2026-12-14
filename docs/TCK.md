@@ -57,6 +57,11 @@ feature-identical; a declared gap in `tck/capabilities.yaml` is the only excepti
 row (`tck/python-differences.txt` only shrinks), and the results over the product equal the stored reference results (`tck/results/reference-*.jsonl.gz`,
 the kit's results over the code before it was moved here; differences are listed with their reason in `tools/split/known-differences.txt`).
 
+The **containers part** (`python3 tools/ci/check.py --containers`, or `cd java && ./mvnw verify -Pcontainers`) runs the tests tagged `containers`: they start one
+PostgreSQL (`postgres:17-alpine`) and one Aerospike (`aerospike/aerospike-server:8.1.2.5`, Community Edition) per JVM through `DbContainers` (module `lake-tck`), each
+on a free host port. The default build selects no container test. The part never skips: without a usable Docker it **fails**, saying so. No test uses
+`disabledWithoutDocker`; a guard (`NoSilentDockerSkipTest`) keeps it so.
+
 ## For a backend author
 
 The SPI is in `com.ash.drishtiplatform.lake.spi` (module `lake-api`, which depends on the JDK and the settings library only):

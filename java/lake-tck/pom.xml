@@ -22,7 +22,7 @@
     <version>0.9.6</version>
   </parent>
   <artifactId>lake-tck</artifactId>
-  <name>Drishti Lake: test support (S3 mock and simulators, TLS and proxy fixtures, rows); the conformance kit grows here (L2, L9)</name>
+  <name>Drishti Lake: test support (S3 mock, the PostgreSQL and Aerospike containers and simulators, TLS and proxy fixtures, rows); the conformance kit grows here (L2, L9)</name>
 
   <dependencies>
     <dependency><groupId>com.ash.drishtiplatform.tools</groupId><artifactId>tools-settings</artifactId></dependency>
@@ -31,6 +31,7 @@
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId></dependency>
     <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId><version>${awssdk.version}</version></dependency>
     <dependency><groupId>com.adobe.testing</groupId><artifactId>s3mock</artifactId><version>${s3mock.version}</version><optional>true</optional></dependency>
+    <dependency><groupId>org.testcontainers</groupId><artifactId>testcontainers</artifactId><version>${testcontainers.version}</version><optional>true</optional></dependency>
   </dependencies>
 
   <build>

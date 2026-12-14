@@ -6,7 +6,7 @@ tools/ci/interop-pins.txt), the build with every test and guard, the Delta inter
 delta-rs), the Python path's tests, then the parity kit twice (with its Python row) (its results must be stable), its coverage and additive gates (tools/ci/coverage.py), and against the reference results of the freeze commit (the split's
 proof).
 
-    python3 tools/ci/check.py [--skip-build] [--reference tck/results/reference-9ce7c3170.jsonl.gz] [--scratch DIR]
+    python3 tools/ci/check.py [--skip-build] [--containers] [--reference tck/results/reference-9ce7c3170.jsonl.gz] [--scratch DIR]
 
 Exit 0 when all of it holds. JDK 21 (LAKE_JAVA_HOME). Scratch files go under --scratch (default: java/target/ci) and are removed."""
 import argparse, os, shutil, subprocess, sys
@@ -100,6 +100,7 @@ def unstable_report(one, two):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--skip-build", action="store_true", help="the modules are built already (./mvnw clean verify ran)")
+    ap.add_argument("--containers", action="store_true", help="also run the containers part (./mvnw verify -Pcontainers): it FAILS when Docker is not usable, it never skips")
     ap.add_argument("--reference", default=str(REFERENCE))
     ap.add_argument("--scratch", default=str(ROOT / "java" / "target" / "ci"))
     a = ap.parse_args(argv)
@@ -112,6 +113,15 @@ def main(argv=None):
         ok &= delta_rs_at_hand()
         if not a.skip_build:
             ok &= step("build, tests and guards", ["./mvnw", "-q", "-o", "clean", "verify"], cwd=ROOT / "java", env=env)
+        if a.containers:
+            docker = shutil.which("docker")
+            usable = docker is not None and subprocess.run([docker, "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            if not usable:
+                print("== containers: Docker is not usable by this user (the containers part needs a Docker daemon): FAILED, not skipped", flush=True)
+                ok = False
+            else:
+                ok &= step("containers part (the PostgreSQL and Aerospike servers in Docker)", ["./mvnw", "-q", "-o", "verify", "-Pcontainers"],
+                           cwd=ROOT / "java", env=env)
         print("== Delta interop with delta-rs, both directions", flush=True)
         ok &= interop_ran()
         ok &= step("the Python path's tests (python/tests: the shared name and date cases, Polars and the plain writer equal)",

@@ -3,6 +3,10 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## Unreleased (i11)
+
+- **Containers part.** The test kit (`lake-tck`) gains `DbContainers`: one PostgreSQL and one Aerospike server per JVM in Docker, on free ports, with pinned images. Tests tagged `containers` are not selected by the default build; `./mvnw verify -Pcontainers` (or `tools/ci/check.py --containers`) runs only them and fails, in words, when Docker is not usable. A guard keeps `disabledWithoutDocker` out of every test. No change to the product.
+
 ## 0.9.6 (2026-12-12): `managed:` is a lake key; a load goes to its kind's connector's lake
 
 **The data inbox's lake (a deliberate behaviour change).** A file that names no lake (no `lake:` in its `.ready` file, none in the rule) now goes to the lake of its kind's connector when the kind has exactly one enabled connector and it reads a known lake; before, it went to the inbox's default lake. `Routes.Packs` gains `lakesServing(pack, kind)` (one entry per connector serving the kind, null for an unknown lake; default null) and `lakeOf(pack, kind)`; `Routes.Route` gains `lakeBy` (named, connector, default). A lake named, no connector, several connectors or an unknown lake keep the default as before. The load report carries `note` and the cycle's notices say *no lake was named: loaded into X, the lake the connector of K reads*; the *no connector reads it* warning names the lake(s) the kind's connector(s) read.
