@@ -442,4 +442,30 @@ class AerospikeReadContainerTest {
         assertEquals(1, after.day(D1).orElseThrow().files().size());
         assertEquals("{\"id\":\"a\"}", after.document(D1, 0, "a").orElseThrow());
     }
+
+    @Test
+    void anIdRepeatedInsideOneLoadIsReadAsOftenAsItWasWrittenAndHasOneEntryInTheIdMap() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"), row("b", "L1"), row("a", "L1"));
+        TableSnapshot s = latest("trade");
+        assertEquals(2, s.ids(D1).size());
+        List<String> docs = new ArrayList<>();
+        s.documents(D1, (id, doc) -> docs.add(id));
+        assertEquals(List.of("a", "b", "a"), docs);
+        List<String> scanned = new ArrayList<>();
+        s.scanFile(D1, 0, List.of("id"), Expr.TRUE, r -> scanned.add((String) r[0]));
+        assertEquals(List.of("a", "b", "a"), scanned);
+        assertEquals("{\"id\":\"a\"}", s.document(D1, 0, "a").orElseThrow());
+    }
+
+    @Test
+    void aRecordRemovedBehindTheLogIsReportedNeverReadAsAShorterDate() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"), row("b", "L1"));
+        String seg = fx.store.liveSegments(fx.table("trade")).get(0).id();
+        fx.connect.client().delete(null, new com.aerospike.client.Key(fx.connect.namespace(), AsNames.set(fx.table("trade")), AsNames.row(seg, 1)));
+        TableSnapshot s = latest("trade");
+        var e = assertThrows(Exception.class, () -> s.documents(D1, (id, doc) -> { }));
+        assertTrue(e.getMessage().contains("removed outside the lake"), e.getMessage());
+        e = assertThrows(Exception.class, () -> s.columns(D1, List.of(new ColumnAsk("doc", "doc", false))));
+        assertTrue(e.getMessage().contains("removed outside the lake"), e.getMessage());
+    }
 }
