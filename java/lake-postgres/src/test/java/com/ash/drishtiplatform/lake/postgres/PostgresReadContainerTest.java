@@ -405,7 +405,7 @@ class PostgresReadContainerTest {
             TableSnapshot old = otherLake.table("trade").snapshot(AsOf.version(1)).orElseThrow();
             assertEquals(1, old.version());
             assertEquals(List.of("id0"), List.of(old.ids(D1).id(0)));
-            assertEquals(6, otherLake.table("trade").versions().size());
+            assertEquals(6, other.versions(PgFixture.RUNTIME, ref).size());
         }
         assertEquals(before, lake.table("trade").identity());
     }
