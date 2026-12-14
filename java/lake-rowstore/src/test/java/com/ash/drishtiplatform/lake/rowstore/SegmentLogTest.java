@@ -68,6 +68,17 @@ class SegmentLogTest {
     }
 
     @Test
+    void aCommitAddsItsColumnsToTheTablesAndNeverTakesOneAway() throws IOException {
+        Map<String, String> early = new LinkedHashMap<>(Map.of("id", "string"));
+        Map<String, String> wider = new LinkedHashMap<>(early);
+        wider.put("y", "double");
+        log.commit(replace(D1, "L1", -1, store.write(D1, "a@L1")));
+        log.commit(new SegmentLog.Commit("append", D2, List.of("L2"), null, List.of(store.write(D2, "b@L2")), Map.of(), false, -1, wider, Map.of()));
+        log.commit(new SegmentLog.Commit("append", D1, List.of("L3"), null, List.of(store.write(D1, "c@L3")), Map.of(), false, -1, early, Map.of()));
+        assertEquals(wider, log.latest().columns(), "a writer that began with the earlier columns did not remove y");
+    }
+
+    @Test
     void anAppendAddsToTheDate() throws IOException {
         log.commit(replace(D1, "L1", -1, store.write(D1, "a@L1")));
         log.commit(append(D1, "L2", null, store.write(D1, "b@L2")));

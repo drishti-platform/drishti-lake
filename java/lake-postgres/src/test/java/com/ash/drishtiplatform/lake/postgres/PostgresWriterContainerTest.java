@@ -282,9 +282,9 @@ class PostgresWriterContainerTest {
         assertEquals(1, r.segmentsOut());
         assertEquals(before, fx.read(fx.store, t));
         assertEquals(List.of("a", "a", "b", "c"), fx.sql("SELECT id FROM " + PgNames.q(fx.schema, "risk__trade") + " WHERE _segment = '"
-                + fx.store.liveSegments(t).get(0).id() + "' ORDER BY ctid"), "sorted by id");
+                + fx.store.liveSegments(t).get(0).id() + "' ORDER BY _row"), "sorted by id");
         assertEquals(List.of("L1", "L2"), fx.sql("SELECT \"_load_id\" FROM " + PgNames.q(fx.schema, "risk__trade") + " WHERE _segment = '"
-                + fx.store.liveSegments(t).get(0).id() + "' AND id = 'a' ORDER BY ctid"), "a repeated id keeps its from-order");
+                + fx.store.liveSegments(t).get(0).id() + "' AND id = 'a' ORDER BY _row"), "a repeated id keeps its from-order");
     }
 
     @Test
@@ -302,5 +302,115 @@ class PostgresWriterContainerTest {
         }
         assertEquals(300_000, fx.count("risk__trade"));
         assertEquals(1, fx.store.versions(PgFixture.RUNTIME, t).size());
+    }
+
+    @Test
+    void anIOFailureAfterTheEntryCommittedLeavesTheRowsAndTheTableReadsThem() throws Exception {
+        PostgresStore flaky = fx.another().wrapBackends(b -> new com.ash.drishtiplatform.lake.rowstore.LogBackend() {
+            @Override
+            public boolean append(long expectedHead, com.ash.drishtiplatform.lake.rowstore.LogEntry entry) throws java.io.IOException {
+                b.append(expectedHead, entry);                  // the entry is committed ...
+                throw new java.io.IOException("the answer was lost");   // ... and the writer never hears
+            }
+
+            @Override
+            public List<com.ash.drishtiplatform.lake.rowstore.LogEntry> entries(long from) throws java.io.IOException {
+                return b.entries(from);
+            }
+        });
+        assertThrows(java.io.IOException.class, () -> load(flaky, spec("trade", false, "L1"), D1, row("a", "L1")));
+        assertEquals(List.of("a@L1"), fx.read(fx.store, t), "the committed entry's rows were not deleted");
+    }
+
+    @Test
+    void aWriterOpenedBeforeAnotherAddedAColumnDoesNotTakeItAway() throws Exception {
+        load(fx.store, spec("trade", false, null, Map.of(), List.of(), List.of("x"), List.of(), "L0"), D1, row("a", "L0").promoted(1.0));
+        var early = spec("trade", true, null, Map.of(), List.of(), List.of("x"), List.of(), "L1");
+        try (TableWriter w = fx.store.writer(early)) {
+            w.open(new TableWriter.LoadColumns(List.of("x"), new boolean[] {true}, new boolean[] {true}, new boolean[] {false}));
+            load(fx.another(), spec("trade", true, null, Map.of(), List.of(), List.of("x", "y"), List.of(), "L2"), D2, row("b", "L2").promoted(2.0, "Y"));
+            w.begin(D1);
+            w.commit(D1, PgFixture.write(w, D1, row("c", "L1").promoted(3.0)));
+        }
+        assertTrue(fx.store.columns(PgFixture.RUNTIME, t).names().contains("y"), "column y survives the later commit");
+    }
+
+    @Test
+    void aTextWithANulByteIsRefusedBeforeAnyOfItIsWrittenAndTheSegmentStaysWhole() throws Exception {
+        var s = spec("trade", false, "L1");
+        try (TableWriter w = fx.store.writer(s)) {
+            w.open(new TableWriter.LoadColumns(List.of(), new boolean[0], new boolean[0], new boolean[0]));
+            w.begin(D1);
+            TableWriter.FileOut out = w.newFile(D1, new String[0], "f");
+            out.write(row("good", "L1"));
+            var e = assertThrows(IllegalArgumentException.class, () -> out.write(row("bad\0id", "L1")));
+            assertTrue(e.getMessage().contains("0x00"), e.getMessage());
+            out.write(row("good2", "L1"));
+            w.commit(D1, List.of(out.finish()));
+        }
+        assertEquals(List.of("good@L1", "good2@L1"), fx.read(fx.store, t));
+        assertEquals(2, fx.count("risk__trade"));
+    }
+
+    @Test
+    void theStoresOwnColumnNamesAndTooLongNamesAreRefused() throws Exception {
+        for (String reserved : List.of("_row", "_segment", "_pos")) {
+            var e = assertThrows(IllegalArgumentException.class, () -> load(fx.store, spec("trade", false, null, Map.of(), List.of(), List.of(reserved), List.of(), "L1"),
+                    D1, row("a", "L1").promoted("v")));
+            assertTrue(e.getMessage().contains("store's own name"), e.getMessage());
+        }
+        String longName = "é".repeat(32);                       // 32 characters, 64 bytes
+        var e = assertThrows(IllegalArgumentException.class, () -> load(fx.store, spec("trade", false, null, Map.of(), List.of(), List.of(longName), List.of(), "L1"),
+                D1, row("a", "L1").promoted("v")));
+        assertTrue(e.getMessage().contains("63 bytes"), e.getMessage());
+    }
+
+    @Test
+    void aTableNameOfTheLongestLengthWorksEndToEnd() throws Exception {
+        String name = "t".repeat(53 - "risk__".length());
+        TableRef longest = fx.table(name);
+        assertEquals(0, load(fx.store, spec(name, false, "L1"), D1, row("a", "L1")));
+        assertEquals(List.of("a@L1"), fx.read(fx.store, longest));
+        assertThrows(IllegalArgumentException.class, () -> load(fx.store, spec(name + "x", false, "L1"), D1, row("a", "L1")));
+    }
+
+    @Test
+    void aPartitionIsCreatedWithoutWaitingForACopyThatIsRunning() throws Exception {
+        load(fx.store, spec("trade", false, "L0"), D1, row("z", "L0"));
+        TableWriter busy = fx.store.writer(spec("trade", false, "L1"));
+        busy.open(new TableWriter.LoadColumns(List.of(), new boolean[0], new boolean[0], new boolean[0]));
+        busy.begin(D1);
+        TableWriter.FileOut open = busy.newFile(D1, new String[0], "f");
+        open.write(row("a", "L1"));                              // a COPY is open on the table
+        long t0 = System.nanoTime();
+        try (TableWriter other = fx.another().writer(spec("trade", true, "L2"))) {
+            other.open(new TableWriter.LoadColumns(List.of(), new boolean[0], new boolean[0], new boolean[0]));
+            other.begin(D2);
+            other.begin(D2);                                     // the partition is there: nothing to do
+        }
+        assertTrue((System.nanoTime() - t0) / 1e9 < 5, "creating another day's partition did not queue behind the open copy");
+        busy.close();
+        assertEquals("1", fx.sql("SELECT count(*) FROM pg_inherits WHERE inhparent = '" + fx.schema + ".risk__trade'::regclass AND inhrelid::regclass::text LIKE '%p20261202'")
+                .get(0));
+    }
+
+    @Test
+    void aPooledConnectionTheDatabaseDroppedIsReplacedAndTheNextLoadWorks() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"));
+        fx.sql("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'drishti-lake' AND pid <> pg_backend_pid()");
+        assertEquals(1, load(fx.store, spec("trade", false, "L2"), D2, row("b", "L2")));
+        assertEquals(List.of("a@L1", "b@L2"), fx.read(fx.store, t));
+    }
+
+    @Test
+    void aSchemaThatExistsAlreadyIsUsedAsItIs() throws Exception {
+        // the fixture's schema is not made yet: make it by hand, as a site's database administrator would
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection(com.ash.drishtiplatform.lake.tck.DbContainers.postgresJdbcUrl(),
+                com.ash.drishtiplatform.lake.tck.DbContainers.PG_USER, com.ash.drishtiplatform.lake.tck.DbContainers.PG_PASSWORD);
+                java.sql.Statement s = c.createStatement()) {
+            s.execute("CREATE SCHEMA " + PgNames.q(fx.schema));
+        }
+        assertEquals(0, load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1")));
+        assertEquals(1, load(fx.store, spec("trade", false, "L2"), D1, row("b", "L2")));
     }
 }

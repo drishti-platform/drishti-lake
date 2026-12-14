@@ -298,7 +298,7 @@ public final class SegmentLog {
             }
             Snapshot now = latest();
             List<String> removed = replace ? takenOut(now, c) : List.of();
-            Map<String, String> columns = c.columns() != null && !sameColumns(now.columns(), c.columns()) ? c.columns() : null;
+            Map<String, String> columns = merged(now.columns(), c.columns());
             if (c.added().isEmpty() && removed.isEmpty()) {
                 if (columns != null) {
                     declare(columns, c.properties());
@@ -352,6 +352,19 @@ public final class SegmentLog {
             }
         }
         return out;
+    }
+
+    /**
+     * The columns an entry carries: the table's own as of the head this attempt reads plus the ones {@code wanted} adds (additively, so a
+     * writer that began before another added a column cannot take it away); null when that is what the table has already.
+     */
+    private static Map<String, String> merged(Map<String, String> now, Map<String, String> wanted) {
+        if (wanted == null) {
+            return null;
+        }
+        Map<String, String> out = new LinkedHashMap<>(now);
+        wanted.forEach(out::putIfAbsent);
+        return sameColumns(now, out) ? null : out;
     }
 
     private static boolean sameColumns(Map<String, String> a, Map<String, String> b) {

@@ -236,7 +236,7 @@ final class PgFixture implements AutoCloseable {
         java.util.TreeMap<String, String> newest = new java.util.TreeMap<>();
         for (com.ash.drishtiplatform.lake.rowstore.Segment seg : snap.all()) {          // in the snapshot's order: the newest copy of an id is the last
             for (String r : sql("SELECT id || '@' || coalesce(\"_load_id\", '') FROM " + PgNames.q(schema, PgNames.relation(t)) + " WHERE business_date = '"
-                    + seg.date() + "' AND _segment = '" + seg.id() + "' ORDER BY ctid")) {
+                    + seg.date() + "' AND _segment = '" + seg.id() + "' ORDER BY _row")) {
                 newest.put(r.substring(0, r.indexOf('@')), r);
             }
         }

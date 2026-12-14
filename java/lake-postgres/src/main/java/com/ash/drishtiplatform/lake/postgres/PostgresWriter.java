@@ -143,6 +143,7 @@ final class PostgresWriter implements TableWriter {
         return new FileOut() {
             @Override
             public void write(LoadRow row) throws IOException {
+                refuseNul(row);                                  // before a byte of the row is sent: the segment stays whole
                 seg.startRow();
                 seg.text(row.id());
                 seg.date(date);
@@ -192,6 +193,34 @@ final class PostgresWriter implements TableWriter {
         };
     }
 
+    /** PostgreSQL text cannot hold a 0x00 byte: such a row is refused, naming it, before any of it is written. */
+    private void refuseNul(LoadRow row) {
+        boolean bad = nul(row.id()) || nul(row.doc()) || nul(row.loadId()) || nul(row.sourceFile());
+        for (int j = 0; !bad && j < spec.partition().size(); j++) {
+            String v = row.partition(j);
+            bad = v != null && v.indexOf('\0') >= 0;
+        }
+        for (int i = 0; !bad && i < spec.promoted().size(); i++) {
+            byte tag = row.tag(i);
+            bad = (tag == LoadRow.STR || tag == LoadRow.JSON) && nul(row.text(i));
+        }
+        if (bad) {
+            throw new IllegalArgumentException("row " + new String(row.id(), StandardCharsets.UTF_8).replace('\0', '?') + " holds a 0x00 byte in a text value, "
+                    + "which PostgreSQL cannot store; the row was not written");
+        }
+    }
+
+    private static boolean nul(byte[] b) {
+        if (b != null) {
+            for (byte x : b) {
+                if (x == 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @Override
     public long commit(LocalDate date, List<WrittenFile> files) throws IOException {
         List<Segment> segments = SegmentPlan.segments(files);
@@ -203,10 +232,12 @@ final class PostgresWriter implements TableWriter {
         long version;
         try {
             version = log.commit(c);
-        } catch (RuntimeException | IOException e) {
-            drop(segments);                                  // nothing was committed (a lost replace, or a failure): the rows are not listed
+        } catch (LostReplace e) {
+            drop(segments);                                  // nothing was committed: the rows are not listed
             throw e;
         }
+        // any other failure (an IOException whose answer was lost) may have committed the entry: the rows stay, and if the entry is not there
+        // the sweep removes them as an abandoned load's
         if (version < 0) {
             drop(segments);                                  // nothing to list: nothing to add, or the batch was committed already
         }

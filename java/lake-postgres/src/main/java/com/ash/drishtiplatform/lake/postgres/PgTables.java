@@ -75,7 +75,7 @@ final class PgTables {
             s.setString(2, relation);
             try (ResultSet r = s.executeQuery()) {
                 while (r.next()) {
-                    if (!r.getString(1).equals(PgNames.SEGMENT)) {
+                    if (!r.getString(1).equals(PgNames.SEGMENT) && !r.getString(1).equals(PgNames.ROW)) {
                         out.put(r.getString(1), r.getString(2));
                     }
                 }
@@ -92,15 +92,18 @@ final class PgTables {
      */
     static void ensureTable(PgConnect connect, String relation, List<Column> wanted) throws IOException {
         for (Column c : wanted) {
-            if (c.name().length() > 63 || c.name().equals(PgNames.SEGMENT)) {
+            if (c.name().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 63 || PgNames.RESERVED.contains(c.name())) {
                 throw new IllegalArgumentException("column " + c.name() + " cannot be a PostgreSQL column of " + relation
-                        + (c.name().equals(PgNames.SEGMENT) ? ": " + PgNames.SEGMENT + " is the store's own" : ": its name is longer than 63 characters"));
+                        + (PgNames.RESERVED.contains(c.name()) ? ": " + c.name() + " is the store's own name" : ": its name is longer than 63 bytes in UTF-8 (PostgreSQL would cut it silently)"));
             }
         }
         try (PgConnect.Lease l = connect.lease(); Statement s = l.get().createStatement()) {
             l.get().setAutoCommit(false);
             s.execute("SELECT pg_advisory_xact_lock(hashtext('drishti-lake-ddl:" + connect.schema() + "." + relation + "'))");
-            StringBuilder sql = new StringBuilder("CREATE TABLE IF NOT EXISTS " + PgNames.q(connect.schema(), relation) + " (");
+            if (regclass(l.get(), PgNames.q(connect.schema(), relation))) {
+                l.get().commit();                                 // there already: nothing to create (and no privilege to create is needed)
+            } else {
+            StringBuilder sql = new StringBuilder("CREATE TABLE " + PgNames.q(connect.schema(), relation) + " (");
             for (int i = 0; i < wanted.size(); i++) {
                 Column c = wanted.get(i);
                 sql.append(i == 0 ? "" : ", ").append(PgNames.q(c.name())).append(' ').append(sqlType(c.type()));
@@ -108,14 +111,15 @@ final class PgTables {
                     sql.append(" NOT NULL");                    // id, business_date
                 }
                 if (i == 2) {
-                    sql.append(", ").append(PgNames.q(PgNames.SEGMENT)).append(" text NOT NULL");
+                    sql.append(", ").append(PgNames.q(PgNames.SEGMENT)).append(" text NOT NULL, ").append(PgNames.q(PgNames.ROW)).append(" bigint NOT NULL");
                 }
             }
             sql.append(") PARTITION BY LIST (business_date)");
             s.execute(sql.toString());
-            s.execute("CREATE INDEX IF NOT EXISTS " + PgNames.q(relation + "_idx") + " ON " + PgNames.q(connect.schema(), relation)
-                    + " (business_date, " + PgNames.q(PgNames.SEGMENT) + ", id)");
+            s.execute("CREATE INDEX " + PgNames.q(relation + "_idx") + " ON " + PgNames.q(connect.schema(), relation)
+                    + " (business_date, " + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW) + ")");
             l.get().commit();
+            }
         } catch (SQLException e) {
             throw new IOException("the table " + relation + " could not be created: " + e.getMessage(), e);
         }
@@ -145,13 +149,33 @@ final class PgTables {
         }
     }
 
-    /** Creates the day's partition when it is not there. */
+    /** Whether {@code quoted} names a relation (a table or index) in the database. */
+    static boolean regclass(java.sql.Connection c, String quoted) throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("SELECT to_regclass(?) IS NOT NULL")) {
+            s.setString(1, quoted);
+            try (ResultSet r = s.executeQuery()) {
+                return r.next() && r.getBoolean(1);
+            }
+        }
+    }
+
+    /**
+     * Makes the day's partition when it is not there: a table of the parent's shape made on its own, then attached, so the parent is never
+     * locked against the reads and copies that are running (a {@code CREATE TABLE ... PARTITION OF} would queue behind them and stall every
+     * later one).
+     */
     static void ensurePartition(PgConnect connect, String relation, LocalDate date) throws IOException {
+        String part = PgNames.q(connect.schema(), PgNames.partition(relation, date));
         try (PgConnect.Lease l = connect.lease(); Statement s = l.get().createStatement()) {
+            if (regclass(l.get(), part)) {
+                return;
+            }
             l.get().setAutoCommit(false);
             s.execute("SELECT pg_advisory_xact_lock(hashtext('drishti-lake-ddl:" + connect.schema() + "." + relation + "'))");
-            s.execute("CREATE TABLE IF NOT EXISTS " + PgNames.q(connect.schema(), PgNames.partition(relation, date)) + " PARTITION OF "
-                    + PgNames.q(connect.schema(), relation) + " FOR VALUES IN ('" + date + "')");
+            if (!regclass(l.get(), part)) {
+                s.execute("CREATE TABLE " + part + " (LIKE " + PgNames.q(connect.schema(), relation) + ")");
+                s.execute("ALTER TABLE " + PgNames.q(connect.schema(), relation) + " ATTACH PARTITION " + part + " FOR VALUES IN ('" + date + "')");
+            }
             l.get().commit();
         } catch (SQLException e) {
             throw new IOException("the partition of " + date + " of " + relation + " could not be created: " + e.getMessage(), e);

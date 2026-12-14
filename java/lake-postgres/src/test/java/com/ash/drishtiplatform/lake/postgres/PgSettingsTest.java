@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ash.drishtiplatform.lake.spi.TableRef;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,15 @@ class PgSettingsTest {
     }
 
     @Test
+    void aPasswordInTheUrlIsRefusedInEitherForm() {
+        for (String url : List.of("jdbc:postgresql://db/lake?user=a&password=x", "jdbc:postgresql://db/lake?PASSWORD=x", "jdbc:postgresql://a:b@db/lake")) {
+            String msg = assertThrows(IllegalArgumentException.class, () -> PgConnect.settings(given("url", url), ENV)).getMessage();
+            assertTrue(msg.contains("password-env") && !msg.contains("=x"), msg);
+        }
+        assertFalse(PgConnect.hasPassword("jdbc:postgresql://db:5432/lake?connectTimeout=5"));
+    }
+
+    @Test
     void tlsSettingsAreKeptAndAnUrlThatAlsoCarriesDriverOptionsIsRefused() {
         PgConnect.Settings s = PgConnect.settings(given("tls.enabled", "true", "tls.ca-file", "/etc/ca.pem"), ENV);
         assertEquals(Map.of("tls.enabled", "true", "tls.ca-file", "/etc/ca.pem"), s.tls());
@@ -76,7 +86,7 @@ class PgSettingsTest {
         assertEquals("risk__trade", PgNames.relation(new TableRef("postgres://h/db", "Risk", "Trade")));
         assertEquals("risk__trade_p20261201", PgNames.partition("risk__trade", java.time.LocalDate.of(2026, 12, 1)));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> PgNames.relation("risk", "trade-eod")).getMessage().contains("never changed silently"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> PgNames.relation("risk", "x".repeat(60))).getMessage().contains("54"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> PgNames.relation("risk", "x".repeat(60))).getMessage().contains("53"));
         assertEquals("\"a\"\"b\"", PgNames.q("a\"b"));
     }
 }

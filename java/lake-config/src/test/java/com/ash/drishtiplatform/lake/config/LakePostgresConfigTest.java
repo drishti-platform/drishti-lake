@@ -78,6 +78,12 @@ class LakePostgresConfigTest {
     }
 
     @Test
+    void aPasswordInTheUrlIsRefused() {
+        assertTrue(refused(with("url: jdbc:postgresql://h/db?password=x\nschema: s\n")).getMessage().contains("holds a password"));
+        assertTrue(refused(with("url: jdbc:postgresql://u:p@h/db\nschema: s\n")).getMessage().contains("holds a password"));
+    }
+
+    @Test
     void theSchemaIsExplicitAndTheUrlAndKeysAreChecked() {
         assertTrue(refused(with("url: jdbc:postgresql://h/db\n")).getMessage().contains("database.schema"));
         assertTrue(refused(with("url: jdbc:postgresql://h/db\nschema: Bad\n")).getMessage().contains("lower-case"));

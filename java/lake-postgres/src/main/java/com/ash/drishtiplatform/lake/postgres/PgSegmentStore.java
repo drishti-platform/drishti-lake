@@ -71,7 +71,7 @@ final class PgSegmentStore implements SegmentStore {
         columns.forEach(c -> sql.append(PgNames.q(c)).append(", "));
         sql.append("array_position(?::text[], ").append(PgNames.q(PgNames.SEGMENT)).append(") AS _pos FROM ")
                 .append(PgNames.q(connect.schema(), relation)).append(" WHERE business_date = ? AND ").append(PgNames.q(PgNames.SEGMENT)).append(" = ANY(?)")
-                .append(" ORDER BY ").append(sorted ? "id COLLATE \"C\", " : "").append("_pos, ctid");
+                .append(" ORDER BY ").append(sorted ? "id COLLATE \"C\", " : "").append("_pos, ").append(PgNames.q(PgNames.ROW));
         List<Segment> out = new ArrayList<>();
         int loadAt = columns.indexOf("_load_id");
         PgCopySegment sink = null;

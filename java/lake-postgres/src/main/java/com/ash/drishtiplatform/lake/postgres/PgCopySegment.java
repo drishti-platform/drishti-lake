@@ -50,6 +50,7 @@ final class PgCopySegment {
     private int n;
     private int rowStart;
     private long length;
+    private long rowNo;
     private boolean closed;
 
     /**
@@ -57,7 +58,7 @@ final class PgCopySegment {
      */
     PgCopySegment(PgConnect connect, String key, String relation, List<String> columns, SegmentPlan.Tally tally) throws IOException {
         this.tally = tally;
-        this.fields = columns.size() + 1;
+        this.fields = columns.size() + 2;
         this.path = "postgres://" + connect.schema() + "/" + relation + "#" + tally.id();
         PgConnect.Lease l = connect.lease();
         try {
@@ -68,7 +69,7 @@ final class PgCopySegment {
                 s.executeUpdate();
             }
             c.setAutoCommit(false);
-            StringBuilder sql = new StringBuilder("COPY " + PgNames.q(connect.schema(), relation) + " (" + PgNames.q(PgNames.SEGMENT));
+            StringBuilder sql = new StringBuilder("COPY " + PgNames.q(connect.schema(), relation) + " (" + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW));
             columns.forEach(x -> sql.append(", ").append(PgNames.q(x)));
             sql.append(") FROM STDIN (FORMAT binary)");
             this.copy = c.unwrap(PGConnection.class).getCopyAPI().copyIn(sql.toString());
@@ -101,6 +102,8 @@ final class PgCopySegment {
         rowStart = n;
         i16(fields);
         text(tally.id());
+        i32(8);                                                 // the row's place in the segment: the order a reader meets the rows in
+        i64(rowNo++);
     }
 
     /** Ends the row: counts it (its load id, its size, and the values of the columns a replace may slice by) and sends the buffer when it is large. */

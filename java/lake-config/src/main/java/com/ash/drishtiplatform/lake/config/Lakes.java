@@ -515,6 +515,9 @@ public final class Lakes {
             }
         }
         String url = db.getOrDefault("url", "");
+        if (url.toLowerCase(java.util.Locale.ROOT).matches("(?s).*[?&;]password=.*") || url.replaceFirst("^jdbc:postgresql://", "").split("[/?]", 2)[0].contains("@")) {
+            throw new IllegalArgumentException(where + ": database.url holds a password: a secret is never written in a url; give password-env or password: ${VARIABLE}");
+        }
         if (!url.startsWith("jdbc:postgresql://")) {
             throw new IllegalArgumentException(where + ": database.url: a jdbc:postgresql://host:port/database url (got " + (url.isEmpty() ? "nothing" : url) + ")");
         }

@@ -84,6 +84,8 @@ public final class PostgresStore implements TableStore {
 
     private final PgConnect connect;
     private final Duration minRetention;
+    /** Wraps each table's log backend (tests only: the identity in production). */
+    private java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> backends = b -> b;
     private final Map<String, SegmentLog> logs = new ConcurrentHashMap<>();
 
     private PostgresStore(PgConnect connect, Duration minRetention) {
@@ -99,6 +101,12 @@ public final class PostgresStore implements TableStore {
     /** As {@link #create}, with a shorter minimum retention than a production site would keep (tests only). */
     static PostgresStore createForTest(PgConnect connect, Duration minRetention) {
         return new PostgresStore(connect, minRetention);
+    }
+
+    /** This store with its log backends wrapped (tests only: a backend that fails after it committed). */
+    PostgresStore wrapBackends(java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> wrap) {
+        this.backends = wrap;
+        return this;
     }
 
     public PgConnect connect() {
@@ -118,7 +126,7 @@ public final class PostgresStore implements TableStore {
     // ---- the log of a table
 
     SegmentLog log(TableRef table) {
-        return logs.computeIfAbsent(PgNames.key(table), k -> new SegmentLog(k, new PgLogBackend(connect, k)));
+        return logs.computeIfAbsent(PgNames.key(table), k -> new SegmentLog(k, backends.apply(new PgLogBackend(connect, k))));
     }
 
     PgSegmentStore segmentStore(TableRef table) {

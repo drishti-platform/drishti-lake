@@ -117,19 +117,34 @@ public final class PgLogBackend implements LogBackend {
         }
     }
 
-    /** Creates the schema, the log and the segment registry when they are not there (safe from several writers at once). */
+    /** Creates the schema, the log and the segment registry when they are not there (safe from several writers at once; what exists is left alone). */
     static void ensureInfrastructure(PgConnect connect) throws IOException {
         try (PgConnect.Lease lease = connect.lease(); Statement s = lease.get().createStatement()) {
             lease.get().setAutoCommit(false);
             s.execute("SELECT pg_advisory_xact_lock(hashtext('drishti-lake-ddl:" + connect.schema() + "'))");
-            s.execute("CREATE SCHEMA IF NOT EXISTS " + PgNames.q(connect.schema()));
-            s.execute("CREATE TABLE IF NOT EXISTS " + PgNames.q(connect.schema(), PgNames.LOG)
-                    + " (tbl text NOT NULL, version bigint NOT NULL, entry text NOT NULL, PRIMARY KEY (tbl, version))");
-            s.execute("CREATE TABLE IF NOT EXISTS " + PgNames.q(connect.schema(), PgNames.SEGMENTS)
-                    + " (tbl text NOT NULL, id text NOT NULL, written_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tbl, id))");
+            if (!exists(lease.get(), "SELECT to_regnamespace(?) IS NOT NULL", PgNames.q(connect.schema()))) {
+                s.execute("CREATE SCHEMA " + PgNames.q(connect.schema()));
+            }
+            if (!PgTables.regclass(lease.get(), PgNames.q(connect.schema(), PgNames.LOG))) {
+                s.execute("CREATE TABLE " + PgNames.q(connect.schema(), PgNames.LOG)
+                        + " (tbl text NOT NULL, version bigint NOT NULL, entry text NOT NULL, PRIMARY KEY (tbl, version))");
+            }
+            if (!PgTables.regclass(lease.get(), PgNames.q(connect.schema(), PgNames.SEGMENTS))) {
+                s.execute("CREATE TABLE " + PgNames.q(connect.schema(), PgNames.SEGMENTS)
+                        + " (tbl text NOT NULL, id text NOT NULL, written_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tbl, id))");
+            }
             lease.get().commit();
         } catch (SQLException e) {
             throw new IOException("the schema " + connect.schema() + " could not be prepared: " + e.getMessage(), e);
+        }
+    }
+
+    private static boolean exists(Connection c, String sql, String arg) throws SQLException {
+        try (PreparedStatement s = c.prepareStatement(sql)) {
+            s.setString(1, arg);
+            try (ResultSet r = s.executeQuery()) {
+                return r.next() && r.getBoolean(1);
+            }
         }
     }
 }

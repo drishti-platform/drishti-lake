@@ -34,6 +34,12 @@ final class PgNames {
     private PgNames() {
     }
 
+    /** The names the store reserves for its own columns: a data column may not be called any of them (nor {@code _pos}, which the rewrite uses). */
+    static final java.util.Set<String> RESERVED = java.util.Set.of("_segment", "_row", "_pos");
+
+    /** The column that numbers a segment's rows in the order they were written (a reader meets them in it: never the physical order). */
+    static final String ROW = "_row";
+
     /** The identifier, quoted. */
     static String q(String name) {
         return "\"" + name.replace("\"", "\"\"") + "\"";
@@ -44,16 +50,16 @@ final class PgNames {
         return q(schema) + "." + q(name);
     }
 
-    /** The relation of a table: its domain and name joined by two underscores (the whole name at most 54 characters, lower case: its index and day partitions add a suffix). */
+    /** The relation of a table: its domain and name joined by two underscores (the whole name at most 53 characters, lower case: its index and day partitions add a suffix). */
     static String relation(TableRef table) {
         return relation(table.domain(), table.table());
     }
 
     static String relation(String domain, String table) {
         String r = (domain + "__" + table).toLowerCase(java.util.Locale.ROOT);
-        if (!PgConnect.NAME.matcher(r).matches() || r.length() > 54) {
+        if (!PgConnect.NAME.matcher(r).matches() || r.length() > 53) {
             throw new IllegalArgumentException("table " + domain + "/" + table + " has no PostgreSQL name: " + r + " is not lower-case letters, digits and "
-                    + "underscores, from a letter or underscore, up to 54 characters (a table name is never changed silently: rename the table in the lake file)");
+                    + "underscores, from a letter or underscore, up to 53 characters (a table name is never changed silently: rename the table in the lake file)");
         }
         return r;
     }
@@ -67,7 +73,7 @@ final class PgNames {
     static String partition(String relation, LocalDate date) {
         String p = relation + "_p" + date.toString().replace("-", "");
         if (p.length() > 63) {
-            throw new IllegalArgumentException("the table name " + relation + " is too long for its day partitions (at most 54 characters)");
+            throw new IllegalArgumentException("the table name " + relation + " is too long for its day partitions (at most 53 characters)");
         }
         return p;
     }

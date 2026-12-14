@@ -101,6 +101,9 @@ public final class PgConnect implements AutoCloseable {
     /** The settings of a lake's {@code database:} block (flat keys, {@code tls.enabled}), refused in words when one is missing or wrong. */
     public static Settings settings(Map<String, String> given, Function<String, String> env) {
         String url = text(given, "url");
+        if (hasPassword(url)) {
+            throw new IllegalArgumentException("database.url holds a password: a secret is never written in a url; give password-env (the NAME of an environment variable)");
+        }
         if (url.isEmpty() || !url.startsWith("jdbc:postgresql:")) {
             throw new IllegalArgumentException("database.url: a jdbc:postgresql://host:port/database url (got " + (url.isEmpty() ? "nothing" : url) + ")");
         }
@@ -148,6 +151,15 @@ public final class PgConnect implements AutoCloseable {
         return settings.schema();
     }
 
+    /** Whether a url carries a password ({@code ?password=...} or {@code user:password@host}): refused, so no url ever printed holds one. */
+    public static boolean hasPassword(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        int q = lower.indexOf('?');
+        int slash = lower.indexOf('/', lower.indexOf("//") + 2);
+        String authority = lower.substring(Math.max(0, lower.indexOf("//") + 2), slash < 0 ? lower.length() : q >= 0 && q < slash ? q : slash);
+        return lower.matches("(?s).*[?&;]password=.*") || authority.contains("@");
+    }
+
     private static String text(Map<String, String> m, String k) {
         String v = m.get(k);
         return v == null ? "" : v.strip();
@@ -188,7 +200,15 @@ public final class PgConnect implements AutoCloseable {
                 }
                 c = idle.poll();
             }
-            if (c == null || c.isClosed()) {
+            if (c != null && !c.isValid(2)) {                  // the database restarted, or dropped the connection while it idled
+                try {
+                    c.close();
+                } catch (SQLException ignored) {
+                    // gone already
+                }
+                c = null;
+            }
+            if (c == null) {
                 c = DriverManager.getConnection(settings.url(), properties);
             }
             c.setAutoCommit(true);
