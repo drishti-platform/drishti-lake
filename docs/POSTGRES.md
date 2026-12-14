@@ -112,6 +112,13 @@ so the version Drishti reports is the one to pass. **Whether the `delta_scan` wr
 stated by the pg_duckdb functions page (it shows `delta_scan(path TEXT)` only): try it in the run below, and if it is refused, use
 Drishti's `AsOf` read.** Time travel reaches back only as far as Drishti's vacuum horizon (`lake maintain --vacuum-hours`, the table's retention floor).
 
+### The version as one relation (aggregate pushdown)
+
+An engine that wants PostgreSQL to aggregate a table's rows takes `PgPushdown.of(snapshot)`: a table expression (`from()`) over exactly the
+rows a reader of that version sees, the live segments less the rows an older load shadowed, with the id and every promoted text column
+exposed in `COLLATE "C"`. The caller binds its own values (a text with a 0x00 byte, which no row holds, is bound as a stand-in that
+equals nothing) and runs on a connection of the lake's read pool (`with`). The relation is built for one version: a new load makes a new one.
+
 ## Iceberg lake
 
 Per storage parity the same page works for an Iceberg lake. Install the extension and scan with `iceberg_scan` (functions page, with its named

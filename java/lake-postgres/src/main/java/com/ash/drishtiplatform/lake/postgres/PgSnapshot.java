@@ -115,6 +115,32 @@ final class PgSnapshot implements TableSnapshot {
         }
     }
 
+    /** This version as one SQL relation ({@link PgPushdown}). */
+    PgPushdown pushdown() {
+        return pushdown(PgPushdown.MAX_LISTED);
+    }
+
+    /** As {@link #pushdown()}, listing at most {@code maxListed} shadowed rows (more: a window finds the newest copies). */
+    PgPushdown pushdown(long maxListed) {
+        Map<String, Set<Long>> dead = new java.util.HashMap<>();
+        long listed = 0;
+        try {
+            for (LocalDate d : snap.dates()) {
+                List<Segment> segs = snap.segments(d);
+                if (!severalLoads(segs)) {
+                    continue;                                     // one load: no id twice, nothing shadowed
+                }
+                for (Map.Entry<String, Set<Long>> e : shadow(d).rows().entrySet()) {
+                    dead.computeIfAbsent(e.getKey(), k -> new java.util.HashSet<>()).addAll(e.getValue());
+                    listed += e.getValue().size();
+                }
+            }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return new PgPushdown(lake.connect, table(), snap, columns, promoted, listed <= maxListed ? dead : null);
+    }
+
     private String table() {
         return PgNames.q(lake.connect.schema(), relation);
     }
@@ -309,7 +335,7 @@ final class PgSnapshot implements TableSnapshot {
     }
 
     /** Whether the segments come from more than one load (the only way a date holds an id twice). A segment without its loads counted counts as unknown: yes. */
-    private static boolean severalLoads(List<Segment> segs) {
+    static boolean severalLoads(List<Segment> segs) {
         Set<String> loads = new java.util.HashSet<>();
         for (Segment s : segs) {
             if (s.loadRows().isEmpty()) {

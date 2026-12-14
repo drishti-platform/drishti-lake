@@ -351,6 +351,39 @@ class PostgresReadContainerTest {
     }
 
     @Test
+    void theSnapshotIsOneSqlRelationOfTheRowsAReaderSees() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("b", "L1"), row("B", "L1"), row("a", "L1"), row("Z", "L1"));
+        load(fx.store, spec("trade", true, "L2"), D1, row("a", "L2"), row("c", "L2"));
+        TableSnapshot s = latest("trade");
+        PgSnapshot snapshot = (PgSnapshot) s;
+        IdMap m = s.ids(D1);
+        List<String> reader = new ArrayList<>();
+        for (int i = 0; i < m.size(); i++) {
+            reader.add(m.id(i));
+        }
+        for (PgPushdown p : List.of(PgPushdown.of(s).orElseThrow(), snapshot.pushdown(0))) {      // the shadowed rows listed, and found by a window
+            List<String> sql = new ArrayList<>();
+            p.with(c -> {
+                try (var st = c.createStatement(); var r = st.executeQuery("SELECT " + p.idColumn() + " FROM " + p.from() + " ORDER BY " + p.idColumn())) {
+                    while (r.next()) {
+                        sql.add(r.getString(1));
+                    }
+                }
+                return null;
+            });
+            assertEquals(reader, sql);                       // one copy of "a", in byte order (upper case first)
+            p.with(c -> {
+                try (var st = c.createStatement(); var r = st.executeQuery("SELECT count(*) FROM " + p.from() + " WHERE " + p.idColumn() + " < 'a'")) {
+                    r.next();
+                    assertEquals(2L, r.getLong(1));          // B and Z sort before a in bytes
+                }
+                return null;
+            });
+        }
+        assertTrue(PgPushdown.of(s).isPresent());
+    }
+
+    @Test
     void oneLoadCutIntoSegmentsAndTwoLoadsAreBothReadRight() throws Exception {
         var s = spec("trade", false, null, Map.of(), List.of("desk"), List.of(), List.of(), "L1");
         load(fx.store, s, D1, row("a", "L1").part("A"), row("b", "L1").part("B"), row("c", "L1").part("C"));
