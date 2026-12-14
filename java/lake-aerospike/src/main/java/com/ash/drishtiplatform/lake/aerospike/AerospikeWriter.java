@@ -104,6 +104,17 @@ final class AerospikeWriter implements TableWriter {
             }
             columns = Columns.of(cols);
         }
+        // the columns are bins by position. A table that exists gets this load's new columns reserved in the log before the first row, so a
+        // writer adding other columns at the same time gets other positions; the positions are the log's columns as they stand. A new table
+        // has no entry to put them in without making a version of its own: its first commit places them, and a commit that finds another
+        // writer placed other columns first fails before anything is listed (SegmentLog#commitPositional).
+        if (before != null) {
+            Map<String, String> wantedTypes = new LinkedHashMap<>();
+            columns.all().forEach(col -> wantedTypes.put(col.name(), col.type().name()));
+            List<Column> placed = new ArrayList<>();
+            log.ensureColumns(wantedTypes, spec.properties()).forEach((n, t) -> placed.add(new Column(n, ColumnType.valueOf(t))));
+            columns = Columns.of(placed);
+        }
         kind = new char[columns.size()];
         index = new int[columns.size()];
         for (int i = 3; i < columns.size(); i++) {
@@ -206,8 +217,8 @@ final class AerospikeWriter implements TableWriter {
                 !append && spec.partitionsOnly(), base, columnTypes, spec.properties());
         long version;
         try {
-            version = log.commit(c);
-        } catch (LostReplace e) {
+            version = log.commitPositional(c);
+        } catch (LostReplace | SegmentLog.ColumnsMoved e) {
             drop(segments);                                  // nothing was committed: the rows are not listed
             throw e;
         }

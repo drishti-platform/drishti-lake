@@ -162,13 +162,13 @@ public final class AerospikeStore implements TableStore {
 
     /** Every table of the namespace ({@code <domain>/<table>}), sorted. */
     public List<String> tables() throws IOException {
-        Set<String> out = new TreeSet<>();
+        Set<String> out = ConcurrentHashMap.newKeySet();                // a scan calls back from several threads on a cluster
         try {
             connect.client().scanAll(new com.aerospike.client.policy.ScanPolicy(), connect.namespace(), AsNames.LOG, (key, record) -> out.add(record.getString("t")), "t");
         } catch (com.aerospike.client.AerospikeException e) {
             throw new IOException("the tables of " + connect.describe() + " are not readable: " + e.getMessage(), e);
         }
-        return new ArrayList<>(out);
+        return new ArrayList<>(new TreeSet<>(out));
     }
 
     /** The tables of one domain of the namespace (their names under it), sorted. */

@@ -371,6 +371,27 @@ public final class SegmentLog {
     }
 
     /**
+     * Makes sure the table's columns include {@code wanted}: the columns that are not there yet are added after the existing ones, in one
+     * entry of their own (nothing else changes), and the columns of the table as they stand then are returned. A store whose rows are
+     * positional (the bins of an Aerospike record) calls it before its first row, so two writers adding different columns at once get
+     * different positions, never the same one. No entry is written when every wanted column is there.
+     */
+    public Map<String, String> ensureColumns(Map<String, String> wanted, Map<String, String> properties) throws IOException {
+        while (true) {
+            long head = refresh();
+            Snapshot now = latest();
+            Map<String, String> out = merged(now.columns(), wanted);
+            if (out == null) {
+                return now.columns();
+            }
+            LogEntry e = new LogEntry(head + 1, stamp(head), "schema", List.of(), List.of(), null, List.of(), List.of(), out, head < 0 ? properties : null);
+            if (backend.append(head, e)) {
+                return out;
+            }
+        }
+    }
+
+    /**
      * Commits one date. A replace commits only when no entry after {@code base} changed the date (for a slice: the slice); otherwise
      * nothing is committed and {@link LostReplace} is thrown. An append is retried on every lost race, so appends at once all land; one
      * whose batch was committed for the date is not committed again.
@@ -378,6 +399,28 @@ public final class SegmentLog {
      * @return the version of the entry; -1 when nothing was committed (nothing to add, nothing to take out, or a batch already in)
      */
     public long commit(Commit c) throws IOException {
+        return commit(c, false);
+    }
+
+    /**
+     * As {@link #commit(Commit)}, for a store whose rows are positional: the commit fails, before anything is written, when the columns of
+     * the log, as they stand at the head it would append to, do not place the commit's columns at the positions they had when the rows were
+     * written (another writer added a column there first). The segments are not listed; the caller drops them and the load is run again.
+     */
+    public long commitPositional(Commit c) throws IOException {
+        return commit(c, true);
+    }
+
+    /** A positional commit found the columns of the log placed otherwise than its rows were written (see {@link #commitPositional}); nothing was committed. */
+    public static final class ColumnsMoved extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        ColumnsMoved(String message) {
+            super(message);
+        }
+    }
+
+    private long commit(Commit c, boolean positional) throws IOException {
         boolean replace = c.op().equals("replace");
         if (!replace && !c.op().equals("append")) {
             throw new IllegalArgumentException("a commit is a replace or an append, not " + c.op());
@@ -393,6 +436,16 @@ public final class SegmentLog {
             Snapshot now = latest();
             List<String> removed = replace ? takenOut(now, c) : List.of();
             Map<String, String> columns = merged(now.columns(), c.columns());
+            if (positional && c.columns() != null) {
+                List<String> placed = new ArrayList<>((columns == null ? now.columns() : columns).keySet());
+                int at = 0;
+                for (String name : c.columns().keySet()) {
+                    if (placed.indexOf(name) != at++) {
+                        throw new ColumnsMoved(table + ": the columns of the table changed while this load ran (" + name + " is not at the position its rows were written at): "
+                                + "nothing was committed; run the load again");
+                    }
+                }
+            }
             if (c.added().isEmpty() && removed.isEmpty()) {
                 if (columns != null) {
                     declare(columns, c.properties());

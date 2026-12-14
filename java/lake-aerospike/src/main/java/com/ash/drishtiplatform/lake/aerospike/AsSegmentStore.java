@@ -17,8 +17,11 @@ package com.ash.drishtiplatform.lake.aerospike;
 
 import com.aerospike.client.AerospikeException;
 import com.aerospike.client.IAerospikeClient;
+import com.aerospike.client.BatchRecord;
+import com.aerospike.client.BatchResults;
 import com.aerospike.client.Key;
 import com.aerospike.client.Record;
+import com.aerospike.client.ResultCode;
 import com.aerospike.client.policy.BatchDeletePolicy;
 import com.aerospike.client.policy.BatchPolicy;
 import com.aerospike.client.policy.ScanPolicy;
@@ -189,12 +192,19 @@ final class AsSegmentStore implements SegmentStore {
             BatchPolicy bp = new BatchPolicy(c.getBatchPolicyDefault());
             BatchDeletePolicy dp = new BatchDeletePolicy();
             for (int at = 0; at < keys.size(); at += 1000) {
-                c.delete(bp, dp, keys.subList(at, Math.min(keys.size(), at + 1000)).toArray(new Key[0]));
+                BatchResults res = c.delete(bp, dp, keys.subList(at, Math.min(keys.size(), at + 1000)).toArray(new Key[0]));
+                for (BatchRecord r : res.records) {
+                    if (r.resultCode != ResultCode.OK && r.resultCode != ResultCode.KEY_NOT_FOUND_ERROR) {
+                        // the directory is kept: the next sweep still finds the rows that were not deleted
+                        throw new IOException(tbl + ": the rows of segment " + id + " were not all deleted (" + ResultCode.getResultString(r.resultCode)
+                                + "): the segment stays registered and the next sweep tries again");
+                    }
+                }
             }
-            for (int n = 0; n < chunks; n++) {
+            for (int n = chunks - 1; n >= 0; n--) {              // the highest first: a crash between two leaves the lower ones for the next sweep to find
                 c.delete(null, new Key(ns, set, AsNames.directory(id, n)));
             }
-            c.delete(null, new Key(ns, AsNames.SEGMENTS, tbl + "|" + id));
+            c.delete(null, new Key(ns, AsNames.SEGMENTS, tbl + "|" + id));      // the registry last: while it is there the sweep knows the segment
         } catch (AerospikeException e) {
             throw new IOException(tbl + ": the rows of segment " + id + " were not deleted: " + e.getMessage(), e);
         }
@@ -202,7 +212,7 @@ final class AsSegmentStore implements SegmentStore {
 
     @Override
     public Map<String, Instant> listSegments() throws IOException {
-        Map<String, Instant> out = new LinkedHashMap<>();
+        Map<String, Instant> out = new java.util.concurrent.ConcurrentHashMap<>();     // a scan calls back from several threads on a cluster
         try {
             connect.client().scanAll(new ScanPolicy(), connect.namespace(), AsNames.SEGMENTS, (key, record) -> {
                 if (tbl.equals(record.getString("t"))) {
@@ -212,7 +222,6 @@ final class AsSegmentStore implements SegmentStore {
         } catch (AerospikeException e) {
             throw new IOException(tbl + ": the segment registry is not readable: " + e.getMessage(), e);
         }
-        Map<String, Instant> sorted = new java.util.TreeMap<>(out);
-        return new LinkedHashMap<>(sorted);
+        return new LinkedHashMap<>(new java.util.TreeMap<>(out));
     }
 }

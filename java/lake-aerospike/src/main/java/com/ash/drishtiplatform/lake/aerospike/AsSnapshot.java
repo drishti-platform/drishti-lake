@@ -73,8 +73,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class AsSnapshot implements TableSnapshot {
 
-    /** Rows per batch get holding only small values (numbers, short texts). */
-    private static final int FETCH = 2000;
+    /** Rows per batch get holding only small values (numbers, short texts): at most 500 keys a batch. */
+    private static final int FETCH = 500;
     /** Rows per batch get when a document or a vector is read: a row may be kilobytes, so the batch stays small. */
     private static final int FETCH_WIDE = 100;
     /** The most ids the per-segment id indexes of {@link #document} keep, all segments together. */
