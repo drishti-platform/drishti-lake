@@ -213,6 +213,9 @@ def of(tree: dict) -> LoadConfig:
             _agree(e, "path", path, e["location"])
         if e.get("properties") or (e.get("maintenance") or {}).get("checkpoint-interval"):
             raise ConfigError(f"target.lake {lake}: table {e['name']} sets table properties; {JAVA}")
+    if fmt == "postgres":
+        raise ConfigError("target.format postgres: a PostgreSQL lake is written by the Java loader only (its connection, transactions and "
+                          f"segment log are the store's); the Python path writes Delta tables; {JAVA}")
     if fmt != "delta":
         raise ConfigError(f"target.format {fmt}: the Python path writes Delta tables; {JAVA}")
     if e is None and path is None:

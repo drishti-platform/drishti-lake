@@ -110,7 +110,7 @@ file names the table) gives the connection; without it the settings `postgres.us
 complete the root. A text value with a 0x00 byte (which PostgreSQL cannot store) is a counted reject of its row, with its reason in the summary; the other rows load. The
 Python path writes Delta tables only and refuses a postgres target in words. `lake undo`, `lake delete`, `lake retention` and `lake maintain` work on a postgres lake as on
 the others: `--relayout` writes a date again as readers see it (the newest load's copies, sorted by id, one segment a partition), `--compact` packs small segments, and
-`--vacuum-hours` is the sweep (at least 24 hours); `--checkpoint` has nothing to do (the log keeps its entries).
+`--vacuum-hours` is the sweep (at least 24 hours); `--checkpoint` writes a checkpoint entry into the table's log (the table as it stands, with the time of its first entry): a process opening the table reads the log from it, so opening a table does not slow down as its log grows; history, time travel from before it and the sweep read the older entries when they are asked for, and the table's identity is the same.
 
 **Reading a postgres lake.** The read API (`LakeReader`, the same as for Delta and Iceberg) answers from the table's log: a snapshot takes the log
 at a version first and then reads only the segments that version lists (`business_date` and `_segment`), so rows of a load that has not committed

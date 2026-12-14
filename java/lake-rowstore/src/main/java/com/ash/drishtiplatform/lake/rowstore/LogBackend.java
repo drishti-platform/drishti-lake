@@ -32,4 +32,17 @@ public interface LogBackend {
 
     /** The entries numbered {@code from} and up, oldest first. */
     List<LogEntry> entries(long from) throws IOException;
+
+    /**
+     * The version of the newest {@code checkpoint} entry the backend knows, -1 for none (the default: a backend that keeps no pointer is read
+     * from the first entry). A pointer may lag behind the log (it is written after the entry) or name nothing: the reader checks the entry
+     * it reads first is a checkpoint and otherwise reads from 0.
+     */
+    default long checkpoint() throws IOException {
+        return -1;
+    }
+
+    /** Records that entry {@code version} is a checkpoint (after it was appended); the default keeps nothing. */
+    default void checkpointed(long version) throws IOException {
+    }
 }

@@ -34,13 +34,21 @@ import java.util.Map;
  * in order) and a new table's {@code properties}; the others leave them null. An entry never changes after it is committed.
  *
  * @param op  {@code replace}, {@code append}, {@code delete}, {@code undo}, {@code rewrite}, {@code schema} (columns and properties only) or
- *            {@code sweep} (the cut: no segment changes)
+ *            {@code sweep} (the cut: no segment changes) or
+ *            {@code checkpoint} (the table as it stands: every live segment in {@code added}, its columns and properties; nothing changes)
  * @param cut the version a {@code sweep} cut at: versions before it are no longer held and their segments may be gone (-1 for any other op)
+ * @param origin for a {@code checkpoint}: the time of the table's first entry, which a log read from the checkpoint no longer holds (-1 for any other op)
  */
 public record LogEntry(long version, long at, String op, List<LocalDate> dates, List<String> loads, String batch, List<Segment> added,
-        List<String> removed, Map<String, String> columns, Map<String, String> properties, long cut) {
+        List<String> removed, Map<String, String> columns, Map<String, String> properties, long cut, long origin) {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** An entry that is not a checkpoint. */
+    public LogEntry(long version, long at, String op, List<LocalDate> dates, List<String> loads, String batch, List<Segment> added,
+            List<String> removed, Map<String, String> columns, Map<String, String> properties, long cut) {
+        this(version, at, op, dates, loads, batch, added, removed, columns, properties, cut, -1);
+    }
 
     /** An entry that is not a sweep. */
     public LogEntry(long version, long at, String op, List<LocalDate> dates, List<String> loads, String batch, List<Segment> added,
@@ -72,6 +80,9 @@ public record LogEntry(long version, long at, String op, List<LocalDate> dates, 
             loads.forEach(l::add);
             if (cut >= 0) {
                 o.put("cut", cut);
+            }
+            if (origin >= 0) {
+                o.put("origin", origin);
             }
             if (batch != null) {
                 o.put("batch", batch);
@@ -131,7 +142,7 @@ public record LogEntry(long version, long at, String op, List<LocalDate> dates, 
             o.path("removed").forEach(n -> removed.add(n.asText()));
             return new LogEntry(o.path("version").asLong(), o.path("at").asLong(), o.path("op").asText(), dates, loads,
                     o.hasNonNull("batch") ? o.get("batch").asText() : null, added, removed, map(o.get("columns")), map(o.get("properties")),
-                    o.path("cut").asLong(-1));
+                    o.path("cut").asLong(-1), o.path("origin").asLong(-1));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("a log entry is not readable: " + e.getMessage(), e);
         }

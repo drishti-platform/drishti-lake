@@ -232,6 +232,11 @@ public final class PgLakes implements TableStore {
         return store(runtime, table).compact(table, targetBytes, dryRun);
     }
 
+    /** {@link PostgresStore#checkpoint}. */
+    public long checkpoint(LakeRuntime runtime, TableRef table) throws IOException {
+        return store(runtime, table).checkpoint(table);
+    }
+
     /** The sweep with a retention of {@code hours} (at least the store's minimum): {@code hours}, the segments dropped and the orphans. */
     public Map<String, Object> vacuum(LakeRuntime runtime, TableRef table, long hours, boolean dryRun) throws IOException {
         if (hours < 0) {

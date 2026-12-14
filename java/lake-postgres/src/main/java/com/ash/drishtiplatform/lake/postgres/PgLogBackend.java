@@ -108,6 +108,44 @@ public final class PgLogBackend implements LogBackend {
         return out;
     }
 
+    @Override
+    public long checkpoint() throws IOException {
+        String pointers = PgNames.q(connect.schema(), PgNames.CHECKPOINTS);
+        try (PgConnect.Lease lease = connect.lease()) {
+            if (!PgTables.regclass(lease.get(), pointers)) {
+                return -1;
+            }
+            try (PreparedStatement s = lease.get().prepareStatement("SELECT version FROM " + pointers + " WHERE tbl = ?")) {
+                s.setString(1, tbl);
+                try (ResultSet r = s.executeQuery()) {
+                    return r.next() ? r.getLong(1) : -1;
+                }
+            }
+        } catch (SQLException e) {
+            throw new IOException(tbl + ": the checkpoint pointer is not readable: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void checkpointed(long version) throws IOException {
+        String pointers = PgNames.q(connect.schema(), PgNames.CHECKPOINTS);
+        try (PgConnect.Lease lease = connect.lease()) {
+            Connection c = lease.get();
+            c.setAutoCommit(true);
+            if (!PgTables.regclass(c, pointers)) {
+                ensureInfrastructure(connect);
+            }
+            try (PreparedStatement s = c.prepareStatement("INSERT INTO " + pointers + " (tbl, version) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET version = GREATEST("
+                    + pointers + ".version, EXCLUDED.version)")) {
+                s.setString(1, tbl);
+                s.setLong(2, version);
+                s.executeUpdate();
+            }
+        } catch (SQLException e) {
+            throw new IOException(tbl + ": the checkpoint pointer was not written: " + e.getMessage(), e);
+        }
+    }
+
     private boolean exists(Connection c) throws SQLException {
         try (PreparedStatement s = c.prepareStatement("SELECT to_regclass(?) IS NOT NULL")) {
             s.setString(1, log);
@@ -175,6 +213,9 @@ public final class PgLogBackend implements LogBackend {
             if (!PgTables.regclass(lease.get(), PgNames.q(connect.schema(), PgNames.SEGMENTS))) {
                 s.execute("CREATE TABLE " + PgNames.q(connect.schema(), PgNames.SEGMENTS)
                         + " (tbl text NOT NULL, id text NOT NULL, written_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tbl, id))");
+            }
+            if (!PgTables.regclass(lease.get(), PgNames.q(connect.schema(), PgNames.CHECKPOINTS))) {
+                s.execute("CREATE TABLE " + PgNames.q(connect.schema(), PgNames.CHECKPOINTS) + " (tbl text NOT NULL PRIMARY KEY, version bigint NOT NULL)");
             }
             lease.get().commit();
         } catch (SQLException e) {

@@ -387,6 +387,41 @@ class PostgresReadContainerTest {
     }
 
     @Test
+    void aCheckpointKeepsTheIdentityAndTimeTravelAndAnotherProcessReadsFromIt() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            load(fx.store, spec("trade", true, "L" + i), i % 2 == 0 ? D1 : D2, row("id" + i, "L" + i));
+        }
+        var before = lake.table("trade").identity();
+        var ref = fx.table("trade");
+        assertEquals(4, fx.store.checkpoint(ref));
+        assertEquals(-1, fx.store.checkpoint(ref), "nothing since: nothing written");
+        load(fx.store, spec("trade", true, "L9"), D1, row("last", "L9"));
+        assertEquals(List.of("id0", "id2", "last"), List.copyOf(rowsOf(fx.another(), "trade", D1)));
+        PostgresStore other = fx.another();                                  // another process: its log is read from the checkpoint
+        try (var otherLake = other.open(PgFixture.RUNTIME, LakeAddress.of(PgFixture.ROOT, "risk"))) {
+            assertEquals(before, otherLake.table("trade").identity(), "the identity time is the first entry's, whatever the checkpoint");
+            TableSnapshot head = otherLake.table("trade").snapshot(AsOf.LATEST).orElseThrow();
+            assertEquals(5, head.version());
+            TableSnapshot old = otherLake.table("trade").snapshot(AsOf.version(1)).orElseThrow();
+            assertEquals(1, old.version());
+            assertEquals(List.of("id0"), List.of(old.ids(D1).id(0)));
+            assertEquals(6, otherLake.table("trade").versions().size());
+        }
+        assertEquals(before, lake.table("trade").identity());
+    }
+
+    List<String> rowsOf(PostgresStore s, String table, LocalDate date) throws Exception {
+        try (var l = s.open(PgFixture.RUNTIME, LakeAddress.of(PgFixture.ROOT, "risk"))) {
+            IdMap m = l.table(table).snapshot(AsOf.LATEST).orElseThrow().ids(date);
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < m.size(); i++) {
+                out.add(m.id(i));
+            }
+            return out;
+        }
+    }
+
+    @Test
     void aTableOfAnotherEngineIsNotReadAsAShapedTable() {
         assertThrows(UnsupportedOperationException.class, () -> lake.foreign("x", null));
     }

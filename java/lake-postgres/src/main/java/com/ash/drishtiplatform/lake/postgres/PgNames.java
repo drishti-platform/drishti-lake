@@ -26,6 +26,9 @@ final class PgNames {
 
     /** The table that holds every table's log entries ({@code <schema>._lake_log}). */
     static final String LOG = "_lake_log";
+
+    /** The pointer to each table's newest checkpoint entry ({@code <schema>._lake_checkpoints}: {@code tbl}, {@code version}); advisory, the log is the truth. */
+    static final String CHECKPOINTS = "_lake_checkpoints";
     /** The table that holds every table's segment registry ({@code <schema>._lake_segments}). */
     static final String SEGMENTS = "_lake_segments";
     /** The column that tags each row with its segment. */

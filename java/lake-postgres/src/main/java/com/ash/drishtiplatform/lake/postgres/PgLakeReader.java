@@ -183,12 +183,12 @@ final class PgLakeReader implements LakeReader {
         public synchronized TableIdentity identity() throws IOException {
             if (identity == null) {
                 TableRef ref = ref(name);
-                List<TableCommit> all = store.log(ref).history(Integer.MAX_VALUE);
+                long first = store.log(ref).origin();                 // the time of the table's first entry: kept by a checkpoint
                 String where = ref.location();
-                if (all.isEmpty()) {                                  // not committed yet: nothing to keep, the first commit gives the identity
+                if (first < 0) {                                      // not committed yet: nothing to keep, the first commit gives the identity
                     return new TableIdentity("location", connect.settings().url() + "/" + connect.schema() + ":" + where, where);
                 }
-                identity = new TableIdentity(PostgresStore.FORMAT, PgNames.key(ref) + "@" + all.get(all.size() - 1).committed().toEpochMilli(), where);
+                identity = new TableIdentity(PostgresStore.FORMAT, PgNames.key(ref) + "@" + first, where);
             }
             return identity;
         }

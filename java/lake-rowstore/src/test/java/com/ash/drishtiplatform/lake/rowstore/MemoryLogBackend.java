@@ -22,6 +22,9 @@ import java.util.List;
 final class MemoryLogBackend implements LogBackend {
 
     private final List<String> entries = new ArrayList<>();
+    private long pointer = -1;
+    /** The entries handed out so far (a test's measure of what a process read). */
+    long read;
 
     @Override
     public synchronized boolean append(long expectedHead, LogEntry entry) {
@@ -38,6 +41,17 @@ final class MemoryLogBackend implements LogBackend {
         for (int i = (int) from; i < entries.size(); i++) {
             out.add(LogEntry.fromJson(entries.get(i)));
         }
+        read += out.size();
         return out;
+    }
+
+    @Override
+    public synchronized long checkpoint() {
+        return pointer;
+    }
+
+    @Override
+    public synchronized void checkpointed(long version) {
+        pointer = Math.max(pointer, version);
     }
 }

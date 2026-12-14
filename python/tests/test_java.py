@@ -87,3 +87,10 @@ def test_the_command_line_lists_the_tools(capsys):
     assert main(["--help"]) == 0
     assert "undo|retention|check|maintain|lakes" in capsys.readouterr().out
     assert main(["nope"]) == 1
+
+
+def test_a_postgres_target_is_refused_naming_the_java_loader():
+    with pytest.raises(config.ConfigError) as e:
+        config.of({"source": {"files": "/in/*.jsonl", "id": "POSITION_ID"},
+                   "target": {"format": "postgres", "path": "postgresql://h:5432/lake/s/risk/scenario-pv", "domain": "risk", "kind": "scenario-pv"}})
+    assert "PostgreSQL lake is written by the Java loader only" in str(e.value) and "lake-cli load" in str(e.value)

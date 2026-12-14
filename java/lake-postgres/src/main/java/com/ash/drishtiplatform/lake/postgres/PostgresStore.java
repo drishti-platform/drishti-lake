@@ -424,6 +424,14 @@ public final class PostgresStore implements TableStore {
         return Sweep.run(log(table), segmentStore(table), keep, dryRun);
     }
 
+    /**
+     * Writes a checkpoint of the table's log ({@link SegmentLog#checkpoint}): a process opening the table then reads its log from it, not from
+     * the first entry. Returns the version, -1 when the log's head is a checkpoint already (or the table has no log).
+     */
+    public long checkpoint(TableRef table) throws IOException {
+        return log(table).checkpoint();
+    }
+
     /** The live segments of every date, newest version (what a reader of the table reads). */
     public List<Segment> liveSegments(TableRef table) throws IOException {
         return log(table).latest().all();

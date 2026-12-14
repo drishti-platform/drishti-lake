@@ -45,7 +45,10 @@ import java.util.function.LongSupplier;
  * versions, history and the table as of a version or a time. The store's own code is only to write a segment, read a segment and keep the
  * log's entries with a compare-and-set on the head.
  *
- * <p>The log is replayed from its entries and cached; a refresh reads only the entries after the newest one held. A call is safe from
+ * <p>The log is replayed from its entries and cached; a refresh reads only the entries after the newest one held. A process that opens a
+ * table reads from the table's newest {@code checkpoint} entry (the table as it stood: {@link #checkpoint()}), so its start-up does not
+ * grow with the table's age; what needs the entries before it (history, versions or time travel from before it, a batch check, undoing a
+ * replace, the sweep) reads them once, when asked. A call is safe from
  * several threads and from several processes on one backend (the backend's compare-and-set decides who commits).
  */
 public final class SegmentLog {
@@ -73,7 +76,10 @@ public final class SegmentLog {
     private final String table;
     private final LogBackend backend;
     private final LongSupplier clock;
+    /** The entries from version {@code base}: from the newest checkpoint a process found, or from 0 ({@link #full} reads the ones before). */
     private final List<LogEntry> entries = new ArrayList<>();
+    private long base = 0;
+    private boolean started;
     private final Map<String, Segment> known = new HashMap<>();
     private Snapshot latest;
     private long swept = -1;
@@ -100,8 +106,8 @@ public final class SegmentLog {
     }
 
     /** The time of the next entry after {@code head}: the clock, never before the entry it follows (clock skew cannot reorder the sweep or as-of). */
-    private synchronized long stamp(long head) {
-        return head < 0 ? clock.getAsLong() : Math.max(clock.getAsLong(), entries.get((int) head).at());
+    private synchronized long stamp(long head) throws IOException {
+        return head < 0 ? clock.getAsLong() : Math.max(clock.getAsLong(), entry(head).at());
     }
 
     /** {@code segments} as the entry {@code version} adds them: a segment without a rank gets {@code version * STEP + its index}. */
@@ -120,18 +126,81 @@ public final class SegmentLog {
     }
 
     private synchronized long refresh() throws IOException {
-        for (LogEntry e : backend.entries(entries.size())) {
-            if (e.version() != entries.size()) {
-                throw new IOException(table + ": the log is not contiguous: entry " + entries.size() + " expected, " + e.version() + " read");
+        if (!started) {
+            started = true;
+            long c = backend.checkpoint();
+            if (c > 0) {
+                List<LogEntry> from = backend.entries(c);
+                if (!from.isEmpty() && from.get(0).version() == c && from.get(0).op().equals("checkpoint")) {
+                    base = c;
+                    take(from);
+                    return headNow();
+                }
+            }
+        }
+        take(backend.entries(base + entries.size()));
+        return headNow();
+    }
+
+    private long headNow() {
+        return base + entries.size() - 1;
+    }
+
+    private void take(List<LogEntry> read) throws IOException {
+        for (LogEntry e : read) {
+            if (e.version() != base + entries.size()) {
+                throw new IOException(table + ": the log is not contiguous: entry " + (base + entries.size()) + " expected, " + e.version() + " read");
             }
             entries.add(e);
             e.added().forEach(s -> known.put(s.id(), s));
-            if (e.op().equals("sweep")) {
+            if (e.op().equals("sweep") || e.op().equals("checkpoint")) {          // a checkpoint carries the cut the log held when it was written
                 swept = Math.max(swept, e.cut());
             }
             latest = null;
         }
-        return entries.size() - 1;
+    }
+
+    /** The entry {@code version} (reads the entries before the checkpoint this process started from when it is one of them). */
+    private LogEntry entry(long version) throws IOException {
+        if (version < base) {
+            full();
+        }
+        return entries.get((int) (version - base));
+    }
+
+    /** Reads the entries before {@code base}, once: the whole log is held then. */
+    private synchronized void full() throws IOException {
+        if (base == 0) {
+            return;
+        }
+        List<LogEntry> before = backend.entries(0);
+        List<LogEntry> all = new ArrayList<>();
+        for (LogEntry e : before) {
+            if (e.version() < base) {
+                all.add(e);
+            }
+        }
+        if (all.size() != base) {
+            throw new IOException(table + ": the log before its checkpoint " + base + " is not readable (" + all.size() + " entries)");
+        }
+        Map<String, Segment> newer = new HashMap<>(known);
+        known.clear();
+        all.forEach(e -> e.added().forEach(s -> known.put(s.id(), s)));
+        known.putAll(newer);
+        all.addAll(entries);
+        entries.clear();
+        entries.addAll(all);
+        base = 0;
+        latest = null;
+    }
+
+    /** The time of the table's first entry (what the table's identity is made of): kept by a checkpoint, so it survives it. */
+    public synchronized long origin() throws IOException {
+        refresh();
+        if (entries.isEmpty()) {
+            return -1;
+        }
+        return base == 0 ? entries.get(0).at() : entries.get(0).origin();
     }
 
     /** The table as it is now. */
@@ -159,6 +228,9 @@ public final class SegmentLog {
         if (version < swept) {
             throw new IOException("version " + version + " of " + table + " is no longer held: the sweep removed its rows (time travel reaches back the retention)");
         }
+        if (version < base) {
+            full();
+        }
         return replay(version);
     }
 
@@ -179,8 +251,18 @@ public final class SegmentLog {
         Map<String, String> columns = new LinkedHashMap<>();
         Map<String, String> properties = new LinkedHashMap<>();
         long at = 0;
-        for (int i = 0; i <= upTo; i++) {
+        int from = 0;
+        for (int i = (int) (upTo - base); i > 0; i--) {                  // from the newest checkpoint at or before the version
+            if (entries.get(i).op().equals("checkpoint")) {
+                from = i;
+                break;
+            }
+        }
+        for (int i = from; i <= upTo - base; i++) {
             LogEntry e = entries.get(i);
+            if (e.op().equals("checkpoint")) {
+                live.clear();
+            }
             e.removed().forEach(live::remove);
             e.added().forEach(s -> live.put(s.id(), s));
             if (e.columns() != null) {
@@ -201,9 +283,12 @@ public final class SegmentLog {
     public synchronized List<TableVersion> versions() throws IOException {
         refresh();
         long from = Math.max(0, swept);
+        if (from < base) {
+            full();
+        }
         List<TableVersion> out = new ArrayList<>();
-        for (int i = (int) from; i < entries.size(); i++) {
-            out.add(new TableVersion(i, Instant.ofEpochMilli(entries.get(i).at())));
+        for (long v = from; v <= headNow(); v++) {
+            out.add(new TableVersion(v, Instant.ofEpochMilli(entry(v).at())));
         }
         return out;
     }
@@ -212,6 +297,9 @@ public final class SegmentLog {
     public synchronized List<TableCommit> history(int newest) throws IOException {
         TableCommit.checkNewest(newest);
         refresh();
+        if (newest > entries.size()) {
+            full();
+        }
         List<TableCommit> all = new ArrayList<>();
         for (LogEntry e : entries) {
             Map<String, String> parameters = new LinkedHashMap<>();
@@ -221,8 +309,9 @@ public final class SegmentLog {
                 parameters.put("batch", e.batch());
             }
             Map<String, String> metrics = new LinkedHashMap<>();
-            metrics.put("rows", String.valueOf(e.added().stream().mapToLong(Segment::rows).sum()));
-            metrics.put("segmentsAdded", String.valueOf(e.added().size()));
+            boolean state = e.op().equals("checkpoint");                  // a checkpoint lists the table, it adds nothing
+            metrics.put("rows", String.valueOf(state ? 0 : e.added().stream().mapToLong(Segment::rows).sum()));
+            metrics.put("segmentsAdded", String.valueOf(state ? 0 : e.added().size()));
             metrics.put("segmentsRemoved", String.valueOf(e.removed().size()));
             if (e.op().equals("sweep")) {
                 parameters.put("cut", String.valueOf(e.cut()));
@@ -240,18 +329,23 @@ public final class SegmentLog {
     /** Whether an append of {@code batch} was committed for {@code date} already. */
     public synchronized boolean appended(LocalDate date, String batch) throws IOException {
         refresh();
+        if (batch != null) {
+            full();                                      // a batch may have been committed before the checkpoint
+        }
         return batch != null && entries.stream().anyMatch(e -> e.op().equals("append") && batch.equals(e.batch()) && e.touches(date));
     }
 
     /** A segment the log has listed (live or not), or null. */
     public synchronized Segment segment(String id) throws IOException {
         refresh();
+        full();
         return known.get(id);
     }
 
     /** Every segment id the log has listed. */
     public synchronized Set<String> knownIds() throws IOException {
         refresh();
+        full();
         return new HashSet<>(known.keySet());
     }
 
@@ -314,9 +408,12 @@ public final class SegmentLog {
     }
 
     /** Whether an entry after the load's base changed what this replace takes out (the date, or its slice of it). */
-    private synchronized boolean lost(Commit c, long head) {
+    private synchronized boolean lost(Commit c, long head) throws IOException {
+        if (c.base() + 1 < base) {
+            full();
+        }
         for (long v = c.base() + 1; v <= head; v++) {
-            LogEntry e = entries.get((int) v);
+            LogEntry e = entry(v);
             if (!e.touches(c.date())) {
                 continue;
             }
@@ -389,9 +486,9 @@ public final class SegmentLog {
         }
     }
 
-    private synchronized boolean touchedSince(LocalDate date, long base, long head) {
-        for (long v = base + 1; v <= head; v++) {
-            if (entries.get((int) v).touches(date)) {
+    private synchronized boolean touchedSince(LocalDate date, long since, long head) throws IOException {
+        for (long v = since + 1; v <= head; v++) {
+            if (entry(v).touches(date)) {
                 return true;
             }
         }
@@ -483,6 +580,7 @@ public final class SegmentLog {
 
     /** The segments the newest replace of {@code date} by {@code loadId} took out and that are not live now (empty when it replaced nothing). */
     private synchronized List<Segment> restoredBy(String loadId, LocalDate date, Snapshot now, long head) throws IOException {
+        full();                                          // the replace may be older than the checkpoint
         LogEntry wrote = null;
         for (int i = (int) head; i >= 0 && wrote == null; i--) {
             LogEntry e = entries.get(i);
@@ -512,6 +610,7 @@ public final class SegmentLog {
     /** The entries, oldest first (a copy). */
     synchronized List<LogEntry> entries() throws IOException {
         refresh();
+        full();
         return List.copyOf(entries);
     }
 
@@ -527,6 +626,32 @@ public final class SegmentLog {
             }
             LogEntry e = new LogEntry(head + 1, stamp(head), "sweep", List.of(), List.of(), null, List.of(), List.of(), null, null, cut);
             if (backend.append(head, e)) {
+                return e.version();
+            }
+        }
+    }
+
+    /**
+     * Writes a checkpoint: an entry that lists the table as it stands (every live segment with its rank, the columns and the properties) and
+     * the time of the first entry, so a process opening the table reads from it. It changes nothing a reader sees and takes no lock beyond the
+     * head's compare-and-set. Nothing is written when the head is a checkpoint already. Returns the version, or -1 then.
+     */
+    public long checkpoint() throws IOException {
+        while (true) {
+            long head = refresh();
+            if (head < 0) {
+                return -1;
+            }
+            if (entry(head).op().equals("checkpoint")) {
+                return -1;
+            }
+            Snapshot now = latest();
+            List<Segment> live = new ArrayList<>();
+            now.dates().forEach(d -> live.addAll(now.segments(d)));
+            LogEntry e = new LogEntry(head + 1, stamp(head), "checkpoint", List.of(), List.of(), null, live, List.of(), now.columns(), now.properties(), swept,
+                    origin());
+            if (backend.append(head, e)) {
+                backend.checkpointed(e.version());
                 return e.version();
             }
         }
