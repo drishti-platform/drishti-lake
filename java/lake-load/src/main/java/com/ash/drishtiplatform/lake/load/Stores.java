@@ -17,36 +17,39 @@ package com.ash.drishtiplatform.lake.load;
 
 import com.ash.drishtiplatform.lake.LakeRuntime;
 import com.ash.drishtiplatform.lake.files.FilesStore;
+import com.ash.drishtiplatform.lake.postgres.PgLakes;
 import com.ash.drishtiplatform.lake.spi.TableStore;
 import java.util.Locale;
 
 /**
  * The table store of a format: the one the runtime registers for it ({@link LakeRuntime.Builder#store}), else the product's own Delta,
- * Iceberg or files store. Nothing is found on the class path.
+ * Iceberg, files or PostgreSQL store. Nothing is found on the class path.
  */
 public final class Stores {
 
     private static final DeltaStore DELTA = DeltaStore.create();
     private static final IcebergStore ICEBERG = IcebergStore.create();
     private static final FilesStore FILES = FilesStore.create();
+    private static final PgLakes POSTGRES = PgLakes.create();
 
     private Stores() {
     }
 
-    /** The built-in store of {@code format} ({@code delta}, {@code iceberg} or {@code files}). */
+    /** The built-in store of {@code format} ({@code delta}, {@code iceberg}, {@code files} or {@code postgres}). */
     public static TableStore builtIn(String format) {
         return switch (format.toLowerCase(Locale.ROOT)) {
             case DeltaStore.FORMAT -> DELTA;
             case IcebergStore.FORMAT -> ICEBERG;
             case FilesStore.FORMAT -> FILES;
-            default -> throw new IllegalArgumentException("no built-in store for format " + format + " (delta, iceberg or files; register a store "
+            case com.ash.drishtiplatform.lake.postgres.PostgresStore.FORMAT -> POSTGRES;
+            default -> throw new IllegalArgumentException("no built-in store for format " + format + " (delta, iceberg, files or postgres; register a store "
                     + "for another format when the runtime is built)");
         };
     }
 
     /** Whether {@code format} names a built-in store. */
     public static boolean isBuiltIn(String format) {
-        return format != null && java.util.Set.of(DeltaStore.FORMAT, IcebergStore.FORMAT, FilesStore.FORMAT).contains(format.toLowerCase(Locale.ROOT));
+        return format != null && java.util.Set.of(DeltaStore.FORMAT, IcebergStore.FORMAT, FilesStore.FORMAT, com.ash.drishtiplatform.lake.postgres.PostgresStore.FORMAT).contains(format.toLowerCase(Locale.ROOT));
     }
 
     /** The runtime's store of {@code format}, else the built-in one. */

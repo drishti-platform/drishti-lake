@@ -81,7 +81,7 @@ public final class PostgresStore implements TableStore {
     /** Why a PostgreSQL table has no protocol. */
     static final String NO_PROTOCOL = "a PostgreSQL table is plain rows and its log in the database, with no reader or writer versions";
 
-    private static final Capabilities CAPABILITIES = Capabilities.all();
+    static final Capabilities CAPABILITIES = Capabilities.all();
 
     private final PgConnect connect;
     private PgConnect readers;
@@ -120,6 +120,14 @@ public final class PostgresStore implements TableStore {
             readers = connect.sibling();
         }
         return readers;
+    }
+
+    /** Closes the store's pools (the writers' and the readers'): its connections are returned to the database. */
+    public synchronized void close() {
+        connect.close();
+        if (readers != null) {
+            readers.close();
+        }
     }
 
     public PgConnect connect() {
@@ -221,7 +229,12 @@ public final class PostgresStore implements TableStore {
                 count[1] += files;
                 continue;
             }
+            List<com.ash.drishtiplatform.lake.read.DataFile> day = snap.day(date).map(d -> d.files()).orElse(List.of());
             for (int f = 0; f < files; f++) {
+                if (!com.ash.drishtiplatform.lake.io.read.Pruning.mayHold(request.where(), date, day.get(f).partition(), c -> null)) {
+                    count[1]++;                                       // the segment's constant partition values cannot satisfy the filter
+                    continue;
+                }
                 count[0]++;
                 snap.scanFile(date, f, names, request.where(), v -> {
                     count[2]++;
@@ -230,6 +243,25 @@ public final class PostgresStore implements TableStore {
             }
         }
         return RowScan.of(out, rows, new com.ash.drishtiplatform.lake.spi.ScanStats(count[0], count[1], count[2], rows.size()));
+    }
+
+    /**
+     * Every row the table's live segments hold (each copy of an id, not only the newest), all columns, as of the latest version: what the
+     * table holds, for a dump or a check. A reader never sees the older copies; the sweep removes the segments that hold only those.
+     */
+    public RowScan copies(LakeRuntime runtime, TableRef table) throws IOException {
+        PgLakeReader reader = new PgLakeReader(this, readerPool(), runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        PgSnapshot snap = (PgSnapshot) reader.table(table.table()).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST)
+                .orElseThrow(() -> new IOException("no PostgreSQL table " + table.location()));
+        Columns all = snap.columns();
+        List<Row> rows = new ArrayList<>();
+        for (LocalDate date : snap.dates()) {
+            int files = snap.day(date).map(d -> d.files().size()).orElse(0);
+            for (int f = 0; f < files; f++) {
+                snap.copies(date, f, all.names(), v -> rows.add(new Row(all, v.clone())));
+            }
+        }
+        return RowScan.of(all, rows);
     }
 
     @Override

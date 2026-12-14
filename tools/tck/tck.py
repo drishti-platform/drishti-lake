@@ -139,7 +139,44 @@ def step(s, work, env, loader="java"):
 PYTHON = "^python"   # the matrix's Python row (LK-7): a case's loads by the Python path, its lake on the local disk, Delta (design 3.3)
 
 
-def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",)):
+PG_IMAGE = "postgres:17-alpine"          # the image java/lake-tck DbContainers pins
+PG_USER, PG_PASSWORD, PG_DB = "lake", "lake-test", "lake"
+PG_PASSWORD_ENV = "LAKE_TCK_PG_PASSWORD"
+
+
+class Postgres:
+    """The postgres row's server: one container of the pinned image on a free local port, started and removed by its id (no other
+    container is touched); every case gets a schema of its own, so a case's tables are its own."""
+
+    def __init__(self):
+        name = f"lake-tck-pg-{os.getpid()}"
+        p = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::5432", "-e", f"POSTGRES_USER={PG_USER}",
+                            "-e", f"POSTGRES_PASSWORD={PG_PASSWORD}", "-e", f"POSTGRES_DB={PG_DB}", PG_IMAGE], capture_output=True, text=True)
+        if p.returncode != 0:
+            raise SystemExit("the postgres row needs docker: " + p.stderr[-500:])
+        self.id = p.stdout.strip()
+        port = subprocess.run(["docker", "port", self.id, "5432/tcp"], capture_output=True, text=True).stdout.split(":")[-1].strip()
+        self.hostport = f"127.0.0.1:{port}"
+        import time
+        for _ in range(120):
+            r = subprocess.run(["docker", "exec", self.id, "psql", "-U", PG_USER, "-d", PG_DB, "-tAc", "select 1"], capture_output=True, text=True)
+            if r.stdout.strip() == "1":
+                time.sleep(1)                                        # the image restarts its server once after initialising
+                r = subprocess.run(["docker", "exec", self.id, "psql", "-U", PG_USER, "-d", PG_DB, "-tAc", "select 1"], capture_output=True, text=True)
+                if r.stdout.strip() == "1":
+                    return
+            time.sleep(1)
+        self.stop()
+        raise SystemExit("the postgres container did not answer")
+
+    def root(self, n):
+        return f"postgresql://{self.hostport}/{PG_DB}/tck_{n}"
+
+    def stop(self):
+        subprocess.run(["docker", "rm", "-f", self.id], capture_output=True)
+
+
+def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg=None):
     out = []
     rows = [(f, s, "java") for f in cases for s in storages if "java" in loaders]
     if "python" in loaders:
@@ -147,9 +184,11 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",)):
     for f, storage, loader in rows:
         c = yaml.safe_load(f.read_text(encoding="utf-8"))
         name = str(f.relative_to(CASES).with_suffix(""))
-        for store in c.get("stores", ["delta", "iceberg", "files"]):
+        for store in c.get("stores", ["delta", "iceberg", "files"] + (["postgres"] if pg else [])):
             if stores is not None and store not in stores:
                 continue
+            if store == "postgres" and (pg is None or storage != "local" or loader != "java"):
+                continue                                             # the database row: local storage only (a database is no folder), Java loads
             if loader == "python" and store != "delta":
                 continue                                             # the Python path writes Delta tables
             if storage != "local" and c.get("local-only"):
@@ -161,7 +200,10 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",)):
             work.mkdir(parents=True)
             memory = f"tck{len(out)}" if storage == "mem" else ""
             remote = f"mem://{memory}" if memory else f"s3://tck/{len(out)}" if storage == "s3" else None
-            lake = f"{remote}/lake" if remote else str(work / "lake")
+            if store == "postgres":
+                remote = lake = pg.root(len(out))                    # the lake is a schema of the database; its root reads as the local lake's in the result
+            else:
+                lake = f"{remote}/lake" if remote else str(work / "lake")
             env = {"work": str(work), "lake": lake, "in": str(work / "in"), "store": store}
             for n, spec in (c.get("inputs") or {}).items():
                 write_input(work / "in", n, spec)
@@ -229,6 +271,7 @@ def main(argv=None):
     ap.add_argument("--stores", help="run these stores only (comma separated; the reference: delta,iceberg); default every store a case names")
     ap.add_argument("--loaders", default="java,python",
                     help="java, python (comma separated; the reference: java): the Python row runs each Delta case's loads by the Python path")
+    ap.add_argument("--containers", action="store_true", help="add the postgres row: every case that names postgres (by default every case) on a PostgreSQL in docker")
     ap.add_argument("--today", default=FIXED_TODAY,
                     help="the business today every load takes (lake.business.today): the kit's results never depend on the day it runs; the reference's day by default")
     a = ap.parse_args(argv)
@@ -237,9 +280,11 @@ def main(argv=None):
         cases = [c for c in cases if str(c.relative_to(CASES)).startswith(a.only)]
     cp = Path(a.classpath_file).read_text().strip() if a.classpath_file else product_classpath()
     scratch = Path(tempfile.mkdtemp(prefix="lake-tck-", dir=os.environ.get("LAKE_TCK_TMP")))   # the caller's scratch folder
+    pg = None
     try:
         loaders = a.loaders.split(",")
-        js = jobs(cases, scratch, set(a.stores.split(",")) if a.stores else None, a.storages.split(","), loaders)
+        pg = Postgres() if a.containers else None
+        js = jobs(cases, scratch, set(a.stores.split(",")) if a.stores else None, a.storages.split(","), loaders, pg)
         java = str(Path(JAVA_HOME) / "bin" / "java")
         results = []
         # one runner for the local and memory rows; the S3 row in its own, with the simulator's class path (never on the others')
@@ -254,10 +299,17 @@ def main(argv=None):
             if group == "s3":
                 run_cp = cp + os.pathsep + s3_classpath()
                 extra += [f"-Dtck.s3={scratch / 's3mock'}"]
-            with open(log, "w") as lf:
+            with open(log, "w") as lf:      # (the log of the runner is read when the run fails; LAKE_TCK_DEBUG=1 adds each failed case's stack)
+                if os.environ.get("LAKE_TCK_DEBUG"):
+                    extra = extra + ["-Dtck.debug=1"]
+                if pg is not None:
+                    extra = extra + ["-Dpostgres.user=" + PG_USER, "-Dpostgres.password-env=" + PG_PASSWORD_ENV,
+                                     f"-Dtck.pg.url=jdbc:postgresql://{pg.hostport}/{PG_DB}"]
                 p = subprocess.run([java, "-Xmx2g", f"-Djava.io.tmpdir={scratch}", f"-Dlake.business.today={a.today}"] + extra
                                    + ["-cp", run_cp, a.runner, str(jf), str(rf)],
-                                   cwd=scratch, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, LAKE_BUSINESS_TODAY=a.today))
+                                   cwd=scratch, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, LAKE_BUSINESS_TODAY=a.today, **{PG_PASSWORD_ENV: PG_PASSWORD}))
+            if os.environ.get("LAKE_TCK_DEBUG"):
+                shutil.copy(log, Path(os.environ.get("LAKE_TCK_TMP", "/tmp")) / f"tck-runner-{group}.log")
             if p.returncode != 0:
                 print(f"the runner ({group}) failed:\n" + log.read_text()[-4000:], file=sys.stderr)
                 return 1
@@ -270,13 +322,15 @@ def main(argv=None):
             work, remote = works[r["case"]]
             text = text.replace(work, "${work}").replace(str(scratch), "${tmp}")
             if remote:
-                text = text.replace(remote, "${work}")               # a memory or S3 lake's root reads as the local one's
+                text = text.replace(remote, "${work}/lake" if remote.startswith("postgresql:") else "${work}")   # a memory, S3 or database lake's root reads as the local one's
             lines[r["case"]] = text
         Path(a.out).write_text("".join(lines[k] + "\n" for k in sorted(lines)), encoding="utf-8")
         bad = [k for k in sorted(lines) if json.loads(lines[k])["status"] != "ok"]
         print(f"{len(lines)} results -> {a.out}" + (f"; errors: {bad}" if bad else ""))
         return 0
     finally:
+        if pg is not None:
+            pg.stop()
         shutil.rmtree(scratch, ignore_errors=True)
 
 if __name__ == "__main__":

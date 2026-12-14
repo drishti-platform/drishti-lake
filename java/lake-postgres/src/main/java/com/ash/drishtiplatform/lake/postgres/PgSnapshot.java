@@ -369,6 +369,7 @@ final class PgSnapshot implements TableSnapshot {
                         + ") - 1 AS pos FROM " + table() + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT) + " = ANY(?) ORDER BY id COLLATE \"C\", pos DESC, "
                         + PgNames.q(PgNames.ROW) + " DESC")) {
                     Array order = c.createArrayOf("text", seg);
+                    held(c, date, order, segs);
                     p.setFetchSize(FETCH);
                     p.setArray(1, order);
                     p.setObject(2, date);
@@ -389,6 +390,28 @@ final class PgSnapshot implements TableSnapshot {
             }
             return IdMap.of(ids.toArray(new String[0]), f);
         });
+    }
+
+    /**
+     * Fails when the table holds fewer rows for the date's live segments than the log counted (a partition detached or rows deleted behind
+     * the log's back): such a date is reported, never read as a shorter one.
+     */
+    private void held(Connection c, LocalDate date, Array order, List<Segment> segs) throws SQLException, IOException {
+        long expected = 0;
+        for (Segment s : segs) {
+            expected += s.rows();
+        }
+        try (PreparedStatement p = c.prepareStatement("SELECT count(*) FROM " + table() + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT) + " = ANY(?)")) {
+            p.setObject(1, date);
+            p.setArray(2, order);
+            try (ResultSet r = p.executeQuery()) {
+                r.next();
+                if (r.getLong(1) != expected) {
+                    throw new IOException(name + " " + date + ": the table holds " + r.getLong(1) + " rows of the segments the log lists, which counted " + expected
+                            + " (rows were removed outside the lake)");
+                }
+            }
+        }
     }
 
     /** A document by id in one file of the date: the last copy of the id in that segment. */
@@ -608,6 +631,15 @@ final class PgSnapshot implements TableSnapshot {
 
     @Override
     public void scanFile(LocalDate date, int file, List<String> wanted, Expr where, RowSink callerSink) {
+        scan(date, file, wanted, where, callerSink, true);
+    }
+
+    /** Every row of the segment, shadowed copies of an id included: what the table holds in the version's segments (a dump, a check), not what a reader sees. */
+    void copies(LocalDate date, int file, List<String> wanted, RowSink sink) {
+        scan(date, file, wanted, Expr.TRUE, sink, false);
+    }
+
+    private void scan(LocalDate date, int file, List<String> wanted, Expr where, RowSink callerSink, boolean newestOnly) {
         RowSink sink = Problems.caller(callerSink);             // the caller's refusal stays its own, never a read problem
         read(date, () -> {
             if (file < 0 || file >= snap.segments(date).size()) {
@@ -635,7 +667,7 @@ final class PgSnapshot implements TableSnapshot {
             }
             List<Object> params = new ArrayList<>();
             String pushed = PgFilter.sql(where, columns, params);
-            Map<String, long[]> shadow = shadow(date);
+            Map<String, long[]> shadow = newestOnly ? shadow(date) : Map.of();
             int idAt = columns.indexOf("id");
             Object[] out = new Object[pick.length];
             stream(date, List.of(file), select.toString(), pushed, params, wide ? FETCH_WIDE : FETCH, (seg, rowNo, r) -> {

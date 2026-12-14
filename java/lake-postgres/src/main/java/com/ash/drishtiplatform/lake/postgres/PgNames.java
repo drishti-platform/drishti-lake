@@ -51,15 +51,18 @@ final class PgNames {
     }
 
     /** The relation of a table: its domain and name joined by two underscores (the whole name at most 53 characters, lower case: its index and day partitions add a suffix). */
+    /** A relation: the schema rule, and hyphens (a table kind such as {@code scenario-pv}; every name is quoted). */
+    static final java.util.regex.Pattern RELATION = java.util.regex.Pattern.compile("[a-z_][a-z0-9_-]{0,62}");
+
     static String relation(TableRef table) {
         return relation(table.domain(), table.table());
     }
 
     static String relation(String domain, String table) {
         String r = (domain + "__" + table).toLowerCase(java.util.Locale.ROOT);
-        if (!PgConnect.NAME.matcher(r).matches() || r.length() > 53) {
-            throw new IllegalArgumentException("table " + domain + "/" + table + " has no PostgreSQL name: " + r + " is not lower-case letters, digits and "
-                    + "underscores, from a letter or underscore, up to 53 characters (a table name is never changed silently: rename the table in the lake file)");
+        if (!RELATION.matcher(r).matches() || r.length() > 53) {
+            throw new IllegalArgumentException("table " + domain + "/" + table + " has no PostgreSQL name: " + r + " is not lower-case letters, digits, "
+                    + "underscores and hyphens, from a letter or underscore, up to 53 characters (a table name is never changed silently: rename the table in the lake file)");
         }
         return r;
     }
