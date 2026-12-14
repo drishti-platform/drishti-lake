@@ -202,13 +202,14 @@ public final class PostgresStore implements TableStore {
             for (Segment s : snap.segments(d)) {
                 groups.merge(List.of(String.valueOf(s.partition()), String.valueOf(s.slice())), 1, Integer::sum);
             }
-            if (!force && groups.values().stream().noneMatch(n -> n > 1)) {
-                continue;
+            Map<String, java.util.Set<Long>> older = read.olderCopies(d);
+            if (!force && older.isEmpty() && groups.values().stream().noneMatch(n -> n > 1)) {
+                continue;                                             // one segment a group and no older copy to leave out: laid out already
             }
             done.add(d.toString());
             if (!dryRun) {
                 TableProperties.refuseRewrite(snap.properties(), table.name(), "a relayout");
-                Rewrite.run(log, segmentStore(table), d, new Rewrite.Plan(Long.MAX_VALUE, true), read.olderCopies(d));
+                Rewrite.run(log, segmentStore(table), d, new Rewrite.Plan(Long.MAX_VALUE, true), older);
             }
         }
         return done;
