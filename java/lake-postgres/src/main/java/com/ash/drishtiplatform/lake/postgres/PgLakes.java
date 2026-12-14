@@ -54,18 +54,7 @@ public final class PgLakes implements TableStore {
     private static final Map<String, Map<String, String>> BOUND = new ConcurrentHashMap<>();
     /** The most databases (roots) kept connected at once; the one least recently used is closed when another is opened. */
     private static final int MAX_STORES = 8;
-    private static final Map<String, PostgresStore> STORES = new java.util.LinkedHashMap<>(16, 0.75f, true) {
-        private static final long serialVersionUID = 1L;
-
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, PostgresStore> eldest) {
-            if (size() > MAX_STORES) {
-                eldest.getValue().close();
-                return true;
-            }
-            return false;
-        }
-    };
+    private static final Map<String, PostgresStore> STORES = new LinkedHashMap<>(16, 0.75f, true);   // least recently used first; guarded by synchronized (STORES)
 
     private PgLakes() {
     }
@@ -159,8 +148,14 @@ public final class PgLakes implements TableStore {
     /** The store of the database {@code root} names. */
     PostgresStore store(LakeRuntime runtime, String root) {
         synchronized (STORES) {
-            return STORES.computeIfAbsent(norm(root), r -> PostgresStore.create(PgConnect.of(PgConnect.settings(settingsOf(runtime, r), runtime.settings()),
+            PostgresStore found = STORES.computeIfAbsent(norm(root), r -> PostgresStore.create(PgConnect.of(PgConnect.settings(settingsOf(runtime, r), runtime.settings()),
                     runtime.settings())));
+            while (STORES.size() > MAX_STORES) {              // the least recently used goes (never the one just used: it is the newest)
+                java.util.Iterator<PostgresStore> eldest = STORES.values().iterator();
+                eldest.next().close();
+                eldest.remove();
+            }
+            return found;
         }
     }
 

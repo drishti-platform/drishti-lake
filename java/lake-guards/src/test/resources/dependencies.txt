@@ -85,6 +85,12 @@ lake-delta com.ash.drishtiplatform.tools:tools-codec
 lake-load com.ash.drishtiplatform.tools:tools-codec
 lake-load com.ash.drishtiplatform.tools:tools-files
 lake-files com.ash.drishtiplatform.tools:tools-files
+lake-aerospike com.aerospike:aerospike-client-jdk21
+lake-aerospike com.ash.drishtiplatform.lake:lake-io
+lake-aerospike com.ash.drishtiplatform.lake:lake-rowstore
+lake-aerospike com.ash.drishtiplatform.tools:tools-net
+lake-aerospike com.ash.drishtiplatform.tools:tools-settings
+lake-aerospike com.fasterxml.jackson.core:jackson-databind
 lake-postgres com.ash.drishtiplatform.lake:lake-io
 lake-postgres com.ash.drishtiplatform.lake:lake-rowstore
 lake-postgres com.ash.drishtiplatform.tools:tools-net
