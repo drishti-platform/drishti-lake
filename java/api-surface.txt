@@ -1172,6 +1172,7 @@ com.ash.drishtiplatform.lake.read.FileFormat :: public static com.ash.drishtipla
 com.ash.drishtiplatform.lake.read.FileFormat :: public static com.ash.drishtiplatform.lake.read.FileFormat[] com.ash.drishtiplatform.lake.read.FileFormat.values()
 com.ash.drishtiplatform.lake.read.FileFormat :: public static final com.ash.drishtiplatform.lake.read.FileFormat com.ash.drishtiplatform.lake.read.FileFormat.JSONL
 com.ash.drishtiplatform.lake.read.FileFormat :: public static final com.ash.drishtiplatform.lake.read.FileFormat com.ash.drishtiplatform.lake.read.FileFormat.PARQUET
+com.ash.drishtiplatform.lake.read.FileFormat :: public static final com.ash.drishtiplatform.lake.read.FileFormat com.ash.drishtiplatform.lake.read.FileFormat.ROWS
 com.ash.drishtiplatform.lake.read.IdMap :: public abstract int com.ash.drishtiplatform.lake.read.IdMap.file(java.lang.String)
 com.ash.drishtiplatform.lake.read.IdMap :: public abstract int com.ash.drishtiplatform.lake.read.IdMap.size()
 com.ash.drishtiplatform.lake.read.IdMap :: public abstract java.lang.String com.ash.drishtiplatform.lake.read.IdMap.id(int)

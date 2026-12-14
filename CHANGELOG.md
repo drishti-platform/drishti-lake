@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i11)
 
+- **The segment log (module `lake-rowstore`).** A table's commit log for the database stores that follow (PostgreSQL, Aerospike): each commit lists the row segments it adds and removes, with an optimistic check on the head. From it come atomic commits, replace and append with the same lost-replace rule as every store, a batch committed once, undo by load id, delete of dates, versions, history, time travel, compact/sort (one replace commit) and the sweep with the retention. `FileFormat.ROWS` names a stored segment (additive); no existing signature changes and no existing store is touched.
+
 - **Containers part.** The test kit (`lake-tck`) gains `DbContainers`: one PostgreSQL and one Aerospike server per JVM in Docker, on free ports, with pinned images. Tests tagged `containers` are not selected by the default build; `./mvnw verify -Pcontainers` (or `tools/ci/check.py --containers`) runs only them and fails, in words, when Docker is not usable. A guard keeps `disabledWithoutDocker` out of every test. No change to the product.
 
 ## 0.9.6 (2026-12-12): `managed:` is a lake key; a load goes to its kind's connector's lake

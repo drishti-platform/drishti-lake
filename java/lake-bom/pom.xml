@@ -83,6 +83,7 @@
       <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-contracts</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-files</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-memory</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-rowstore</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-load</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>org.apache.parquet</groupId><artifactId>parquet-hadoop</artifactId><version>${parquet.version}</version></dependency>
       <dependency><groupId>org.apache.parquet</groupId><artifactId>parquet-column</artifactId><version>${parquet.version}</version></dependency>

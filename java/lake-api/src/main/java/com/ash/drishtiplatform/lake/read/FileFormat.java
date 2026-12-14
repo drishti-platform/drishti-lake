@@ -15,8 +15,12 @@
  */
 package com.ash.drishtiplatform.lake.read;
 
-/** A data file's format. */
+/**
+ * A data file's format. {@code ROWS} is a database store's "file": a stored segment, a batch of rows with an id in the table's database
+ * (its {@code path} names the table and the segment), read through the store, never as a file.
+ */
 public enum FileFormat {
     PARQUET,
-    JSONL
+    JSONL,
+    ROWS
 }

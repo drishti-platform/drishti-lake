@@ -45,7 +45,10 @@ public interface TableWriter extends AutoCloseable {
     /** Starts a business date. */
     void begin(LocalDate date) throws IOException;
 
-    /** A new data file for rows of {@code date} with the given partition values. */
+    /**
+     * A new data file for rows of {@code date} with the given partition values: a database store's file is a stored segment, a batch of
+     * rows with an id that the commit lists ({@link WrittenFile#handle} is the store's own description of it).
+     */
     FileOut newFile(LocalDate date, String[] partitionValues, String name) throws IOException;
 
     /**
@@ -104,7 +107,7 @@ public interface TableWriter extends AutoCloseable {
         }
     }
 
-    /** A file being written by one thread. */
+    /** A file (or a stored segment of a database store) being written by one thread. */
     interface FileOut {
         void write(LoadRow row) throws IOException;
 

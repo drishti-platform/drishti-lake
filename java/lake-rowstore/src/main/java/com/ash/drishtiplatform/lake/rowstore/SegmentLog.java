@@ -1,0 +1,487 @@
+/*
+ * Drishti Lake · Delta, Iceberg and plain files, loaded and read as one lake.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.lake.rowstore;
+
+import com.ash.drishtiplatform.lake.spi.AsOf;
+import com.ash.drishtiplatform.lake.spi.DateChange;
+import com.ash.drishtiplatform.lake.spi.TableCommit;
+import com.ash.drishtiplatform.lake.spi.TableVersion;
+import com.ash.drishtiplatform.lake.spi.TableWriter.LostReplace;
+import java.io.IOException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.LongSupplier;
+
+/**
+ * A table's commit log over a {@link LogBackend}, and everything a database store gets from it once: atomic commits (a reader sees only the
+ * segments a version lists), replace and append with the optimistic check {@link com.ash.drishtiplatform.lake.spi.TableWriter} states
+ * ({@link LostReplace}; appends of one date by writers at once all land), a batch committed once, undo by load id, delete of dates,
+ * versions, history and the table as of a version or a time. The store's own code is only to write a segment, read a segment and keep the
+ * log's entries with a compare-and-set on the head.
+ *
+ * <p>The log is replayed from its entries and cached; a refresh reads only the entries after the newest one held. A call is safe from
+ * several threads and from several processes on one backend (the backend's compare-and-set decides who commits).
+ */
+public final class SegmentLog {
+
+    /** The writer a history names. */
+    public static final String ENGINE = "drishti-lake rowstore";
+
+    /**
+     * One date's commit of a load. {@code op} is {@code replace} or {@code append}. {@code base} is the log's head when the load began
+     * (a replace of the date commits only when no entry after it changed the date or, for a slice, the slice). {@code slice} and
+     * {@code partitionsOnly} are the load's ({@code WriteSpec}): a replace takes out the date's segments of that slice, and, for
+     * partitionsOnly, of the partitions it writes. {@code columns} are the table's columns when the load changes them, {@code properties}
+     * those a new table gets.
+     */
+    public record Commit(String op, LocalDate date, List<String> loads, String batch, List<Segment> added, Map<String, String> slice,
+            boolean partitionsOnly, long base, Map<String, String> columns, Map<String, String> properties) {
+
+        public Commit {
+            loads = List.copyOf(loads);
+            added = List.copyOf(added);
+            slice = slice == null ? Map.of() : slice;
+        }
+    }
+
+    private final String table;
+    private final LogBackend backend;
+    private final LongSupplier clock;
+    private final List<LogEntry> entries = new ArrayList<>();
+    private final Map<String, Segment> known = new HashMap<>();
+    private Snapshot latest;
+
+    public SegmentLog(String table, LogBackend backend) {
+        this(table, backend, System::currentTimeMillis);
+    }
+
+    /** With a clock (epoch milliseconds), for tests. */
+    public SegmentLog(String table, LogBackend backend, LongSupplier clock) {
+        this.table = table;
+        this.backend = backend;
+        this.clock = clock;
+    }
+
+    public String table() {
+        return table;
+    }
+
+    /** The newest version, -1 for a table without a log. */
+    public long head() throws IOException {
+        return refresh();
+    }
+
+    private synchronized long refresh() throws IOException {
+        for (LogEntry e : backend.entries(entries.size())) {
+            if (e.version() != entries.size()) {
+                throw new IOException(table + ": the log is not contiguous: entry " + entries.size() + " expected, " + e.version() + " read");
+            }
+            entries.add(e);
+            e.added().forEach(s -> known.put(s.id(), s));
+            latest = null;
+        }
+        return entries.size() - 1;
+    }
+
+    /** The table as it is now. */
+    public synchronized Snapshot latest() throws IOException {
+        long head = refresh();
+        if (latest == null) {
+            latest = replay(head);
+        }
+        return latest;
+    }
+
+    /**
+     * The table as of {@code version}.
+     *
+     * @throws IOException when the table has no such version, or a sweep already cut it ({@link Sweep}: time travel reaches back the retention)
+     */
+    public synchronized Snapshot snapshot(long version) throws IOException {
+        long head = refresh();
+        if (version == head) {
+            return latest();
+        }
+        if (version < 0 || version > head) {
+            throw new IOException(table + ": no version " + version + " (the table's versions are listed by versions())");
+        }
+        if (version < backend.sweptThrough()) {
+            throw new IOException("version " + version + " of " + table + " is no longer held: the sweep removed its rows (time travel reaches back the retention)");
+        }
+        return replay(version);
+    }
+
+    /** The table as {@code asOf} names it. */
+    public synchronized Snapshot snapshot(AsOf asOf) throws IOException {
+        if (asOf.latest()) {
+            return latest();
+        }
+        TableVersion v = asOf.resolve(versions());
+        if (v == null) {
+            throw new IOException(asOf.missing(table));
+        }
+        return snapshot(v.version());
+    }
+
+    private Snapshot replay(long upTo) {
+        Map<String, Segment> live = new LinkedHashMap<>();
+        Map<String, String> columns = new LinkedHashMap<>();
+        Map<String, String> properties = new LinkedHashMap<>();
+        long at = 0;
+        for (int i = 0; i <= upTo; i++) {
+            LogEntry e = entries.get(i);
+            e.removed().forEach(live::remove);
+            e.added().forEach(s -> live.put(s.id(), s));
+            if (e.columns() != null) {
+                columns = new LinkedHashMap<>(e.columns());
+            }
+            if (e.properties() != null) {
+                properties = new LinkedHashMap<>(e.properties());
+            }
+            at = e.at();
+        }
+        SortedMap<LocalDate, List<Segment>> days = new TreeMap<>();
+        live.values().forEach(s -> days.computeIfAbsent(s.date(), d -> new ArrayList<>()).add(s));
+        return new Snapshot(upTo, at, columns, properties, days);
+    }
+
+    /** The versions a read can name, oldest first: from the sweep's cut (before any sweep, from the first). */
+    public synchronized List<TableVersion> versions() throws IOException {
+        refresh();
+        long from = Math.max(0, backend.sweptThrough());
+        List<TableVersion> out = new ArrayList<>();
+        for (int i = (int) from; i < entries.size(); i++) {
+            out.add(new TableVersion(i, Instant.ofEpochMilli(entries.get(i).at())));
+        }
+        return out;
+    }
+
+    /** The newest {@code newest} commits, newest first ({@link TableCommit}). */
+    public synchronized List<TableCommit> history(int newest) throws IOException {
+        TableCommit.checkNewest(newest);
+        refresh();
+        List<TableCommit> all = new ArrayList<>();
+        for (LogEntry e : entries) {
+            Map<String, String> parameters = new LinkedHashMap<>();
+            parameters.put("dates", String.join(",", e.dates().stream().map(LocalDate::toString).toList()));
+            parameters.put("loads", String.join(",", e.loads()));
+            if (e.batch() != null) {
+                parameters.put("batch", e.batch());
+            }
+            Map<String, String> metrics = new LinkedHashMap<>();
+            metrics.put("rows", String.valueOf(e.added().stream().mapToLong(Segment::rows).sum()));
+            metrics.put("segmentsAdded", String.valueOf(e.added().size()));
+            metrics.put("segmentsRemoved", String.valueOf(e.removed().size()));
+            all.add(new TableCommit(e.version(), Instant.ofEpochMilli(e.at()), e.op(), parameters, metrics, ENGINE));
+        }
+        return TableCommit.newest(all, newest);
+    }
+
+    /** The business dates the table holds, with their rows. */
+    public SortedMap<LocalDate, Long> dates() throws IOException {
+        return latest().rowsByDate();
+    }
+
+    /** Whether an append of {@code batch} was committed for {@code date} already. */
+    public synchronized boolean appended(LocalDate date, String batch) throws IOException {
+        refresh();
+        return batch != null && entries.stream().anyMatch(e -> e.op().equals("append") && batch.equals(e.batch()) && e.touches(date));
+    }
+
+    /** A segment the log has listed (live or not), or null. */
+    public synchronized Segment segment(String id) throws IOException {
+        refresh();
+        return known.get(id);
+    }
+
+    /** Every segment id the log has listed. */
+    public synchronized Set<String> knownIds() throws IOException {
+        refresh();
+        return new HashSet<>(known.keySet());
+    }
+
+    // ---- commits
+
+    /**
+     * Declares the table's columns (and a new table's properties) in an entry of their own: nothing else changes. No entry when the
+     * columns are as they are. Returns the version, or -1 when there was nothing to write.
+     */
+    public long declare(Map<String, String> columns, Map<String, String> properties) throws IOException {
+        while (true) {
+            long head = refresh();
+            Snapshot now = latest();
+            if (sameColumns(now.columns(), columns)) {
+                return -1;
+            }
+            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "schema", List.of(), List.of(), null, List.of(), List.of(), columns,
+                    head < 0 ? properties : null);
+            if (backend.append(head, e)) {
+                return e.version();
+            }
+        }
+    }
+
+    /**
+     * Commits one date. A replace commits only when no entry after {@code base} changed the date (for a slice: the slice); otherwise
+     * nothing is committed and {@link LostReplace} is thrown. An append is retried on every lost race, so appends at once all land; one
+     * whose batch was committed for the date is not committed again.
+     *
+     * @return the version of the entry; -1 when nothing was committed (nothing to add, nothing to take out, or a batch already in)
+     */
+    public long commit(Commit c) throws IOException {
+        boolean replace = c.op().equals("replace");
+        if (!replace && !c.op().equals("append")) {
+            throw new IllegalArgumentException("a commit is a replace or an append, not " + c.op());
+        }
+        while (true) {
+            long head = refresh();
+            if (!replace && appended(c.date(), c.batch())) {
+                return -1;
+            }
+            if (replace && lost(c, head)) {
+                throw new LostReplace(table, c.date());
+            }
+            Snapshot now = latest();
+            List<String> removed = replace ? takenOut(now, c) : List.of();
+            Map<String, String> columns = c.columns() != null && !sameColumns(now.columns(), c.columns()) ? c.columns() : null;
+            if (c.added().isEmpty() && removed.isEmpty()) {
+                if (columns != null) {
+                    declare(columns, c.properties());
+                }
+                return -1;
+            }
+            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), c.op(), List.of(c.date()), c.loads(), c.batch(), c.added(), removed, columns,
+                    head < 0 ? c.properties() : null);
+            if (backend.append(head, e)) {
+                return e.version();
+            }
+        }
+    }
+
+    /** Whether an entry after the load's base changed what this replace takes out (the date, or its slice of it). */
+    private synchronized boolean lost(Commit c, long head) {
+        for (long v = c.base() + 1; v <= head; v++) {
+            LogEntry e = entries.get((int) v);
+            if (!e.touches(c.date())) {
+                continue;
+            }
+            if (c.slice().isEmpty()) {
+                return true;
+            }
+            for (Segment s : e.added()) {
+                if (s.date().equals(c.date()) && s.inSlice(c.slice())) {
+                    return true;
+                }
+            }
+            for (String id : e.removed()) {
+                Segment s = known.get(id);
+                if (s != null && s.date().equals(c.date()) && s.inSlice(c.slice())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The ids of the date's live segments this replace takes out: its slice's, and for partitionsOnly those of the partitions it writes. */
+    private static List<String> takenOut(Snapshot now, Commit c) {
+        Set<List<String>> parts = new HashSet<>();
+        if (c.partitionsOnly()) {
+            c.added().forEach(s -> parts.add(normal(s.partition())));
+        }
+        List<String> out = new ArrayList<>();
+        for (Segment s : now.segments(c.date())) {
+            if (s.inSlice(c.slice()) && (!c.partitionsOnly() || parts.contains(normal(s.partition())))) {
+                out.add(s.id());
+            }
+        }
+        return out;
+    }
+
+    private static List<String> normal(List<String> partition) {
+        List<String> out = new ArrayList<>(partition.size());
+        for (String v : partition) {
+            out.add(v == null || v.isEmpty() ? null : v);
+        }
+        return out;
+    }
+
+    private static boolean sameColumns(Map<String, String> a, Map<String, String> b) {
+        return new ArrayList<>(a.entrySet()).equals(new ArrayList<>(b.entrySet()));
+    }
+
+    /**
+     * Commits a rewrite of one date ({@link Rewrite}): the segments {@code removed} out, {@code added} in, when no entry after
+     * {@code base} touched the date. False (nothing committed) when one did; the caller drops what it wrote.
+     */
+    boolean commitRewrite(LocalDate date, long base, List<String> removed, List<Segment> added) throws IOException {
+        while (true) {
+            long head = refresh();
+            if (touchedSince(date, base, head)) {
+                return false;
+            }
+            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "rewrite", List.of(date), List.of(), null, added, removed, null, null);
+            if (backend.append(head, e)) {
+                return true;
+            }
+        }
+    }
+
+    private synchronized boolean touchedSince(LocalDate date, long base, long head) {
+        for (long v = base + 1; v <= head; v++) {
+            if (entries.get((int) v).touches(date)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Removes whole business dates in one commit; a line per date removed. Nothing is changed on a dry run. */
+    public List<DateChange> deleteDates(Set<LocalDate> dates, boolean dryRun) throws IOException {
+        while (true) {
+            long head = refresh();
+            Snapshot now = latest();
+            List<DateChange> out = new ArrayList<>();
+            List<String> removed = new ArrayList<>();
+            List<LocalDate> hit = new ArrayList<>();
+            for (LocalDate d : new TreeSet<>(dates)) {
+                List<Segment> segs = now.segments(d);
+                if (segs.isEmpty()) {
+                    continue;
+                }
+                segs.forEach(s -> removed.add(s.id()));
+                hit.add(d);
+                out.add(new DateChange(d, now.rows(d), 0, -1));
+            }
+            if (out.isEmpty() || dryRun) {
+                return out;
+            }
+            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "delete", hit, List.of(), null, List.of(), removed, null, null);
+            if (backend.append(head, e)) {
+                return out.stream().map(c -> new DateChange(c.date(), c.removed(), 0, e.version())).toList();
+            }
+        }
+    }
+
+    /**
+     * Undoes load {@code loadId}: each date whose rows hold the load loses them (a segment of the load alone goes whole; a segment that
+     * mixes loads is written again without the load's rows, through {@code store}), and a date the load replaced gets back the segments
+     * that replace took out, with the rows later loads appended kept. One commit; a line per date changed. Nothing is changed on a dry run.
+     *
+     * @param store only needed when a segment mixes the load with others (null: refused then)
+     */
+    public List<DateChange> undo(String loadId, boolean dryRun, SegmentStore store) throws IOException {
+        while (true) {
+            long head = refresh();
+            Snapshot now = latest();
+            List<DateChange> out = new ArrayList<>();
+            List<LocalDate> dates = new ArrayList<>();
+            List<String> removed = new ArrayList<>();
+            List<Segment> added = new ArrayList<>();
+            List<Segment> made = new ArrayList<>();
+            for (LocalDate d : now.dates()) {
+                List<Segment> hit = now.segments(d).stream().filter(s -> s.holds(loadId)).toList();
+                if (hit.isEmpty()) {
+                    continue;
+                }
+                long rows = 0;
+                for (Segment s : hit) {
+                    rows += s.rowsOf(loadId);
+                    removed.add(s.id());
+                    if (!s.onlyOf(loadId) && !dryRun) {
+                        if (store == null) {
+                            throw new IllegalStateException(table + ": " + s.id() + " mixes load " + loadId + " with other loads: undoing it needs the segment store");
+                        }
+                        Segment rest = store.rewrite(SegmentPlan.newId(d), List.of(s), l -> !l.equals(loadId), false);
+                        if (rest != null) {
+                            added.add(rest);
+                            made.add(rest);
+                        }
+                    }
+                }
+                long restored = 0;
+                for (Segment s : restoredBy(loadId, d, now, head)) {
+                    restored += s.rows();
+                    added.add(s);
+                }
+                dates.add(d);
+                out.add(new DateChange(d, rows, restored, -1));
+            }
+            if (out.isEmpty() || dryRun) {
+                return out;
+            }
+            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "undo", dates, List.of(loadId), null, added, removed, null, null);
+            if (backend.append(head, e)) {
+                return out.stream().map(c -> new DateChange(c.date(), c.removed(), c.restored(), e.version())).toList();
+            }
+            for (Segment s : made) {
+                store.drop(s);                                 // the race was lost: what this attempt wrote is not listed
+            }
+        }
+    }
+
+    /** The segments the newest replace of {@code date} by {@code loadId} took out and that are not live now (empty when it replaced nothing). */
+    private synchronized List<Segment> restoredBy(String loadId, LocalDate date, Snapshot now, long head) throws IOException {
+        LogEntry wrote = null;
+        for (int i = (int) head; i >= 0 && wrote == null; i--) {
+            LogEntry e = entries.get(i);
+            if (e.op().equals("replace") && e.touches(date) && e.loads().contains(loadId)) {
+                wrote = e;
+            }
+        }
+        List<Segment> out = new ArrayList<>();
+        if (wrote == null) {
+            return out;
+        }
+        if (!wrote.removed().isEmpty() && wrote.version() <= backend.sweptThrough()) {
+            throw new IOException("the rows load " + loadId + " replaced in " + table + " (" + date + ") are no longer held: the sweep removed them (an undo reaches back the retention)");
+        }
+        Set<String> live = now.liveIds();
+        for (String id : wrote.removed()) {
+            Segment s = known.get(id);
+            if (s != null && s.date().equals(date) && !live.contains(id)) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
+    // ---- what Sweep reads
+
+    /** The entries, oldest first (a copy). */
+    synchronized List<LogEntry> entries() throws IOException {
+        refresh();
+        return List.copyOf(entries);
+    }
+
+    LogBackend backend() {
+        return backend;
+    }
+
+    long now() {
+        return clock.getAsLong();
+    }
+}

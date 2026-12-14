@@ -35,6 +35,8 @@ lake-memory com.ash.drishtiplatform.lake:lake-delta
 lake-memory io.delta:delta-kernel-api
 lake-memory com.fasterxml.jackson.core:jackson-databind
 lake-memory org.slf4j:slf4j-api
+lake-rowstore com.ash.drishtiplatform.lake:lake-api
+lake-rowstore com.fasterxml.jackson.core:jackson-databind
 lake-io com.ash.drishtiplatform.lake:lake-api
 lake-io com.fasterxml.jackson.core:jackson-databind
 lake-io com.fasterxml.jackson.dataformat:jackson-dataformat-yaml
