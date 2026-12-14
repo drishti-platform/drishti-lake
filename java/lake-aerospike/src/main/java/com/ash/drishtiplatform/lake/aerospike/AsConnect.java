@@ -52,7 +52,7 @@ public final class AsConnect implements AutoCloseable {
 
     /** What the {@code database:} block of an Aerospike lake says (no secret in its text form). */
     public record Settings(String hosts, String namespace, String user, String password, Map<String, String> tls, String tlsName, String authMode,
-            long maxRowBytes, int readTimeoutMs, int writeTimeoutMs, int batchTimeoutMs) {
+            long maxRowBytes, int readTimeoutMs, int writeTimeoutMs, int batchTimeoutMs, boolean acceptApRisk) {
         @Override
         public String toString() {
             return "Settings[hosts=" + hosts + ", namespace=" + namespace + ", user=" + user + ", password=" + (password.isEmpty() ? "none" : "set") + "]";
@@ -64,6 +64,8 @@ public final class AsConnect implements AutoCloseable {
     private final TlsMaterial tls;
     private IAerospikeClient client;
     private boolean closed;
+    /** How the cluster's node count and namespace settings are read (the cluster itself; tests give a stub). */
+    private java.util.function.BiFunction<IAerospikeClient, String, AsCluster.View> viewer = AsCluster::view;
 
     private AsConnect(Settings s, Function<String, String> env) {
         this.settings = s;
@@ -131,7 +133,7 @@ public final class AsConnect implements AutoCloseable {
         }
         return new Settings(hosts, ns, text(given, "user"), password, tls, text(given, "tls-name"), mode, max,
                 timeout(given, "read-timeout-ms", DEFAULT_READ_TIMEOUT_MS), timeout(given, "write-timeout-ms", DEFAULT_WRITE_TIMEOUT_MS),
-                timeout(given, "batch-timeout-ms", DEFAULT_BATCH_TIMEOUT_MS));
+                timeout(given, "batch-timeout-ms", DEFAULT_BATCH_TIMEOUT_MS), flag(given, "accept-ap-risk"));
     }
 
     /** A connector to the cluster the settings name (no connection is made yet). */
@@ -139,9 +141,15 @@ public final class AsConnect implements AutoCloseable {
         return new AsConnect(s, env);
     }
 
+    /** The same, reading the cluster's view from {@code viewer} (tests only: a two-node cluster is too heavy to start). */
+    AsConnect withViewer(java.util.function.BiFunction<IAerospikeClient, String, AsCluster.View> viewer) {
+        this.viewer = viewer;
+        return this;
+    }
+
     /** A connector to the same cluster with a client of its own (readers and writers never wait for each other's connections). */
     public AsConnect sibling() {
-        return new AsConnect(settings, env);
+        return new AsConnect(settings, env).withViewer(viewer);
     }
 
     private static int timeout(Map<String, String> m, String k, int fallback) {
@@ -160,6 +168,17 @@ public final class AsConnect implements AutoCloseable {
         throw new IllegalArgumentException("database." + k + ": a whole number of milliseconds from 100 to 3600000, not " + v);
     }
 
+    private static boolean flag(Map<String, String> m, String k) {
+        String v = text(m, k).toLowerCase(Locale.ROOT);
+        if (v.isEmpty() || v.equals("false")) {
+            return false;
+        }
+        if (v.equals("true")) {
+            return true;
+        }
+        throw new IllegalArgumentException("database." + k + ": true or false, not " + v);
+    }
+
     private static String text(Map<String, String> m, String k) {
         String v = m.get(k);
         return v == null ? "" : v.strip();
@@ -172,7 +191,14 @@ public final class AsConnect implements AutoCloseable {
         }
         if (client == null) {
             ClientPolicy policy = policy();
-            client = new AerospikeClient(policy, hosts());
+            IAerospikeClient made = new AerospikeClient(policy, hosts());
+            try {
+                AsCluster.check(describe(), settings.namespace(), viewer.apply(made, settings.namespace()), settings.acceptApRisk());
+            } catch (RuntimeException e) {
+                made.close();                                       // a refused cluster is never used
+                throw e;
+            }
+            client = made;
         }
         return client;
     }

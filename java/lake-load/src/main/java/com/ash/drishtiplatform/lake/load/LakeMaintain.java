@@ -242,6 +242,7 @@ public final class LakeMaintain {
                         steps.fileRows(), steps.relayoutWanted(), steps.relayoutForce(), dryRun, spill));
                 case "postgres" -> Map.of("dates", com.ash.drishtiplatform.lake.postgres.PgLakes.create().relayout(runtime, ref, steps.relayoutWanted(),
                         steps.relayoutForce(), dryRun));
+                case "aerospike" -> Map.of("dates", com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().relayout(runtime, ref, steps.relayoutWanted(), steps.relayoutForce(), dryRun));
                 default -> Map.of("dates", com.ash.drishtiplatform.lake.files.FilesStore.relayout(runtime, root, domain, kind, steps.relayoutWanted(),
                         steps.relayoutForce(), dryRun));
             });
@@ -255,6 +256,7 @@ public final class LakeMaintain {
                 case "delta" -> Map.of("dates", DeltaUpkeep.compact(runtime, store, root, domain, kind, path, steps.targetFileMb() << 20, dryRun));
                 case "iceberg" -> iceberg.get("compact");
                 case "postgres" -> Map.of("dates", com.ash.drishtiplatform.lake.postgres.PgLakes.create().compact(runtime, ref, steps.targetFileMb() << 20, dryRun));
+                case "aerospike" -> Map.of("dates", com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().compact(runtime, ref, steps.targetFileMb() << 20, dryRun));
                 default -> Map.of("dates", List.of(), "note", "a files table holds each date in one file");
             });
         }
@@ -264,6 +266,7 @@ public final class LakeMaintain {
                 case "iceberg" -> iceberg.get("checkpoint");
                 case "postgres" -> Map.of("version", dryRun ? "would be written"
                         : (Object) com.ash.drishtiplatform.lake.postgres.PgLakes.create().checkpoint(runtime, ref));
+                case "aerospike" -> Map.of("version", dryRun ? "would be written" : (Object) com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().checkpoint(runtime, ref));
                 default -> Map.of("note", "a files table's day files are its current state: nothing to replay");
             });
         }
@@ -273,6 +276,7 @@ public final class LakeMaintain {
                 case "delta" -> DeltaUpkeep.vacuum(runtime, path, vacuum, at, dryRun);
                 case "iceberg" -> iceberg.get("vacuum");
                 case "postgres" -> com.ash.drishtiplatform.lake.postgres.PgLakes.create().vacuum(runtime, ref, vacuum, dryRun);
+                case "aerospike" -> com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().vacuum(runtime, ref, vacuum, dryRun);
                 default -> com.ash.drishtiplatform.lake.files.FilesStore.vacuum(runtime, root, domain, kind, vacuum, at, dryRun);
             });
         }

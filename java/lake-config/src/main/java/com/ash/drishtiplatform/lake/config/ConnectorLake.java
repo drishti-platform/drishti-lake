@@ -56,7 +56,7 @@ public final class ConnectorLake {
     public static boolean lakeKey(String k) {
         return k.equals("root") || k.equals("domain") || k.startsWith("table.") || k.startsWith("layout.") && !k.endsWith(".type-ahead")
                 || k.equals("uri") || k.equals("warehouse") || k.equals("url") || k.equals("user") || k.equals("schema") || k.equals("password")
-                || k.equals("password-env") || k.equals("hosts") || k.equals("namespace") || k.equals("tls-name") || k.equals("auth-mode") || k.equals("max-row-bytes") || k.equals("read-timeout-ms") || k.equals("write-timeout-ms") || k.equals("batch-timeout-ms")
+                || k.equals("password-env") || k.equals("hosts") || k.equals("namespace") || k.equals("tls-name") || k.equals("auth-mode") || k.equals("max-row-bytes") || k.equals("read-timeout-ms") || k.equals("write-timeout-ms") || k.equals("batch-timeout-ms") || k.equals("accept-ap-risk")
                 || k.startsWith("pool.") || k.startsWith("s3.") && !k.startsWith("s3.cache");
     }
 

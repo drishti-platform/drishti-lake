@@ -65,6 +65,13 @@ class LakeAerospikeConfigTest {
     }
 
     @Test
+    void acceptingTheAPRiskIsTrueOrFalseOnly() {
+        assertEquals("true", Lakes.parse(with("hosts: h:3000\nnamespace: risk\naccept-ap-risk: true\n"), null, ENV).database().get("accept-ap-risk"));
+        assertTrue(refused(with("hosts: h:3000\nnamespace: risk\naccept-ap-risk: maybe\n")).getMessage().contains("database.accept-ap-risk"));
+        assertTrue(ConnectorLake.lakeKey("accept-ap-risk"));
+    }
+
+    @Test
     void hostsAndNamespaceAreNeverGuessedAndOtherKeysAreRefused() {
         assertTrue(refused(with("namespace: risk\n")).getMessage().contains("database.hosts"));
         assertTrue(refused(with("hosts: h:3000\n")).getMessage().contains("database.namespace"));

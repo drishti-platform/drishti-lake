@@ -58,6 +58,7 @@ lake-load com.ash.drishtiplatform.lake:lake-contracts
 lake-load com.ash.drishtiplatform.lake:lake-delta
 lake-load com.ash.drishtiplatform.lake:lake-iceberg
 lake-load com.ash.drishtiplatform.lake:lake-postgres
+lake-load com.ash.drishtiplatform.lake:lake-aerospike
 lake-load io.delta:delta-kernel-api
 lake-load com.fasterxml.jackson.core:jackson-databind
 lake-load com.fasterxml.jackson.dataformat:jackson-dataformat-yaml

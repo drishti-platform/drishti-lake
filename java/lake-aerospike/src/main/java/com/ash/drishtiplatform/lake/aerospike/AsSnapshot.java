@@ -698,6 +698,32 @@ final class AsSnapshot implements TableSnapshot {
         scan(date, file, wanted, where, callerSink, true);
     }
 
+    /** What the retention asks of each row the version's segments hold. */
+    interface Ages {
+        void age(String segmentId, long row, Instant age);
+    }
+
+    /**
+     * The age {@code retention} gives every row of the date's live segments (each copy of an id: what the table holds), streamed: from the
+     * promoted column it names, else the document, as the other stores do ({@link com.ash.drishtiplatform.lake.common.RowRetention#ageOfRow}).
+     */
+    void ages(LocalDate date, com.ash.drishtiplatform.lake.common.RowRetention retention, Instant fallback, Ages out) throws IOException {
+        read(date, () -> {
+            String on = retention.byArrival() ? com.ash.drishtiplatform.lake.common.RowRetention.ARRIVED : retention.on();
+            int ci = columns.indexOf(on);
+            List<Integer> want = new ArrayList<>(List.of(2));
+            if (ci >= 0) {
+                want.add(ci);
+            }
+            List<Segment> segs = snap.segments(date);
+            stream(date, all(date), bins(want), FETCH_WIDE, (seg, row, id, r) -> {
+                Object v = ci < 0 ? null : cell(r, ci, date);
+                out.age(segs.get(seg).id(), row, retention.ageOfRow((String) r.getValue(AsNames.bin(2)), n -> n.equals(on) ? v : null, fallback));
+            });
+            return null;
+        });
+    }
+
     /** Every row of the segment, shadowed copies of an id included: what the namespace holds in the version's segments (a dump, a check), not what a reader sees. */
     void copies(LocalDate date, int file, List<String> wanted, RowSink sink) {
         scan(date, file, wanted, Expr.TRUE, sink, false);

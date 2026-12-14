@@ -72,7 +72,7 @@ public final class Lakes {
     /** The keys of a postgres lake's {@code database:} block ({@code tls.*} and {@code pool.*} are checked by their prefixes). */
     private static final Set<String> DATABASE = Set.of("url", "user", "schema", "password", "password-env");
     /** The keys of an aerospike lake's {@code database:} block ({@code tls.*} is checked by its prefix). */
-    private static final Set<String> AEROSPIKE = Set.of("hosts", "namespace", "user", "password", "password-env", "tls-name", "auth-mode", "max-row-bytes", "read-timeout-ms", "write-timeout-ms", "batch-timeout-ms");
+    private static final Set<String> AEROSPIKE = Set.of("hosts", "namespace", "user", "password", "password-env", "tls-name", "auth-mode", "max-row-bytes", "read-timeout-ms", "write-timeout-ms", "batch-timeout-ms", "accept-ap-risk");
     static final Set<String> TABLE = Set.of("kind", "path", "format", "partition-by", "promote", "vectors", "flatten", "id", "date", "latest-by",
             "load-mode", "sort-by", "file-rows", "row-group-rows", "file-size-mb", "row-group-mb", "compression", "vector-compression",
             "retention", "maintenance", "time-travel", "properties", "uri", "contract");
@@ -559,6 +559,10 @@ public final class Lakes {
         }
         if (db.containsKey("password") && db.containsKey("password-env")) {
             throw new IllegalArgumentException(where + ": database: give password-env or password, not both");
+        }
+        String risk = db.getOrDefault("accept-ap-risk", "").strip();
+        if (!risk.isEmpty() && !risk.equals("true") && !risk.equals("false")) {
+            throw new IllegalArgumentException(where + ": database.accept-ap-risk: true or false, not " + risk);
         }
         return db;
     }

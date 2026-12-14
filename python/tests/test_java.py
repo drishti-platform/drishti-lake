@@ -94,3 +94,10 @@ def test_a_postgres_target_is_refused_naming_the_java_loader():
         config.of({"source": {"files": "/in/*.jsonl", "id": "POSITION_ID"},
                    "target": {"format": "postgres", "path": "postgresql://h:5432/lake/s/risk/scenario-pv", "domain": "risk", "kind": "scenario-pv"}})
     assert "PostgreSQL lake is written by the Java loader only" in str(e.value) and "lake-cli load" in str(e.value)
+
+
+def test_an_aerospike_target_is_refused_naming_the_java_loader():
+    with pytest.raises(config.ConfigError) as e:
+        config.of({"source": {"files": "/in/*.jsonl", "id": "POSITION_ID"},
+                   "target": {"format": "aerospike", "path": "aerospike://h:3000/risk/risk/scenario-pv", "domain": "risk", "kind": "scenario-pv"}})
+    assert "Aerospike lake is written by the Java loader only" in str(e.value) and "lake-cli load" in str(e.value)

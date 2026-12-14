@@ -183,6 +183,54 @@ public final class AerospikeStore implements TableStore {
         return out;
     }
 
+    /**
+     * Removes a table: its set is truncated (a truncate is durable, so no row comes back after a cold restart), then its log entries,
+     * checkpoint pointer and registry entries are deleted. The log, the checkpoints and the registry are sets of every table of the namespace,
+     * so only the table's own records can go, and an ordinary delete is not durable: after a cold restart of a node a deleted log entry can
+     * return and join the log of a table made again under the same name. To start a name afresh, use {@link #dropLake} (which truncates the
+     * shared sets too) or a new table name.
+     */
+    public void dropTable(TableRef table) throws IOException {
+        String ns = connect.namespace();
+        String key = AsNames.key(table);
+        try {
+            connect.client().truncate(null, ns, AsNames.set(table), null);
+            for (String set : new String[] {AsNames.LOG, AsNames.SEGMENTS, AsNames.CHECKPOINTS}) {
+                com.aerospike.client.policy.ScanPolicy sp = new com.aerospike.client.policy.ScanPolicy();
+                sp.includeBinData = false;
+                sp.filterExp = com.aerospike.client.exp.Exp.build(com.aerospike.client.exp.Exp.eq(com.aerospike.client.exp.Exp.stringBin("t"),
+                        com.aerospike.client.exp.Exp.val(key)));
+                List<com.aerospike.client.Key> keys = java.util.Collections.synchronizedList(new ArrayList<>());
+                connect.client().scanAll(sp, ns, set, (k, r) -> keys.add(k));
+                for (com.aerospike.client.Key k : keys) {
+                    connect.client().delete(null, k);
+                }
+            }
+        } catch (com.aerospike.client.AerospikeException e) {
+            throw new IOException("table " + key + " was not removed from " + connect.describe() + ": " + e.getMessage(), e);
+        }
+        logs.remove(key);
+    }
+
+    /**
+     * Removes every table of the namespace's lake: the set of each table, then the log, the checkpoints and the registry are truncated. A
+     * truncate is durable, so nothing returns after a cold restart. The namespace must hold this lake only (the shared sets are the lake's).
+     */
+    public void dropLake() throws IOException {
+        for (String t : tables()) {
+            String[] dt = t.split("/", 2);
+            connect.client().truncate(null, connect.namespace(), AsNames.set(new TableRef("", dt[0], dt[1])), null);
+        }
+        try {
+            for (String set : new String[] {AsNames.LOG, AsNames.SEGMENTS, AsNames.CHECKPOINTS}) {
+                connect.client().truncate(null, connect.namespace(), set, null);
+            }
+        } catch (com.aerospike.client.AerospikeException e) {
+            throw new IOException("the lake of " + connect.describe() + " was not removed: " + e.getMessage(), e);
+        }
+        logs.clear();
+    }
+
     // ---- TableStore
 
     @Override
@@ -290,6 +338,114 @@ public final class AerospikeStore implements TableStore {
             TableProperties.refuseRewrite(log.latest().properties(), table.name(), "an undo");
         }
         return log.undo(loadId, dryRun, segmentStore(table));
+    }
+
+    private AsSnapshot latest(LakeRuntime runtime, TableRef table) throws IOException {
+        AsLakeReader reader = new AsLakeReader(this, readerConnect(), runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        return (AsSnapshot) reader.table(table.table()).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST)
+                .orElseThrow(() -> new IOException("no Aerospike table " + table.location()));
+    }
+
+    /**
+     * The row retention applied to the table: a line ({@code date}, {@code rows}, {@code dropped}) per business date that holds a row the
+     * retention drops, and, unless {@code dryRun}, that date written again without those rows in one commit. The ages are of every row the
+     * live segments hold; {@code maxRows} cuts at the table-wide count, as in the other stores. The rows are dropped by writing the date
+     * again, never by an expiry of the records: retention is the one way a row leaves the table.
+     */
+    public List<Map<String, Object>> retention(LakeRuntime runtime, TableRef table, com.ash.drishtiplatform.lake.common.RowRetention r, java.time.Instant now,
+            boolean dryRun) throws IOException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!r.active()) {
+            return out;
+        }
+        AsSnapshot snap = latest(runtime, table);
+        List<java.time.Instant> ages = new ArrayList<>();
+        if (r.maxRows() != null) {
+            for (LocalDate d : snap.dates()) {
+                snap.ages(d, r, com.ash.drishtiplatform.lake.common.RowRetention.dayStart(d.toString()), (seg, row, age) -> ages.add(age));
+            }
+        }
+        com.ash.drishtiplatform.lake.common.RowRetention.Judge judge = r.judge(ages, now);
+        ages.clear();
+        for (LocalDate d : snap.dates()) {
+            long[] count = new long[2];
+            snap.ages(d, r, com.ash.drishtiplatform.lake.common.RowRetention.dayStart(d.toString()), (seg, row, age) -> {
+                count[0]++;
+                if (!judge.keeps(age)) {
+                    count[1]++;
+                }
+            });
+            if (count[1] == 0) {
+                continue;
+            }
+            Map<String, Object> line = new java.util.LinkedHashMap<>();
+            line.put("date", d.toString());
+            line.put("rows", count[0]);
+            line.put("dropped", count[1]);
+            out.add(line);
+        }
+        if (!dryRun && !out.isEmpty()) {
+            SegmentLog log = log(table);
+            TableProperties.refuseRewrite(log.latest().properties(), table.name(), "row retention");
+            for (Map<String, Object> line : out) {
+                LocalDate d = LocalDate.parse((String) line.get("date"));
+                Map<String, Set<Long>> dropped = new java.util.HashMap<>();
+                snap.ages(d, r, com.ash.drishtiplatform.lake.common.RowRetention.dayStart(d.toString()), (seg, row, age) -> {
+                    if (!judge.keeps(age)) {
+                        dropped.computeIfAbsent(seg, k -> new java.util.HashSet<>()).add(row);
+                    }
+                });
+                if (Rewrite.dropRows(log, segmentStore(table), d, dropped).version() < 0) {
+                    throw new IOException(table.name() + " " + d + ": the date changed while the retention ran; run it again");
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Lays out the dates {@code wanted} again as a reader sees them: each id's newest copy only, sorted by id, in one segment per partition and
+     * slice, in one commit a date. A date that is already one segment per group is left alone unless {@code force}. Returns the dates written
+     * (on a dry run: that would be).
+     */
+    public List<String> relayout(LakeRuntime runtime, TableRef table, java.util.function.Predicate<LocalDate> wanted, boolean force, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        List<String> done = new ArrayList<>();
+        Snapshot snap = log.latest();
+        AsSnapshot read = latest(runtime, table);
+        for (LocalDate d : snap.dates()) {
+            if (!wanted.test(d)) {
+                continue;
+            }
+            Map<List<Object>, Integer> groups = new java.util.HashMap<>();
+            for (Segment s : snap.segments(d)) {
+                groups.merge(List.of(String.valueOf(s.partition()), String.valueOf(s.slice())), 1, Integer::sum);
+            }
+            Map<String, Set<Long>> older = read.olderCopies(d);
+            if (!force && older.isEmpty() && groups.values().stream().noneMatch(n -> n > 1)) {
+                continue;                                             // one segment a group and no older copy to leave out: laid out already
+            }
+            done.add(d.toString());
+            if (!dryRun) {
+                TableProperties.refuseRewrite(snap.properties(), table.name(), "a relayout");
+                Rewrite.run(log, segmentStore(table), d, new Rewrite.Plan(Long.MAX_VALUE, true), older);
+            }
+        }
+        return done;
+    }
+
+    /** Every row the table's live segments hold (each copy of an id, not only the newest), all columns, as of the latest version: what the table holds, for a dump or a check. */
+    public RowScan copies(LakeRuntime runtime, TableRef table) throws IOException {
+        AsSnapshot snap = latest(runtime, table);
+        Columns all = snap.columns();
+        List<com.ash.drishtiplatform.lake.spi.Row> rows = new ArrayList<>();
+        for (LocalDate date : snap.dates()) {
+            int files = snap.day(date).map(d -> d.files().size()).orElse(0);
+            for (int f = 0; f < files; f++) {
+                snap.copies(date, f, all.names(), v -> rows.add(new com.ash.drishtiplatform.lake.spi.Row(all, v.clone())));
+            }
+        }
+        return RowScan.of(all, rows);
     }
 
     // ---- maintenance (the shared rewrite and sweep over this store's segments)

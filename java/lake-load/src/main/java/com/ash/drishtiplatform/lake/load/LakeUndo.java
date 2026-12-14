@@ -151,6 +151,12 @@ public final class LakeUndo {
             }
             return out;
         }
+        if (com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.isRoot(root)) {                // an Aerospike lake: its tables, through the store
+            for (String name : com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().tables(runtime, root)) {
+                undoByStore(runtime, root, name, com.ash.drishtiplatform.lake.aerospike.AerospikeStore.FORMAT, id, only, dryRun, out);
+            }
+            return out;
+        }
         for (String name : deltaTables(runtime, root)) {
             if (!only.isEmpty() && !only.contains(name)) {
                 continue;

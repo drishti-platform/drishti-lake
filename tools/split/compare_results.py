@@ -26,7 +26,7 @@ def lines(p):
     return {json.loads(l)["case"]: l for l in text.splitlines() if l.strip()}
 
 
-BEYOND = {"files", "postgres"}   # stores the host's jars at the freeze commit do not have (the postgres row: tck.py --containers) (on every row: local, memory, S3)
+BEYOND = {"files", "postgres", "aerospike"}   # stores the host's jars at the freeze commit do not have (the postgres and aerospike rows: tck.py --containers) (on every row: local, memory, S3)
 PYTHON = "^python"   # the Python row: no reference (the host's kit ran its Java loader only), held to the Delta case here
 ROWS = ("~mem", "~s3")  # the memory and S3 rows: each compared with the local case of the reference
 

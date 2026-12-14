@@ -22,6 +22,7 @@ import com.aerospike.client.BatchResults;
 import com.aerospike.client.Key;
 import com.aerospike.client.Record;
 import com.aerospike.client.ResultCode;
+import com.aerospike.client.exp.Exp;
 import com.aerospike.client.policy.BatchDeletePolicy;
 import com.aerospike.client.policy.BatchPolicy;
 import com.aerospike.client.policy.ScanPolicy;
@@ -214,11 +215,10 @@ final class AsSegmentStore implements SegmentStore {
     public Map<String, Instant> listSegments() throws IOException {
         Map<String, Instant> out = new java.util.concurrent.ConcurrentHashMap<>();     // a scan calls back from several threads on a cluster
         try {
-            connect.client().scanAll(new ScanPolicy(), connect.namespace(), AsNames.SEGMENTS, (key, record) -> {
-                if (tbl.equals(record.getString("t"))) {
-                    out.put(record.getString("id"), Instant.ofEpochMilli(record.getLong("at")));
-                }
-            });
+            ScanPolicy sp = new ScanPolicy();
+            sp.filterExp = Exp.build(Exp.eq(Exp.stringBin("t"), Exp.val(tbl)));       // the server sends this table's entries only, not every table's
+            connect.client().scanAll(sp, connect.namespace(), AsNames.SEGMENTS, (key, record) ->
+                    out.put(record.getString("id"), Instant.ofEpochMilli(record.getLong("at"))));
         } catch (AerospikeException e) {
             throw new IOException(tbl + ": the segment registry is not readable: " + e.getMessage(), e);
         }

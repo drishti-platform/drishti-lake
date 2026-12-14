@@ -176,7 +176,40 @@ class Postgres:
         subprocess.run(["docker", "rm", "-f", self.id], capture_output=True)
 
 
-def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg=None):
+AS_IMAGE = "aerospike/aerospike-server:8.1.2.5"   # the image java/lake-tck DbContainers pins
+AS_NAMESPACE = "test"
+
+
+class Aerospike:
+    """The aerospike row's server: one single-node container of the pinned image on a free local port, started and removed by its id. Its
+    namespace is shared by every case: the runner empties it (a durable truncate) before each case."""
+
+    def __init__(self):
+        name = f"lake-tck-as-{os.getpid()}"
+        p = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::3000", AS_IMAGE], capture_output=True, text=True)
+        if p.returncode != 0:
+            raise SystemExit("the aerospike row needs docker: " + p.stderr[-500:])
+        self.id = p.stdout.strip()
+        port = subprocess.run(["docker", "port", self.id, "3000/tcp"], capture_output=True, text=True).stdout.split(":")[-1].strip()
+        self.hostport = f"127.0.0.1:{port}"
+        import time
+        for _ in range(120):
+            r = subprocess.run(["docker", "exec", self.id, "asinfo", "-v", "status"], capture_output=True, text=True)
+            if r.stdout.strip() == "ok":
+                time.sleep(1)
+                return
+            time.sleep(1)
+        self.stop()
+        raise SystemExit("the aerospike container did not answer")
+
+    def root(self, n):
+        return f"aerospike://{self.hostport}/{AS_NAMESPACE}"
+
+    def stop(self):
+        subprocess.run(["docker", "rm", "-f", self.id], capture_output=True)
+
+
+def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg=None, asp=None):
     out = []
     rows = [(f, s, "java") for f in cases for s in storages if "java" in loaders]
     if "python" in loaders:
@@ -184,11 +217,13 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg
     for f, storage, loader in rows:
         c = yaml.safe_load(f.read_text(encoding="utf-8"))
         name = str(f.relative_to(CASES).with_suffix(""))
-        for store in c.get("stores", ["delta", "iceberg", "files"] + (["postgres"] if pg else [])):
+        for store in c.get("stores", ["delta", "iceberg", "files"] + (["postgres"] if pg else []) + (["aerospike"] if asp else [])):
             if stores is not None and store not in stores:
                 continue
             if store == "postgres" and (pg is None or storage != "local" or loader != "java"):
                 continue                                             # the database row: local storage only (a database is no folder), Java loads
+            if store == "aerospike" and (asp is None or storage != "local" or loader != "java"):
+                continue                                             # as the postgres row
             if loader == "python" and store != "delta":
                 continue                                             # the Python path writes Delta tables
             if storage != "local" and c.get("local-only"):
@@ -202,6 +237,8 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg
             remote = f"mem://{memory}" if memory else f"s3://tck/{len(out)}" if storage == "s3" else None
             if store == "postgres":
                 remote = lake = pg.root(len(out))                    # the lake is a schema of the database; its root reads as the local lake's in the result
+            elif store == "aerospike":
+                remote = lake = asp.root(len(out))                   # the lake is the namespace; the runner empties it before each case
             else:
                 lake = f"{remote}/lake" if remote else str(work / "lake")
             env = {"work": str(work), "lake": lake, "in": str(work / "in"), "store": store}
@@ -271,7 +308,7 @@ def main(argv=None):
     ap.add_argument("--stores", help="run these stores only (comma separated; the reference: delta,iceberg); default every store a case names")
     ap.add_argument("--loaders", default="java,python",
                     help="java, python (comma separated; the reference: java): the Python row runs each Delta case's loads by the Python path")
-    ap.add_argument("--containers", action="store_true", help="add the postgres row: every case that names postgres (by default every case) on a PostgreSQL in docker")
+    ap.add_argument("--containers", action="store_true", help="add the postgres and aerospike rows: every case that names them (by default every case) on a PostgreSQL and an Aerospike in docker")
     ap.add_argument("--today", default=FIXED_TODAY,
                     help="the business today every load takes (lake.business.today): the kit's results never depend on the day it runs; the reference's day by default")
     a = ap.parse_args(argv)
@@ -280,11 +317,13 @@ def main(argv=None):
         cases = [c for c in cases if str(c.relative_to(CASES)).startswith(a.only)]
     cp = Path(a.classpath_file).read_text().strip() if a.classpath_file else product_classpath()
     scratch = Path(tempfile.mkdtemp(prefix="lake-tck-", dir=os.environ.get("LAKE_TCK_TMP")))   # the caller's scratch folder
-    pg = None
+    pg = asp = None
     try:
         loaders = a.loaders.split(",")
-        pg = Postgres() if a.containers else None
-        js = jobs(cases, scratch, set(a.stores.split(",")) if a.stores else None, a.storages.split(","), loaders, pg)
+        wanted = set(a.stores.split(",")) if a.stores else None
+        pg = Postgres() if a.containers and (wanted is None or "postgres" in wanted) else None
+        asp = Aerospike() if a.containers and (wanted is None or "aerospike" in wanted) else None
+        js = jobs(cases, scratch, wanted, a.storages.split(","), loaders, pg, asp)
         java = str(Path(JAVA_HOME) / "bin" / "java")
         results = []
         # one runner for the local and memory rows; the S3 row in its own, with the simulator's class path (never on the others')
@@ -305,6 +344,8 @@ def main(argv=None):
                 if pg is not None:
                     extra = extra + ["-Dpostgres.user=" + PG_USER, "-Dpostgres.password-env=" + PG_PASSWORD_ENV,
                                      f"-Dtck.pg.url=jdbc:postgresql://{pg.hostport}/{PG_DB}"]
+                if asp is not None:
+                    extra = extra + [f"-Dtck.as.root={asp.root(0)}", f"-Dtck.as.host={asp.hostport}"]
                 p = subprocess.run([java, "-Xmx2g", f"-Djava.io.tmpdir={scratch}", f"-Dlake.business.today={a.today}"] + extra
                                    + ["-cp", run_cp, a.runner, str(jf), str(rf)],
                                    cwd=scratch, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, LAKE_BUSINESS_TODAY=a.today, **{PG_PASSWORD_ENV: PG_PASSWORD}))
@@ -322,7 +363,7 @@ def main(argv=None):
             work, remote = works[r["case"]]
             text = text.replace(work, "${work}").replace(str(scratch), "${tmp}")
             if remote:
-                text = text.replace(remote, "${work}/lake" if remote.startswith("postgresql:") else "${work}")   # a memory, S3 or database lake's root reads as the local one's
+                text = text.replace(remote, "${work}/lake" if remote.startswith(("postgresql:", "aerospike:")) else "${work}")   # a memory, S3 or database lake's root reads as the local one's
             lines[r["case"]] = text
         Path(a.out).write_text("".join(lines[k] + "\n" for k in sorted(lines)), encoding="utf-8")
         bad = [k for k in sorted(lines) if json.loads(lines[k])["status"] != "ok"]
@@ -331,6 +372,8 @@ def main(argv=None):
     finally:
         if pg is not None:
             pg.stop()
+        if asp is not None:
+            asp.stop()
         shutil.rmtree(scratch, ignore_errors=True)
 
 if __name__ == "__main__":

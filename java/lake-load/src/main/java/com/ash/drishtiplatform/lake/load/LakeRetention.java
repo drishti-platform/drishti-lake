@@ -125,7 +125,8 @@ public final class LakeRetention {
             case "files" -> files(runtime, root, table, r, now, dryRun);
             case "iceberg" -> iceberg(runtime, root, table, r, dryRun);
             case "postgres" -> postgres(runtime, root, table, r, now, dryRun);
-            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files or postgres");
+            case "aerospike" -> com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().retention(runtime, ref(runtime, root, table), r, now, dryRun);
+            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files, postgres or aerospike");
         };
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("table", table);
@@ -180,7 +181,8 @@ public final class LakeRetention {
             case "files" -> filesDates(runtime, root, table, wanted, dryRun);
             case "iceberg" -> icebergDates(runtime, root, table, wanted, dryRun);
             case "postgres" -> postgresDates(runtime, root, table, wanted, dryRun);
-            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files or postgres");
+            case "aerospike" -> databaseDates(runtime, root, table, "aerospike", "Aerospike", wanted, dryRun);
+            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files, postgres or aerospike");
         };
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> lines = (List<Map<String, Object>>) got.get("dates");
@@ -295,10 +297,16 @@ public final class LakeRetention {
     /** A PostgreSQL table: the dates' segments taken out of the log in one commit (their rows stay until the sweep). */
     static Map<String, Object> postgresDates(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String table, java.util.function.Predicate<String> wanted,
             boolean dryRun) throws IOException {
+        return databaseDates(runtime, root, table, "postgres", "PostgreSQL", wanted, dryRun);
+    }
+
+    /** A database table (PostgreSQL or Aerospike): the dates' segments taken out of the log in one commit (their rows stay until the sweep). */
+    static Map<String, Object> databaseDates(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String table, String format, String label,
+            java.util.function.Predicate<String> wanted, boolean dryRun) throws IOException {
         var ref = ref(runtime, root, table);
-        var store = Stores.of(runtime, "postgres");
+        var store = Stores.of(runtime, format);
         if (!store.exists(runtime, ref)) {
-            throw new IOException("no PostgreSQL table " + table + " in " + root);
+            throw new IOException("no " + label + " table " + table + " in " + root);
         }
         java.util.SortedMap<java.time.LocalDate, Long> held = store.dates(runtime, ref);
         List<Map<String, Object>> lines = new ArrayList<>();

@@ -523,7 +523,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
             agree(entry, "format", tf, entry.format());
         }
         if (!Stores.isBuiltIn(tf) && r.runtime().store(tf).isEmpty()) {
-            throw new IllegalArgumentException("target.format " + tf + ": delta, iceberg, files, postgres or a format whose store the runtime registers");
+            throw new IllegalArgumentException("target.format " + tf + ": delta, iceberg, files, postgres, aerospike or a format whose store the runtime registers");
         }
         // the load mode (docs/guides/DATA_LAKE_GUIDE.md section 5): target.mode (--mode, a .ready file's mode:), else the lake file's
         // entry (the table's default), else target.default-mode (the data inbox's default-mode), else append; replace (overwrite-dates)
@@ -549,10 +549,10 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         }
         src = withSlice(rt, src, packDir, r.text(s, "connector", null), r.text(t, "kind", null), r.text(t, "table", null), tf, loadMode);
         Map<String, String> targetStorage =t.has("storage-options") ? storage(r, t.path("storage-options"), "target.storage-options") : sourceStorage;
-        // the format's own options: Iceberg's catalog (target.iceberg) or a postgres lake's database (target.database), both handed to the store
-        Map<String, String> iceberg = tf.equals("postgres") ? r.map(t.path("database"), "target.database") : r.map(t.path("iceberg"), "target.iceberg");
-        iceberg.keySet().stream().filter(k -> SECRETS.contains(k) && !isReference(t.path(tf.equals("postgres") ? "database" : "iceberg").path(k).asText())).findFirst().ifPresent(k -> {
-            throw new IllegalArgumentException("target." + (tf.equals("postgres") ? "database." : "iceberg.") + k + ": a secret is never written in the file; give ${AN_ENVIRONMENT_VARIABLE}");
+        // the format's own options: Iceberg's catalog (target.iceberg) or a postgres or aerospike lake's database (target.database), both handed to the store
+        Map<String, String> iceberg = (tf.equals("postgres") || tf.equals("aerospike")) ? r.map(t.path("database"), "target.database") : r.map(t.path("iceberg"), "target.iceberg");
+        iceberg.keySet().stream().filter(k -> SECRETS.contains(k) && !isReference(t.path((tf.equals("postgres") || tf.equals("aerospike")) ? "database" : "iceberg").path(k).asText())).findFirst().ifPresent(k -> {
+            throw new IllegalArgumentException("target." + ((tf.equals("postgres") || tf.equals("aerospike")) ? "database." : "iceberg.") + k + ": a secret is never written in the file; give ${AN_ENVIRONMENT_VARIABLE}");
         });
         if (entry != null) {                                // the lake file's layout where this file gives none; a different value is refused
             ObjectNode lo = l instanceof ObjectNode o ? o : t instanceof ObjectNode to ? to.putObject("layout") : JsonNodeFactory.instance.objectNode();
@@ -597,7 +597,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
             }
             merged.putAll(props);
             props = merged;
-            if (tf.equals("postgres") && !lake.database().isEmpty()) {
+            if ((tf.equals("postgres") || tf.equals("aerospike")) && !lake.database().isEmpty()) {
                 Map<String, String> db = new LinkedHashMap<>(lake.database());
                 db.putAll(iceberg);
                 iceberg = db;
