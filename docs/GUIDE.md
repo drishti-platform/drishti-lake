@@ -53,7 +53,7 @@ full dotted name.
 
 ```yaml
 lake: risk                      # the name (the file's name)
-format: delta                   # delta | iceberg | postgres; a table may say otherwise
+format: delta                   # delta | iceberg | postgres | aerospike; a table may say otherwise
 root: s3://bucket/prefix        # a folder, s3://, or mem://<store>; none: <data>/delta/<lake>
 storage: {region: ${AWS_REGION:us-east-1}}     # how to reach the root; secrets are never in the file
 catalog: {type: none}           # Iceberg: none | rest | glue | s3tables
@@ -73,7 +73,7 @@ tables:
 ```
 
 The top keys are `lake`, `format`, `root`, `storage`, `catalog`, `defaults`, `tables`, `memory` (for `mem://`: `max-mb`, `chunk-kb`, `contract`,
-`owner`, `idle-trim-minutes`), `description`, `managed`, `database` (a `postgres` lake only). A table takes `kind`, `path`, `format`, `partition-by`, `promote`, `vectors`, `flatten`, `id`, `date`,
+`owner`, `idle-trim-minutes`), `description`, `managed`, `database` (a `postgres` or `aerospike` lake only). A table takes `kind`, `path`, `format`, `partition-by`, `promote`, `vectors`, `flatten`, `id`, `date`,
 `latest-by`, `load-mode` (`replace` or `append`), `sort-by`, the layout (`file-rows`, `row-group-rows`, `file-size-mb`, `row-group-mb`, `compression`,
 `vector-compression`), `retention` (a period, or the row map above), `maintenance`, `time-travel`, `properties`, `uri`, `contract`; an unknown key is refused. `LakesCli dump --dir D` prints every lake
 of a folder as the code reads it, and `LakeCheck` checks the files against the tables on disk.
@@ -93,6 +93,25 @@ database:
 tables:
   risk.trade: {promote: [DESK, NOTIONAL], partition-by: [DESK]}
 ```
+
+An **aerospike lake** is a namespace of an Aerospike server (Community Edition is enough: nothing here needs an Enterprise feature): `format: aerospike` and a `database:` block, no `root`, `storage` or `catalog`.
+
+```yaml
+lake: risk-as
+format: aerospike
+database:
+  hosts: as1.internal:3000, as2.internal:3000    # required: host:port, comma separated
+  namespace: risk                                # required: the namespace the sets live in
+  user: lake
+  password-env: LAKE_AS_PASSWORD                 # the NAME of an environment variable; a literal password is refused
+  tls: {enabled: true, ca-file: /etc/pki/db-ca.pem}
+  tls-name: as.internal                          # the name in the server certificate
+  max-row-bytes: 900000                          # a row larger than this is refused in words, never truncated
+tables:
+  risk.trade: {promote: [DESK, NOTIONAL]}
+```
+
+A table is a **set** `<domain>__<table>` with **one record per row** (key `<segment>|<row>`; the bins `c0`, `c2`... are the columns by position, text, double or list, and the position is the column's place in the table's column list, so a new promoted column is appended and no record is rewritten). A table has no child table and no sub-record: the row is the record. Beside the tables the namespace holds the sets `_lake_log` (the commit log; version *n* is the record `<table>|v<n>`, written create-only, so two writers racing for a version cannot both win), `_lake_segments` (every segment, registered before its first row), `_lake_checkpoints` and the directory records `<segment>|#<n>` (the ids of a segment, about 8,000 to a record, written before the rows they list). A load writes rows in batches of 500, then the log entry that makes them visible; a failed or lost load leaves rows no log entry lists, and the sweep removes them. Deletes are plain deletes, not durable ones: a record that comes back belongs to a segment no log entry lists and is swept again. Reading an aerospike lake is not yet part of this release (the writer, the log and the sweep are).
 
 A table is one table `<domain>__<table>` in the schema (lower-case letters, digits, underscores and hyphens, at most 53 characters; every name is quoted; a name that does not fit is refused, never changed), partitioned by
 `business_date` with one partition per day, with typed columns: `id`, `business_date`, `doc`, the partition and promoted columns (`text`,

@@ -97,7 +97,7 @@ class LakePostgresConfigTest {
     void aPostgresLakeHasNoRootStorageOrCatalogAndOtherFormatsHaveNoDatabase() {
         assertTrue(refused(with("url: jdbc:postgresql://h/db\nschema: s\n").replace("format: postgres\n", "format: postgres\nroot: /x\n")).getMessage()
                 .contains("a postgres lake is its database"));
-        assertTrue(refused("lake: d\nformat: delta\ndatabase:\n  url: jdbc:postgresql://h/db\n").getMessage().contains("for a postgres lake"));
+        assertTrue(refused("lake: d\nformat: delta\ndatabase:\n  url: jdbc:postgresql://h/db\n").getMessage().contains("for a postgres or an aerospike lake"));
         assertTrue(refused("lake: d\nformat: oracle\n").getMessage().contains("delta, iceberg, postgres or aerospike"));
     }
 
