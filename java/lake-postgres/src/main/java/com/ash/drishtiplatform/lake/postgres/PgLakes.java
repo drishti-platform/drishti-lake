@@ -234,6 +234,9 @@ public final class PgLakes implements TableStore {
 
     /** The sweep with a retention of {@code hours} (at least the store's minimum): {@code hours}, the segments dropped and the orphans. */
     public Map<String, Object> vacuum(LakeRuntime runtime, TableRef table, long hours, boolean dryRun) throws IOException {
+        if (hours < 0) {
+            throw new IllegalArgumentException("--vacuum-hours must be 0 or more: " + hours);
+        }
         var r = store(runtime, table).sweep(table, java.time.Duration.ofHours(hours), dryRun);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("hours", hours);

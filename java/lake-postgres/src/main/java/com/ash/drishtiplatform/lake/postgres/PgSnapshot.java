@@ -84,7 +84,7 @@ final class PgSnapshot implements TableSnapshot {
     private final Map<String, String> promoted;
     private final Set<String> vectors;
     private final Map<LocalDate, DayFiles> dayFiles = new ConcurrentHashMap<>();
-    private final Map<LocalDate, Map<String, long[]>> shadows = new ConcurrentHashMap<>();
+    private final Map<LocalDate, Dead> shadows = new ConcurrentHashMap<>();
 
     PgSnapshot(PgLakeReader lake, String name, TableRef ref, Snapshot snap, Columns columns) {
         this.lake = lake;
@@ -287,50 +287,18 @@ final class PgSnapshot implements TableSnapshot {
         return out;
     }
 
-    /**
-     * The ids the date holds more than once, each with the place of the copy readers see (the segment's index and {@code _row}, the greatest).
-     * A date of one segment has none (a load writes each id once). Built once per version and date.
-     */
-    private Map<String, long[]> shadow(LocalDate date) throws IOException {
-        Map<String, long[]> s = shadows.get(date);
-        if (s != null) {
-            return s;
-        }
-        List<Segment> segs = snap.segments(date);
-        Map<String, long[]> out = new HashMap<>();
-        if (segs.size() > 1 && severalLoads(segs)) {         // one load writes each id once: its segments cannot repeat one
-            String[] ids = segs.stream().map(Segment::id).toArray(String[]::new);
-            try (PgConnect.Lease l = lake.connect.lease()) {
-                Connection c = l.get();
-                c.setAutoCommit(false);
-                try (PreparedStatement p = c.prepareStatement("SELECT DISTINCT ON (id COLLATE \"C\") id, array_position(?::text[], " + PgNames.q(PgNames.SEGMENT)
-                        + ") - 1 AS pos, " + PgNames.q(PgNames.ROW) + " FROM " + table() + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT)
-                        + " = ANY(?) AND id IN (SELECT id FROM " + table() + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT)
-                        + " = ANY(?) GROUP BY id HAVING count(*) > 1) ORDER BY id COLLATE \"C\", pos DESC, " + PgNames.q(PgNames.ROW) + " DESC")) {
-                    Array order = c.createArrayOf("text", ids);
-                    p.setFetchSize(FETCH);
-                    p.setArray(1, order);
-                    p.setObject(2, date);
-                    p.setArray(3, order);
-                    p.setObject(4, date);
-                    p.setArray(5, order);
-                    try (ResultSet r = p.executeQuery()) {
-                        while (r.next()) {
-                            out.put(r.getString(1), new long[] {r.getLong(2), r.getLong(3)});
-                        }
-                    }
-                } finally {
-                    c.rollback();
-                }
-            } catch (SQLException e) {
-                throw new IOException(name + " " + date + ": the repeated ids could not be read: " + e.getMessage(), e);
+    /** The rows of a date that readers do not see: older copies of an id (see {@link #dead}), by segment id and row ordinal; the segments' ids in order. */
+    private record Dead(String[] segments, Map<String, Set<Long>> rows) {
+        boolean live(int segment, long row) {
+            if (rows.isEmpty()) {
+                return true;
             }
+            Set<Long> d = rows.get(segments[segment]);
+            return d == null || !d.contains(row);
         }
-        shadows.put(date, out);
-        return out;
     }
 
-    /** Whether the segments come from more than one load (the only way a date holds an id twice). A segment without its loads counted counts as one of its own. */
+    /** Whether the segments come from more than one load (the only way a date holds an id twice). A segment without its loads counted counts as unknown: yes. */
     private static boolean severalLoads(List<Segment> segs) {
         Set<String> loads = new java.util.HashSet<>();
         for (Segment s : segs) {
@@ -345,9 +313,55 @@ final class PgSnapshot implements TableSnapshot {
         return false;
     }
 
-    private static boolean live(Map<String, long[]> shadow, String id, int segment, long rowNo) {
-        long[] w = shadow.get(id);
-        return w == null || w[0] == segment && w[1] == rowNo;
+    private Dead shadow(LocalDate date) throws IOException {
+        Dead d = shadows.get(date);
+        if (d == null) {
+            d = new Dead(snap.segments(date).stream().map(Segment::id).toArray(String[]::new), dead(date));
+            shadows.put(date, d);
+        }
+        return d;
+    }
+
+    /**
+     * The rows of the date that are not what a reader sees of an id held more than once: the copies of the newest load (the greatest
+     * segment in the log's order, and in it the load of the id's last row) are kept, every row of it, as Delta keeps the whole of the winning
+     * file; the rest are dead. A date written by one load has none (a load writes an id once), so no query is made for it.
+     */
+    private Map<String, Set<Long>> dead(LocalDate date) throws IOException {
+        Map<String, Set<Long>> out = new HashMap<>();
+        List<Segment> segs = snap.segments(date);
+        if (!severalLoads(segs)) {
+            return out;
+        }
+        String[] ids = segs.stream().map(Segment::id).toArray(String[]::new);
+        try (PgConnect.Lease l = lake.connect.lease()) {
+            Connection c = l.get();
+            c.setAutoCommit(false);
+            String seg = PgNames.q(PgNames.SEGMENT);
+            String row = PgNames.q(PgNames.ROW);
+            try (PreparedStatement p = c.prepareStatement("SELECT " + seg + ", " + row + " FROM (SELECT " + seg + ", " + row + ", array_position(?::text[], " + seg
+                    + ") AS pos, _load_id, first_value(array_position(?::text[], " + seg + ")) OVER w AS wpos, first_value(_load_id) OVER w AS wload FROM " + table()
+                    + " WHERE business_date = ? AND " + seg + " = ANY(?) WINDOW w AS (PARTITION BY id COLLATE \"C\" ORDER BY array_position(?::text[], " + seg + ") DESC, " + row
+                    + " DESC)) x WHERE pos <> wpos OR _load_id IS DISTINCT FROM wload")) {
+                Array order = c.createArrayOf("text", ids);
+                p.setFetchSize(FETCH);
+                p.setArray(1, order);
+                p.setArray(2, order);
+                p.setObject(3, date);
+                p.setArray(4, order);
+                p.setArray(5, order);
+                try (ResultSet r = p.executeQuery()) {
+                    while (r.next()) {
+                        out.computeIfAbsent(r.getString(1), k -> new java.util.HashSet<>()).add(r.getLong(2));
+                    }
+                }
+            } finally {
+                c.rollback();
+            }
+        } catch (SQLException e) {
+            throw new IOException(name + " " + date + ": the repeated ids could not be read: " + e.getMessage(), e);
+        }
+        return out;
     }
 
     // ---- the read API
@@ -440,10 +454,10 @@ final class PgSnapshot implements TableSnapshot {
     public void documents(LocalDate date, DocumentSink callerSink) {
         DocumentSink sink = Problems.caller(callerSink);        // the caller's refusal stays its own, never a read problem
         read(date, () -> {
-            Map<String, long[]> shadow = shadow(date);
+            Dead shadow = shadow(date);
             stream(date, all(date), "id, doc", null, List.of(), FETCH_WIDE, (seg, row, r) -> {
                 String id = r.getString(2);
-                if (id != null && live(shadow, id, seg, row)) {
+                if (id != null && shadow.live(seg, row)) {
                     sink.document(id, r.getString(3));
                 }
             });
@@ -454,7 +468,7 @@ final class PgSnapshot implements TableSnapshot {
     @Override
     public ColumnBlock columns(LocalDate date, List<ColumnAsk> asks) {
         return read(date, () -> {
-            Map<String, long[]> shadow = shadow(date);
+            Dead shadow = shadow(date);
             int[] at = new int[asks.size()];
             StringBuilder select = new StringBuilder("id");
             List<ColumnType> types = new ArrayList<>();
@@ -482,7 +496,7 @@ final class PgSnapshot implements TableSnapshot {
             }
             stream(date, all(date), select.toString(), null, List.of(), FETCH, (seg, row, r) -> {
                 String id = r.getString(2);
-                if (id == null || !live(shadow, id, seg, row)) {
+                if (id == null || !shadow.live(seg, row)) {
                     return;
                 }
                 int n = ids.size();
@@ -551,7 +565,7 @@ final class PgSnapshot implements TableSnapshot {
                     kept.add(i);
                 }
             }
-            Map<String, long[]> shadow = shadow(date);
+            Dead shadow = shadow(date);
             StringBuilder select = new StringBuilder("id, " + PgNames.q(request.column()));
             List<ColumnType> types = new ArrayList<>();
             for (String t : request.texts()) {
@@ -563,7 +577,7 @@ final class PgSnapshot implements TableSnapshot {
             String[] texts = new String[request.texts().size()];
             stream(date, kept, select.toString(), null, List.of(), FETCH_WIDE, (seg, row, r) -> {
                 String id = r.getString(2);
-                if (id == null || !live(shadow, id, seg, row)) {
+                if (id == null || !shadow.live(seg, row)) {
                     return;
                 }
                 int len = vector(r, 3, single, buf);
@@ -634,38 +648,9 @@ final class PgSnapshot implements TableSnapshot {
         scan(date, file, wanted, where, callerSink, true);
     }
 
-    /** The rows of the date that are not the newest copy of their id, by segment id and row ordinal (none for a date of one load: it writes each id once). */
+    /** The rows of the date a reader does not see ({@link #dead}), by segment id and row ordinal: a relayout leaves them out. */
     Map<String, Set<Long>> olderCopies(LocalDate date) throws IOException {
-        return read(date, () -> {
-            Map<String, Set<Long>> out = new HashMap<>();
-            List<Segment> segs = snap.segments(date);
-            if (segs.size() < 2 || !severalLoads(segs)) {
-                return out;
-            }
-            String[] ids = segs.stream().map(Segment::id).toArray(String[]::new);
-            try (PgConnect.Lease l = lake.connect.lease()) {
-                Connection c = l.get();
-                c.setAutoCommit(false);
-                try (PreparedStatement p = c.prepareStatement("SELECT " + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW) + " FROM (SELECT "
-                        + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW) + ", row_number() OVER (PARTITION BY id COLLATE \"C\" ORDER BY array_position(?::text[], "
-                        + PgNames.q(PgNames.SEGMENT) + ") DESC, " + PgNames.q(PgNames.ROW) + " DESC) AS rn FROM " + table() + " WHERE business_date = ? AND "
-                        + PgNames.q(PgNames.SEGMENT) + " = ANY(?)) x WHERE rn > 1")) {
-                    Array order = c.createArrayOf("text", ids);
-                    p.setFetchSize(FETCH);
-                    p.setArray(1, order);
-                    p.setObject(2, date);
-                    p.setArray(3, order);
-                    try (ResultSet r = p.executeQuery()) {
-                        while (r.next()) {
-                            out.computeIfAbsent(r.getString(1), k -> new java.util.HashSet<>()).add(r.getLong(2));
-                        }
-                    }
-                } finally {
-                    c.rollback();
-                }
-            }
-            return out;
-        });
+        return read(date, () -> shadow(date).rows());
     }
 
     /** What the retention asks of each row the version's segments hold. */
@@ -725,7 +710,7 @@ final class PgSnapshot implements TableSnapshot {
             }
             List<Object> params = new ArrayList<>();
             String pushed = PgFilter.sql(where, columns, params);
-            Map<String, long[]> shadow = newestOnly ? shadow(date) : Map.of();
+            Dead shadow = newestOnly ? shadow(date) : new Dead(new String[0], Map.of());
             int idAt = columns.indexOf("id");
             Object[] out = new Object[pick.length];
             stream(date, List.of(file), select.toString(), pushed, params, wide ? FETCH_WIDE : FETCH, (seg, rowNo, r) -> {
@@ -733,7 +718,7 @@ final class PgSnapshot implements TableSnapshot {
                 for (int k = 0; k < fetch.size(); k++) {
                     v[fetch.get(k)] = cell(r, 2 + k, columns.get(fetch.get(k)).type());
                 }
-                if (!live(shadow, (String) v[idAt], seg, rowNo) || !where.test(new Row(columns, v))) {
+                if (!shadow.live(seg, rowNo) || !where.test(new Row(columns, v))) {
                     return;
                 }
                 for (int k = 0; k < pick.length; k++) {
