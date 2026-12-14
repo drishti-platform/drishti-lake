@@ -133,6 +133,11 @@ public final class AsConnect implements AutoCloseable {
         return new AsConnect(s, env);
     }
 
+    /** A connector to the same cluster with a client of its own (readers and writers never wait for each other's connections). */
+    public AsConnect sibling() {
+        return new AsConnect(settings, env);
+    }
+
     private static String text(Map<String, String> m, String k) {
         String v = m.get(k);
         return v == null ? "" : v.strip();

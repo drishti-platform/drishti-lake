@@ -86,7 +86,7 @@ final class PgPushdown implements SqlRelation {
             List<String> several = new ArrayList<>();
             for (LocalDate d : new TreeSet<>(snap.dates())) {
                 List<Segment> segs = snap.segments(d);
-                (PgSnapshot.severalLoads(segs) ? several : single).addAll(segs.stream().map(sg -> literal(sg.id())).toList());
+                (Segment.severalLoads(segs) ? several : single).addAll(segs.stream().map(sg -> literal(sg.id())).toList());
             }
             sql.append(single.isEmpty() ? "false" : seg + " = ANY(ARRAY[" + String.join(", ", single) + "]::text[])");
             if (!several.isEmpty()) {

@@ -132,7 +132,7 @@ final class PgSnapshot implements TableSnapshot {
         try {
             for (LocalDate d : snap.dates()) {
                 List<Segment> segs = snap.segments(d);
-                if (!severalLoads(segs)) {
+                if (!Segment.severalLoads(segs)) {
                     continue;                                     // one load: no id twice, nothing shadowed
                 }
                 for (Map.Entry<String, Set<Long>> e : shadow(d).rows().entrySet()) {
@@ -339,21 +339,6 @@ final class PgSnapshot implements TableSnapshot {
         }
     }
 
-    /** Whether the segments come from more than one load (the only way a date holds an id twice). A segment without its loads counted counts as unknown: yes. */
-    static boolean severalLoads(List<Segment> segs) {
-        Set<String> loads = new java.util.HashSet<>();
-        for (Segment s : segs) {
-            if (s.loadRows().isEmpty()) {
-                return true;
-            }
-            loads.addAll(s.loadRows().keySet());
-            if (loads.size() > 1) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private Dead shadow(LocalDate date) throws IOException {
         Dead d = shadows.get(date);
         if (d == null) {
@@ -371,7 +356,7 @@ final class PgSnapshot implements TableSnapshot {
     private Map<String, Set<Long>> dead(LocalDate date) throws IOException {
         Map<String, Set<Long>> out = new HashMap<>();
         List<Segment> segs = snap.segments(date);
-        if (!severalLoads(segs)) {
+        if (!Segment.severalLoads(segs)) {
             return out;
         }
         String[] ids = segs.stream().map(Segment::id).toArray(String[]::new);

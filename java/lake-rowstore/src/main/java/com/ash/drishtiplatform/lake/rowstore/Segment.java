@@ -92,4 +92,22 @@ public record Segment(String id, LocalDate date, long rows, long bytes, List<Str
         }
         return true;
     }
+
+    /**
+     * Whether the segments come from more than one load, the only way a date holds an id twice that a reader must resolve. A segment without
+     * its loads counted counts as unknown: yes.
+     */
+    public static boolean severalLoads(List<Segment> segs) {
+        java.util.Set<String> loads = new java.util.HashSet<>();
+        for (Segment s : segs) {
+            if (s.loadRows().isEmpty()) {
+                return true;
+            }
+            loads.addAll(s.loadRows().keySet());
+            if (loads.size() > 1) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

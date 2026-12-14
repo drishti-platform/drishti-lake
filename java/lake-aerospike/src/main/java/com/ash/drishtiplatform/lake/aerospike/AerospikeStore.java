@@ -78,6 +78,7 @@ public final class AerospikeStore implements TableStore {
     /** Wraps each table's log backend (tests only: the identity in production). */
     private java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> backends = b -> b;
     private final Map<String, SegmentLog> logs = new ConcurrentHashMap<>();
+    private AsConnect readers;
 
     private AerospikeStore(AsConnect connect, Duration minRetention) {
         this.connect = connect;
@@ -103,9 +104,24 @@ public final class AerospikeStore implements TableStore {
         return connect;
     }
 
-    /** Closes the store's client. */
-    public void close() {
+    /**
+     * The client every reader of this store shares (made on first use, closed with the store): reads never wait for a load's connections, and
+     * a store has one reading client however many readers are open.
+     */
+    synchronized AsConnect readerConnect() {
+        if (readers == null) {
+            readers = connect.sibling();
+        }
+        return readers;
+    }
+
+    /** Closes the store's clients (the writers' and the readers'). */
+    public synchronized void close() {
         connect.close();
+        if (readers != null) {
+            readers.close();
+            readers = null;
+        }
     }
 
     @Override
@@ -155,6 +171,18 @@ public final class AerospikeStore implements TableStore {
         return new ArrayList<>(out);
     }
 
+    /** The tables of one domain of the namespace (their names under it), sorted. */
+    List<String> tables(String domain) throws IOException {
+        String prefix = domain + "/";
+        List<String> out = new ArrayList<>();
+        for (String t : tables()) {
+            if (t.startsWith(prefix)) {
+                out.add(t.substring(prefix.length()));
+            }
+        }
+        return out;
+    }
+
     // ---- TableStore
 
     @Override
@@ -198,12 +226,47 @@ public final class AerospikeStore implements TableStore {
 
     @Override
     public RowScan scan(LakeRuntime runtime, TableRef table, ScanRequest request) throws IOException {
-        throw new UnsupportedOperationException("reading an Aerospike lake is the reader slice (S4b): the writer, log and sweep are in");
+        AsLakeReader reader = new AsLakeReader(this, readerConnect(), runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        com.ash.drishtiplatform.lake.read.TableSnapshot snap = reader.table(table.table()).snapshot(request.asOf())
+                .orElseThrow(() -> new IOException("no Aerospike table " + table.location()));
+        Columns all = snap.columns();
+        List<String> names = request.columns().isEmpty() ? all.names() : request.columns();
+        List<Column> cols = new ArrayList<>();
+        for (String n : names) {
+            int i = all.indexOf(n);
+            if (i < 0) {
+                throw new IllegalArgumentException("no column " + n + " in " + table.location() + " (it has " + all.names() + ")");
+            }
+            cols.add(all.get(i));
+        }
+        Columns out = Columns.of(cols);
+        List<com.ash.drishtiplatform.lake.spi.Row> rows = new ArrayList<>();
+        long[] count = new long[3];                                  // segments read, segments skipped (a date not asked for), rows read
+        for (LocalDate date : snap.dates()) {
+            int files = snap.day(date).map(d -> d.files().size()).orElse(0);
+            if (!request.wants(date)) {
+                count[1] += files;
+                continue;
+            }
+            List<com.ash.drishtiplatform.lake.read.DataFile> day = snap.day(date).map(d -> d.files()).orElse(List.of());
+            for (int f = 0; f < files; f++) {
+                if (!com.ash.drishtiplatform.lake.io.read.Pruning.mayHold(request.where(), date, day.get(f).partition(), c -> null)) {
+                    count[1]++;                                       // the segment's constant partition values cannot satisfy the filter
+                    continue;
+                }
+                count[0]++;
+                snap.scanFile(date, f, names, request.where(), v -> {
+                    count[2]++;
+                    rows.add(new com.ash.drishtiplatform.lake.spi.Row(out, v.clone()));
+                });
+            }
+        }
+        return RowScan.of(out, rows, new com.ash.drishtiplatform.lake.spi.ScanStats(count[0], count[1], count[2], rows.size()));
     }
 
     @Override
     public com.ash.drishtiplatform.lake.read.LakeReader open(LakeRuntime runtime, com.ash.drishtiplatform.lake.read.LakeAddress address) {
-        throw new UnsupportedOperationException("reading an Aerospike lake is the reader slice (S4b): the writer, log and sweep are in");
+        return new AsLakeReader(this, readerConnect(), runtime, address);
     }
 
     @Override
