@@ -42,6 +42,14 @@ public final class Rewrite {
     }
 
     public static Result run(SegmentLog log, SegmentStore store, LocalDate date, Plan plan) throws IOException {
+        return run(log, store, date, plan, java.util.Map.of());
+    }
+
+    /**
+     * As {@link #run(SegmentLog, SegmentStore, LocalDate, Plan)}, leaving out the rows of {@code dropped} (by segment id and row ordinal):
+     * a relayout drops the older copies of an id as it sorts the date.
+     */
+    public static Result run(SegmentLog log, SegmentStore store, LocalDate date, Plan plan, java.util.Map<String, java.util.Set<Long>> dropped) throws IOException {
         long base = log.head();
         Snapshot snap = log.snapshot(base);
         List<List<Segment>> chains = new ArrayList<>();           // the date's segments in order, cut where the partition or slice changes
@@ -63,7 +71,8 @@ public final class Rewrite {
                         continue;
                     }
                     long rank = run.stream().mapToLong(Segment::rank).max().orElse(0);
-                    List<Segment> made = store.rewrite(() -> SegmentPlan.newId(date), run, l -> true, plan.sorted(), plan.targetBytes());
+                    List<Segment> made = store.rewrite(() -> SegmentPlan.newId(date), run, l -> true, plan.sorted(), plan.targetBytes(),
+                            (seg, row) -> !dropped.getOrDefault(seg, java.util.Set.of()).contains(row));
                     run.forEach(s -> removed.add(s.id()));
                     made.forEach(m -> added.add(m.withRank(rank)));
                 }

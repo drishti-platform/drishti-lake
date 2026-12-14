@@ -182,6 +182,56 @@ public final class PostgresStore implements TableStore {
         return out;
     }
 
+    /**
+     * Lays out the dates {@code wanted} again as a reader sees them: each id's newest copy only, sorted by id, in one segment per partition and
+     * slice, in one commit a date. A date that is already one segment per group is left alone unless {@code force}. Returns the dates written
+     * (on a dry run: that would be).
+     */
+    public List<String> relayout(LakeRuntime runtime, TableRef table, java.util.function.Predicate<LocalDate> wanted, boolean force, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        List<String> done = new ArrayList<>();
+        Snapshot snap = log.latest();
+        PgLakeReader reader = new PgLakeReader(this, readerPool(), runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        PgSnapshot read = (PgSnapshot) reader.table(table.table()).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST)
+                .orElseThrow(() -> new IOException("no PostgreSQL table " + table.location()));
+        for (LocalDate d : snap.dates()) {
+            if (!wanted.test(d)) {
+                continue;
+            }
+            Map<List<Object>, Integer> groups = new java.util.HashMap<>();
+            for (Segment s : snap.segments(d)) {
+                groups.merge(List.of(String.valueOf(s.partition()), String.valueOf(s.slice())), 1, Integer::sum);
+            }
+            if (!force && groups.values().stream().noneMatch(n -> n > 1)) {
+                continue;
+            }
+            done.add(d.toString());
+            if (!dryRun) {
+                TableProperties.refuseRewrite(snap.properties(), table.name(), "a relayout");
+                Rewrite.run(log, segmentStore(table), d, new Rewrite.Plan(Long.MAX_VALUE, true), read.olderCopies(d));
+            }
+        }
+        return done;
+    }
+
+    /** Packs the dates' small segments (two or more under {@code targetBytes}) into larger ones, one commit a date; the dates written (on a dry run: that would be). */
+    public List<String> compact(TableRef table, long targetBytes, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        List<String> done = new ArrayList<>();
+        for (LocalDate d : log.latest().dates()) {
+            List<Segment> segs = log.latest().segments(d);
+            if (segs.size() < 2 || segs.stream().filter(s -> s.bytes() < targetBytes).count() < 2) {
+                continue;
+            }
+            if (dryRun) {
+                done.add(d.toString());
+            } else if (Rewrite.run(log, segmentStore(table), d, new Rewrite.Plan(targetBytes, false)).segmentsIn() > 0) {
+                done.add(d.toString());
+            }
+        }
+        return done;
+    }
+
     /** Every table of the schema ({@code <domain>/<table>}), sorted. */
     public List<String> tables() throws IOException {
         return PgLogBackend.allTables(connect);

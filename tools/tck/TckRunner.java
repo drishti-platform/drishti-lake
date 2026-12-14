@@ -574,6 +574,7 @@ public final class TckRunner {
     static Map<String, Map<String, Object>> files(JsonNode d) throws Exception {   // lake-only
         Map<String, Map<String, Object>> out = new TreeMap<>();   // lake-only
         var t = new com.ash.drishtiplatform.lake.spi.TableRef(d.path("root").asText(), d.path("domain").asText(), d.path("table").asText());   // lake-only
+        if (d.path("format").asText().equals("postgres") && !com.ash.drishtiplatform.lake.load.Stores.builtIn("postgres").exists(RT, t)) return out;   // lake-only: a load that wrote nothing left no table (a Delta dump of none is empty)
         try (var rows = d.path("format").asText().equals("postgres") ? com.ash.drishtiplatform.lake.postgres.PgLakes.create().copies(RT, t)   // every copy, as a Delta table holds them
                 : com.ash.drishtiplatform.lake.load.Stores.builtIn(d.path("format").asText()).scan(RT, t, com.ash.drishtiplatform.lake.spi.ScanRequest.all())) {   // lake-only
             rows.forEachRemaining(r -> {   // lake-only

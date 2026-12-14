@@ -222,6 +222,26 @@ public final class PgLakes implements TableStore {
         return store(runtime, table).retention(runtime, table, r, now, dryRun);
     }
 
+    /** {@link PostgresStore#relayout}. */
+    public List<String> relayout(LakeRuntime runtime, TableRef table, java.util.function.Predicate<LocalDate> wanted, boolean force, boolean dryRun) throws IOException {
+        return store(runtime, table).relayout(runtime, table, wanted, force, dryRun);
+    }
+
+    /** {@link PostgresStore#compact}. */
+    public List<String> compact(LakeRuntime runtime, TableRef table, long targetBytes, boolean dryRun) throws IOException {
+        return store(runtime, table).compact(table, targetBytes, dryRun);
+    }
+
+    /** The sweep with a retention of {@code hours} (at least the store's minimum): {@code hours}, the segments dropped and the orphans. */
+    public Map<String, Object> vacuum(LakeRuntime runtime, TableRef table, long hours, boolean dryRun) throws IOException {
+        var r = store(runtime, table).sweep(table, java.time.Duration.ofHours(hours), dryRun);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("hours", hours);
+        out.put("segments", r.dropped().size());
+        out.put("orphans", r.orphans().size());
+        return out;
+    }
+
     /** Every table (as {@code <domain>/<table>}) of the database schema {@code root} names. */
     public List<String> tables(LakeRuntime runtime, String root) throws IOException {
         return store(runtime, root).tables();

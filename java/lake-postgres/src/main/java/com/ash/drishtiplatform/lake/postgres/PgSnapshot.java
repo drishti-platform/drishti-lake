@@ -634,6 +634,40 @@ final class PgSnapshot implements TableSnapshot {
         scan(date, file, wanted, where, callerSink, true);
     }
 
+    /** The rows of the date that are not the newest copy of their id, by segment id and row ordinal (none for a date of one load: it writes each id once). */
+    Map<String, Set<Long>> olderCopies(LocalDate date) throws IOException {
+        return read(date, () -> {
+            Map<String, Set<Long>> out = new HashMap<>();
+            List<Segment> segs = snap.segments(date);
+            if (segs.size() < 2 || !severalLoads(segs)) {
+                return out;
+            }
+            String[] ids = segs.stream().map(Segment::id).toArray(String[]::new);
+            try (PgConnect.Lease l = lake.connect.lease()) {
+                Connection c = l.get();
+                c.setAutoCommit(false);
+                try (PreparedStatement p = c.prepareStatement("SELECT " + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW) + " FROM (SELECT "
+                        + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW) + ", row_number() OVER (PARTITION BY id COLLATE \"C\" ORDER BY array_position(?::text[], "
+                        + PgNames.q(PgNames.SEGMENT) + ") DESC, " + PgNames.q(PgNames.ROW) + " DESC) AS rn FROM " + table() + " WHERE business_date = ? AND "
+                        + PgNames.q(PgNames.SEGMENT) + " = ANY(?)) x WHERE rn > 1")) {
+                    Array order = c.createArrayOf("text", ids);
+                    p.setFetchSize(FETCH);
+                    p.setArray(1, order);
+                    p.setObject(2, date);
+                    p.setArray(3, order);
+                    try (ResultSet r = p.executeQuery()) {
+                        while (r.next()) {
+                            out.computeIfAbsent(r.getString(1), k -> new java.util.HashSet<>()).add(r.getLong(2));
+                        }
+                    }
+                } finally {
+                    c.rollback();
+                }
+            }
+            return out;
+        });
+    }
+
     /** What the retention asks of each row the version's segments hold. */
     interface Ages {
         void age(String segmentId, long row, Instant age);
