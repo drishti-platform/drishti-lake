@@ -1,0 +1,232 @@
+/*
+ * Drishti Lake · Delta, Iceberg and plain files, loaded and read as one lake.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.lake.postgres;
+
+import com.ash.drishtiplatform.lake.LakeRuntime;
+import com.ash.drishtiplatform.lake.rowstore.Rewrite;
+import com.ash.drishtiplatform.lake.rowstore.Segment;
+import com.ash.drishtiplatform.lake.rowstore.SegmentLog;
+import com.ash.drishtiplatform.lake.rowstore.Snapshot;
+import com.ash.drishtiplatform.lake.rowstore.Sweep;
+import com.ash.drishtiplatform.lake.spi.Capabilities;
+import com.ash.drishtiplatform.lake.spi.Column;
+import com.ash.drishtiplatform.lake.spi.ColumnType;
+import com.ash.drishtiplatform.lake.spi.Columns;
+import com.ash.drishtiplatform.lake.spi.DateChange;
+import com.ash.drishtiplatform.lake.spi.RowScan;
+import com.ash.drishtiplatform.lake.spi.ScanRequest;
+import com.ash.drishtiplatform.lake.spi.TableCommit;
+import com.ash.drishtiplatform.lake.spi.TableProperties;
+import com.ash.drishtiplatform.lake.spi.TableProtocol;
+import com.ash.drishtiplatform.lake.spi.TableRef;
+import com.ash.drishtiplatform.lake.spi.TableStore;
+import com.ash.drishtiplatform.lake.spi.TableVersion;
+import com.ash.drishtiplatform.lake.spi.TableWriter;
+import com.ash.drishtiplatform.lake.spi.WriteSpec;
+import java.io.IOException;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The PostgreSQL store: a lake table is one partitioned table of typed columns in the lake's schema, with its commit log and segment
+ * registry beside it ({@link PgLogBackend}, {@link PgTables}). Everything a lake table does beyond rows (atomic commits, replace and append
+ * with the optimistic check, a batch committed once, undo by load id, delete of dates, versions, history, time travel, compact, sort and the
+ * sweep) comes from the segment log the database stores share ({@link SegmentLog}); what is here is the PostgreSQL part: write a segment
+ * with COPY, keep the log's entries with a compare-and-set, and the refusals (an append-only table takes no replace, delete or undo).
+ *
+ * <p>A table's place is the lake's schema; its name is {@code <domain>__<table>}. One store serves one database (its {@link PgConnect}).
+ * The reading side is the reader of this store's lake ({@link #open}).
+ */
+public final class PostgresStore implements TableStore {
+
+    public static final String FORMAT = "postgres";
+
+    /** The writer of every commit of a PostgreSQL table, as a history names it. */
+    public static final String ENGINE = SegmentLog.ENGINE;
+
+    static final String LOAD_ID = "_load_id";
+    static final String SOURCE_FILE = "_source_file";
+
+    /** The columns every table of this store has (first, in this order). */
+    public static final Columns BASE = Columns.of(List.of(new Column("id", ColumnType.STRING), new Column("business_date", ColumnType.DATE),
+            new Column("doc", ColumnType.STRING)));
+
+    /**
+     * The shortest retention a sweep keeps: segments of a load that has not committed yet are unlisted, and the sweep takes unlisted segments
+     * older than the retention as abandoned (as Delta's vacuum takes unreferenced files), so a retention shorter than the longest load would
+     * delete a running load's rows. A shorter retention asked for is raised to this.
+     */
+    public static final Duration MIN_RETENTION = Duration.ofHours(24);
+
+    /** Why a PostgreSQL table has no protocol. */
+    static final String NO_PROTOCOL = "a PostgreSQL table is plain rows and its log in the database, with no reader or writer versions";
+
+    private static final Capabilities CAPABILITIES = Capabilities.all();
+
+    private final PgConnect connect;
+    private final Duration minRetention;
+    private final Map<String, SegmentLog> logs = new ConcurrentHashMap<>();
+
+    private PostgresStore(PgConnect connect, Duration minRetention) {
+        this.connect = connect;
+        this.minRetention = minRetention;
+    }
+
+    /** The store of the database {@code connect} reaches. */
+    public static PostgresStore create(PgConnect connect) {
+        return new PostgresStore(connect, MIN_RETENTION);
+    }
+
+    /** As {@link #create}, with a shorter minimum retention than a production site would keep (tests only). */
+    static PostgresStore createForTest(PgConnect connect, Duration minRetention) {
+        return new PostgresStore(connect, minRetention);
+    }
+
+    public PgConnect connect() {
+        return connect;
+    }
+
+    @Override
+    public String format() {
+        return FORMAT;
+    }
+
+    @Override
+    public Capabilities capabilities() {
+        return CAPABILITIES;
+    }
+
+    // ---- the log of a table
+
+    SegmentLog log(TableRef table) {
+        return logs.computeIfAbsent(PgNames.key(table), k -> new SegmentLog(k, new PgLogBackend(connect, k)));
+    }
+
+    PgSegmentStore segmentStore(TableRef table) {
+        return new PgSegmentStore(connect, PgNames.key(table), PgNames.relation(table));
+    }
+
+    /** The table's columns as a snapshot of its log lists them; null when the table has no log yet. */
+    Columns columnsOf(Snapshot snapshot) {
+        if (!snapshot.exists()) {
+            return null;
+        }
+        List<Column> out = new ArrayList<>();
+        snapshot.columns().forEach((n, t) -> out.add(new Column(n, ColumnType.valueOf(t))));
+        return Columns.of(out);
+    }
+
+    // ---- TableStore
+
+    @Override
+    public boolean exists(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).latest().exists();
+    }
+
+    @Override
+    public Columns columns(LakeRuntime runtime, TableRef table) throws IOException {
+        Columns c = columnsOf(log(table).latest());
+        if (c == null) {
+            throw new IOException("no PostgreSQL table " + PgNames.q(connect.schema(), PgNames.relation(table)) + " (its log has no entry)");
+        }
+        return c;
+    }
+
+    @Override
+    public SortedMap<LocalDate, Long> dates(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).dates();
+    }
+
+    @Override
+    public List<TableVersion> versions(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).versions();
+    }
+
+    @Override
+    public List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
+        return log(table).history(newest);
+    }
+
+    @Override
+    public Map<String, String> properties(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).latest().properties();
+    }
+
+    @Override
+    public java.util.Optional<TableProtocol> protocol(LakeRuntime runtime, TableRef table) throws IOException {
+        return exists(runtime, table) ? java.util.Optional.of(TableProtocol.notApplicable(NO_PROTOCOL)) : java.util.Optional.empty();
+    }
+
+    @Override
+    public RowScan scan(LakeRuntime runtime, TableRef table, ScanRequest request) throws IOException {
+        throw new UnsupportedOperationException("the postgres store's rows are read through its lake reader (open), which arrives with the PostgreSQL reader");
+    }
+
+    @Override
+    public com.ash.drishtiplatform.lake.read.LakeReader open(LakeRuntime runtime, com.ash.drishtiplatform.lake.read.LakeAddress address) {
+        throw new UnsupportedOperationException("the postgres store's lake reader arrives with the PostgreSQL reader");
+    }
+
+    @Override
+    public TableWriter writer(WriteSpec spec) throws IOException {
+        return new PostgresWriter(this, connect, spec);
+    }
+
+    @Override
+    public List<DateChange> deleteDates(LakeRuntime runtime, TableRef table, Set<LocalDate> dates, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        if (!dryRun && !log.deleteDates(dates, true).isEmpty()) {
+            TableProperties.refuseRewrite(log.latest().properties(), table.name(), "a delete of dates");
+        }
+        return log.deleteDates(dates, dryRun);
+    }
+
+    @Override
+    public List<DateChange> undo(LakeRuntime runtime, TableRef table, String loadId, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        if (!dryRun && !log.undo(loadId, true, null).isEmpty()) {
+            TableProperties.refuseRewrite(log.latest().properties(), table.name(), "an undo");
+        }
+        return log.undo(loadId, dryRun, segmentStore(table));
+    }
+
+    // ---- maintenance (the shared rewrite and sweep over this store's segments)
+
+    /** Compacts or sorts one date: the segments written again as fewer, larger ones in one commit ({@link Rewrite}). */
+    public Rewrite.Result rewrite(TableRef table, LocalDate date, Rewrite.Plan plan) throws IOException {
+        return Rewrite.run(log(table), segmentStore(table), date, plan);
+    }
+
+    /**
+     * Deletes the rows of segments no kept version lists and of abandoned loads ({@link Sweep}). The retention is at least
+     * {@link #MIN_RETENTION}: a shorter one is raised, so a long load never loses its segments.
+     */
+    public Sweep.Result sweep(TableRef table, Duration retention, boolean dryRun) throws IOException {
+        Duration keep = retention.compareTo(minRetention) < 0 ? minRetention : retention;
+        return Sweep.run(log(table), segmentStore(table), keep, dryRun);
+    }
+
+    /** The live segments of every date, newest version (what a reader of the table reads). */
+    public List<Segment> liveSegments(TableRef table) throws IOException {
+        return log(table).latest().all();
+    }
+}

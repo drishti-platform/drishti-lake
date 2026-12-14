@@ -15,6 +15,7 @@
 | `lake-files` | `com.ash.drishtiplatform.lake.files` (the plain-file store) | lake-io |
 | `lake-load` | `com.ash.drishtiplatform.lake.load` (the loader, undo, retention, check), `com.ash.drishtiplatform.lake.inbox` | lake-io, lake-config, lake-delta, lake-iceberg, lake-files, lake-contracts |
 | `lake-memory` | `com.ash.drishtiplatform.lake.memory` (`.store`): the in-memory lake, `mem://` | lake-io, lake-config, lake-delta |
+| `lake-postgres` | `com.ash.drishtiplatform.lake.postgres`: the PostgreSQL store (typed day-partitioned tables, COPY writer, the log in the database); needs the PostgreSQL driver | lake-io, lake-rowstore |
 | `lake-rowstore` | `com.ash.drishtiplatform.lake.rowstore`: the segment log the database stores share (versions, undo by load id, delete of dates, time travel, rewrite, sweep); internal | lake-api |
 | `lake-contracts` | `com.ash.drishtiplatform.lake.contract` (`Contract`, `ContractChecker`) | Jackson YAML |
 | `lake-tck` | `com.ash.drishtiplatform.lake.tck` (the S3 simulator, delta-rs runner, test roots) | test support only |

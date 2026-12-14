@@ -98,6 +98,7 @@ public final class LakesCli {
                 m.put("root", l.root());
                 m.put("storage", l.storage());
                 m.put("catalog", l.catalog());
+                m.put("database", l.databasePublic());
                 return m;
             }
             case "add-entry" -> {

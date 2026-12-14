@@ -53,7 +53,7 @@ full dotted name.
 
 ```yaml
 lake: risk                      # the name (the file's name)
-format: delta                   # delta | iceberg; a table may say otherwise
+format: delta                   # delta | iceberg | postgres; a table may say otherwise
 root: s3://bucket/prefix        # a folder, s3://, or mem://<store>; none: <data>/delta/<lake>
 storage: {region: ${AWS_REGION:us-east-1}}     # how to reach the root; secrets are never in the file
 catalog: {type: none}           # Iceberg: none | rest | glue | s3tables
@@ -73,10 +73,36 @@ tables:
 ```
 
 The top keys are `lake`, `format`, `root`, `storage`, `catalog`, `defaults`, `tables`, `memory` (for `mem://`: `max-mb`, `chunk-kb`, `contract`,
-`owner`, `idle-trim-minutes`), `description`. A table takes `kind`, `path`, `format`, `partition-by`, `promote`, `vectors`, `flatten`, `id`, `date`,
+`owner`, `idle-trim-minutes`), `description`, `managed`, `database` (a `postgres` lake only). A table takes `kind`, `path`, `format`, `partition-by`, `promote`, `vectors`, `flatten`, `id`, `date`,
 `latest-by`, `load-mode` (`replace` or `append`), `sort-by`, the layout (`file-rows`, `row-group-rows`, `file-size-mb`, `row-group-mb`, `compression`,
 `vector-compression`), `retention` (a period, or the row map above), `maintenance`, `time-travel`, `properties`, `uri`, `contract`; an unknown key is refused. `LakesCli dump --dir D` prints every lake
 of a folder as the code reads it, and `LakeCheck` checks the files against the tables on disk.
+
+A **postgres lake** is a database schema instead of a folder: `format: postgres` and a `database:` block, no `root`, `storage` or `catalog`.
+
+```yaml
+lake: risk-pg
+format: postgres
+database:
+  url: jdbc:postgresql://db.internal:5432/risk   # jdbc:postgresql://host:port/database; TLS options go in tls.*, not in the url
+  schema: lake_risk            # required, never guessed: lower-case letters, digits, underscores
+  user: lake
+  password-env: LAKE_PG_PASSWORD   # the NAME of an environment variable; or password: ${VARIABLE} / file:...; a literal is refused
+  tls: {enabled: true, ca-file: /etc/pki/db-ca.pem}   # the shared tls.* keys; the driver gets the module's trust and client certificate
+  pool: {size: 16, timeout-seconds: 60}                # at most that many connections at once; a wait longer than the timeout fails
+tables:
+  risk.trade: {promote: [DESK, NOTIONAL], partition-by: [DESK]}
+```
+
+A table is one table `<domain>__<table>` in the schema (a name that does not fit PostgreSQL's rules is refused, never changed), partitioned by
+`business_date` with one partition per day, with typed columns: `id`, `business_date`, `doc`, the partition and promoted columns (`text`,
+`double precision`, `text[]`), the vectors (`double precision[]`, `real[]`), `_load_id`, `_source_file` and the store's own `_segment`.
+Beside the tables the schema holds `_lake_log` (every table's commit log) and `_lake_segments` (the segments written, registered before their
+first row). The loader writes a segment with `COPY` and then adds one log entry that lists it, so a reader reads only the segments a version
+lists: a load that stops leaves nothing visible, and its rows are removed by the sweep once they are older than the retention. The sweep keeps at
+least 24 hours, so a load never loses its running segments. Atomic commits, replace and append, a batch committed once, undo, delete of dates,
+time travel, compact, sort and the sweep are the segment log's, the same for every database store. A table of `lake.append-only` refuses a
+replace, a delete of dates and an undo. A new table is loaded; nothing is migrated from another layout.
 
 **A table at its own location (`uri:`).** By default a table lives at the lake's `root` plus its `path` (`<root>/<domain>/<folder>`, the layout a lake
 Drishti lays out itself). A table whose data was written elsewhere says so with `uri:`: an absolute location (`s3://fo-data/mx/trades_v7`,

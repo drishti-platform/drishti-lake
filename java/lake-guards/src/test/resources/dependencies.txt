@@ -84,3 +84,9 @@ lake-delta com.ash.drishtiplatform.tools:tools-codec
 lake-load com.ash.drishtiplatform.tools:tools-codec
 lake-load com.ash.drishtiplatform.tools:tools-files
 lake-files com.ash.drishtiplatform.tools:tools-files
+lake-postgres com.ash.drishtiplatform.lake:lake-io
+lake-postgres com.ash.drishtiplatform.lake:lake-rowstore
+lake-postgres com.ash.drishtiplatform.tools:tools-net
+lake-postgres com.ash.drishtiplatform.tools:tools-settings
+lake-postgres com.fasterxml.jackson.core:jackson-databind
+lake-postgres org.postgresql:postgresql

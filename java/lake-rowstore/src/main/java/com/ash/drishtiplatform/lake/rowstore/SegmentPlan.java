@@ -64,7 +64,12 @@ public final class SegmentPlan {
         private long bytes;
 
         public Tally(LocalDate date, String[] partition) {
-            this.id = newId(date);
+            this(date, partition, newId(date));
+        }
+
+        /** A tally of the segment {@code id} (the id a rewrite was handed: {@link SegmentStore#rewrite}). */
+        public Tally(LocalDate date, String[] partition, String id) {
+            this.id = id;
             this.date = date;
             this.partition = new ArrayList<>(partition.length);
             for (String v : partition) {

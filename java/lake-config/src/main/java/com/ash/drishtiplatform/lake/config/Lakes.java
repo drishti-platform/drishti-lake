@@ -37,7 +37,7 @@ import java.util.stream.Stream;
 
 /**
  * Every lake a server or a tool knows, read from the lake folder ({@code config/lakes/*.yaml}; {@link #dir(com.ash.drishtiplatform.lake.LakeRuntime)} says where) and checked as
- * a whole: an unknown key, a format that is not delta or iceberg, a partition column after {@code business_date} beyond the fourth or
+ * a whole: an unknown key, a format that is not delta, iceberg or postgres, a partition column after {@code business_date} beyond the fourth or
  * {@code business_date} itself, a load mode that is not replace or append, a secret written as a value rather than {@code ${ENV}}, a
  * file whose {@code lake:} differs from its name: each refuses the file with the key named. Environment references
  * ({@code ${NAME}}, {@code ${NAME:default}}, {@code ${NAME:-default}}) are resolved as the file is read.
@@ -68,7 +68,9 @@ public final class Lakes {
     public static final String LAKES_PARENT = "${lake.data.dir:./data}/delta";
     private static final Set<String> SECRETS = Set.of("access-key", "secret-key", "session-token", "credential", "token", "password",
             "client-secret", "s3.access-key", "s3.secret-key", "s3.session-token");
-    private static final Set<String> TOP = Set.of("lake", "format", "root", "storage", "catalog", "defaults", "tables", "memory", "description", "managed");
+    private static final Set<String> TOP = Set.of("lake", "format", "root", "storage", "catalog", "defaults", "tables", "memory", "description", "managed", "database");
+    /** The keys of a postgres lake's {@code database:} block ({@code tls.*} and {@code pool.*} are checked by their prefixes). */
+    private static final Set<String> DATABASE = Set.of("url", "user", "schema", "password", "password-env");
     static final Set<String> TABLE = Set.of("kind", "path", "format", "partition-by", "promote", "vectors", "flatten", "id", "date", "latest-by",
             "load-mode", "sort-by", "file-rows", "row-group-rows", "file-size-mb", "row-group-mb", "compression", "vector-compression",
             "retention", "maintenance", "time-travel", "properties", "uri", "contract");
@@ -432,6 +434,7 @@ public final class Lakes {
                 storage.put(k.substring("storage.".length()), val);
             }
         });
+        Map<String, String> database = database(where, v, root.path("database"), format, namedDatabase(named, name));
         Map<String, String> catalog = new LinkedHashMap<>();
         JsonNode cat = root.path("catalog");
         if (cat.isTextual()) {
@@ -449,6 +452,12 @@ public final class Lakes {
         }
         if (!managed && rootPath.isBlank()) {
             throw new IllegalArgumentException(where + ": root: an unmanaged lake (managed: false) names the folder or bucket it is; it has no default");
+        }
+        if (format.equals("postgres")) {
+            if (!rootPath.isBlank() || !storage.isEmpty() || !ctype.equals("none")) {
+                throw new IllegalArgumentException(where + ": a postgres lake is its database: url and schema under database: (no root, storage or catalog)");
+            }
+            rootPath = postgresRoot(database);
         }
         if (rootPath.isBlank() && !Set.of("rest", "glue", "s3tables").contains(ctype)) {      // a catalog says where its tables are
             rootPath = v.resolve("root", defaultRoot(name, format));     // no root: the lake's own folder, <data>/delta/<lake> (<data>/iceberg/<lake>)
@@ -473,7 +482,60 @@ public final class Lakes {
             var e = it.next();
             tables.put(e.getKey(), table(v.anchored("lake.root", rootPath), where, format, e.getKey(), e.getValue(), defaults));
         }
-        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, storageRefs(root.path("storage")), managed, v.text(root, "description", ""));
+        return new Lake(name, format, rootPath, storage, catalog, memory, tables, file, storageRefs(root.path("storage")), managed, v.text(root, "description", ""), database);
+    }
+
+    /** The {@code [lake.<name>]} settings' {@code database.<key>}: a site moves one lake's database by name. */
+    private static Map<String, String> namedDatabase(NamedLakeSettings named, String name) {
+        Map<String, String> out = new LinkedHashMap<>();
+        named.section(name).forEach((k, val) -> {
+            if (k.startsWith("database.") && k.length() > "database.".length()) {
+                out.put(k.substring("database.".length()), val);
+            }
+        });
+        return out;
+    }
+
+    /** A postgres lake's {@code database:} block, checked; an empty one for any other format (which may not have one). */
+    private static Map<String, String> database(String where, Values v, JsonNode raw, String format, Map<String, String> named) {
+        Map<String, String> db = v.map(raw, "database");
+        if (format.equals("postgres")) {
+            secrets(where, "database", raw, db);               // a literal password in the file is refused; a settings file's named value is the site's own
+        }
+        db.putAll(named);
+        if (!format.equals("postgres")) {
+            if (!db.isEmpty()) {
+                throw new IllegalArgumentException(where + ": database: is for a postgres lake (format: postgres) only");
+            }
+            return db;
+        }
+        for (String k : db.keySet()) {
+            if (!DATABASE.contains(k) && !k.startsWith("tls.") && !k.startsWith("pool.")) {
+                throw new IllegalArgumentException(where + ": unknown key database." + k + " (allowed: " + new java.util.TreeSet<>(DATABASE) + ", tls.*, pool.*)");
+            }
+        }
+        String url = db.getOrDefault("url", "");
+        if (!url.startsWith("jdbc:postgresql://")) {
+            throw new IllegalArgumentException(where + ": database.url: a jdbc:postgresql://host:port/database url (got " + (url.isEmpty() ? "nothing" : url) + ")");
+        }
+        String schema = db.getOrDefault("schema", "");
+        if (schema.isBlank()) {
+            throw new IllegalArgumentException(where + ": database.schema: name the schema that holds the lake's tables (it is never guessed)");
+        }
+        if (!schema.matches("[a-z_][a-z0-9_]{0,62}")) {
+            throw new IllegalArgumentException(where + ": database.schema " + schema + ": lower-case letters, digits and underscores, from a letter or underscore");
+        }
+        if (db.containsKey("password") && db.containsKey("password-env")) {
+            throw new IllegalArgumentException(where + ": database: give password-env or password, not both");
+        }
+        return db;
+    }
+
+    /** A postgres lake's root, the place its tables are named from: {@code postgresql://host:port/database/schema} (no secret, no query). */
+    static String postgresRoot(Map<String, String> database) {
+        String u = database.get("url").substring("jdbc:".length());
+        int q = u.indexOf('?');
+        return (q < 0 ? u : u.substring(0, q)).replaceAll("/+$", "") + "/" + database.get("schema");
     }
 
     /** One table's entry over the lake's defaults. */
@@ -632,8 +694,8 @@ public final class Lakes {
 
     private static String format(String where, String key, String f) {
         String x = f == null ? "delta" : f.toLowerCase(Locale.ROOT);
-        if (!x.equals("delta") && !x.equals("iceberg")) {
-            throw new IllegalArgumentException(where + ": " + key + " " + f + ": delta or iceberg");
+        if (!x.equals("delta") && !x.equals("iceberg") && !x.equals("postgres")) {
+            throw new IllegalArgumentException(where + ": " + key + " " + f + ": delta, iceberg or postgres");
         }
         return x;
     }

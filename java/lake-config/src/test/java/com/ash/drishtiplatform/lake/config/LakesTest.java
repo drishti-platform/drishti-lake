@@ -122,7 +122,7 @@ class LakesTest {
         assertRefused("lake: main\nroot: /x\ntables:\n  t.k:\n    partition-by: [A, B, C, D, E]\n", "at most 4");
         assertRefused("lake: main\nroot: /x\ntables:\n  t.k:\n    load-mode: upsert\n", "load-mode upsert");
         assertRefused("lake: main\nroot: /x\ntables:\n  t.k:\n    colour: red\n", "unknown key tables.t.k.colour");
-        assertRefused("lake: main\nformat: parquet\nroot: /x\n", "delta or iceberg");
+        assertRefused("lake: main\nformat: parquet\nroot: /x\n", "delta, iceberg or postgres");
         assertRefused("lake: main\nroot: s3://b\nstorage:\n  secret-key: abc\n", "a secret is never written");
         assertRefused("lake: other\nroot: /x\n", "differs from the file's name");
         assertRefused("lake: main\nroot: mem://feeds\n", "memory.max-mb");

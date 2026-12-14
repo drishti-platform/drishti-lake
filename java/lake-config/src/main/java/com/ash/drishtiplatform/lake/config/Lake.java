@@ -27,7 +27,7 @@ import java.util.Optional;
  * Values that named an environment variable ({@code ${AWS_REGION:us-east-1}}) are resolved; a secret is never in the file.
  *
  * @param name    the lake's name (the file's name); connectors and loaders refer to it
- * @param format  delta or iceberg; a table may say otherwise
+ * @param format  delta, iceberg or postgres; a table may say otherwise
  * @param root    a local folder, {@code s3://bucket/prefix}, or {@code mem://<store>} for an in-memory store
  * @param storage how to reach the root (region, endpoint, path-style, ...), as the platform's role or {@code ${ENV}} references only
  * @param catalog Iceberg's catalog: {@code type} none (path tables), rest, glue or s3tables, with its settings; empty for Delta
@@ -38,12 +38,21 @@ import java.util.Optional;
  * @param storageRefs the {@code storage:} entries as written (references such as {@code ${ENV}} unresolved), for a caller that must
  *                keep a credential a reference; not part of {@link #describe()}
  * @param description {@code description:} of the file, what the lake is, for the pickers; empty when none
+ * @param database for a {@code postgres} lake: the {@code database:} block ({@code url}, {@code user}, {@code schema}, {@code password-env} or a
+ *                {@code password} reference, {@code tls.*}, {@code pool.*}); empty for every other format
  * @param managed {@code managed:} of the file, default true; false is a lake Drishti does not write to (a source root: a server folder or bucket an
  *                administrator opens to users)
  */
 public record Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
         Map<String, String> memory, Map<String, LakeTable> tables, Path file, Map<String, String> storageRefs,
-        boolean managed, String description) {
+        boolean managed, String description, Map<String, String> database) {
+
+    /** A lake that is not in a database. */
+    public Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
+            Map<String, String> memory, Map<String, LakeTable> tables, Path file, Map<String, String> storageRefs,
+            boolean managed, String description) {
+        this(name, format, root, storage, catalog, memory, tables, file, storageRefs, managed, description, Map.of());
+    }
 
     /** A managed lake (the default). */
     public Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
@@ -56,6 +65,7 @@ public record Lake(String name, String format, String root, Map<String, String> 
 
     public Lake {
         description = description == null ? "" : description;
+        database = database == null ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(database));
         storageRefs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(storageRefs));
         storage = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(storage));
         catalog = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(catalog));
@@ -143,6 +153,13 @@ public record Lake(String name, String format, String root, Map<String, String> 
         return (root.endsWith("/") ? root.substring(0, root.length() - 1) : root) + "/" + t.path();
     }
 
+    /** The {@code database:} block without its secrets (what a dump or a page may show). */
+    public Map<String, String> databasePublic() {
+        Map<String, String> out = new LinkedHashMap<>(database);
+        out.remove("password");
+        return out;
+    }
+
     /** The lake as plain maps and lists, for {@code drishti.py} (the JSON dump) and Admin -> Lakes. */
     public Map<String, Object> describe() {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -155,6 +172,7 @@ public record Lake(String name, String format, String root, Map<String, String> 
         m.put("storage", storage);
         m.put("catalog", catalog);
         m.put("memory", memory);
+        m.put("database", databasePublic());
         m.put("file", file == null ? null : file.toString());
         List<Map<String, Object>> ts = new ArrayList<>();
         tables.values().forEach(t -> {

@@ -47,7 +47,7 @@ public final class ConnectorLake {
     /** The setting the plugin is handed with the lake's name, so what it says when it cannot reach its tables names the lake. */
     public static final String LAKE_NAME = "lake-name";
     /** The plugins whose settings a lake supplies. */
-    public static final Set<String> PLUGINS = Set.of("delta", "iceberg");
+    public static final Set<String> PLUGINS = Set.of("delta", "iceberg", "postgres");
 
     private ConnectorLake() {
     }
@@ -55,7 +55,8 @@ public final class ConnectorLake {
     /** Whether a setting key is the lake's to say (a connector that names a lake may not carry it). */
     public static boolean lakeKey(String k) {
         return k.equals("root") || k.equals("domain") || k.startsWith("table.") || k.startsWith("layout.") && !k.endsWith(".type-ahead")
-                || k.equals("uri") || k.equals("warehouse") || k.startsWith("s3.") && !k.startsWith("s3.cache");
+                || k.equals("uri") || k.equals("warehouse") || k.equals("url") || k.equals("user") || k.equals("schema") || k.equals("password")
+                || k.equals("password-env") || k.startsWith("pool.") || k.startsWith("s3.") && !k.startsWith("s3.cache");
     }
 
     /** The keys a connector that names a lake gives itself, over the lake file's (empty: none); the explicit value wins. */
@@ -141,6 +142,7 @@ public final class ConnectorLake {
                 out.put(s3 && !k.startsWith("s3.") && !k.startsWith("tls.") && !k.startsWith("proxy.") ? "s3." + k : k, v);
             }
         });
+        lake.database().forEach(out::put);                    // a postgres lake's database: url, schema, user, password-env, tls.*, pool.*
         lake.catalog().forEach((k, v) -> {
             if (!k.equals("type")) {
                 out.put(k, v);
