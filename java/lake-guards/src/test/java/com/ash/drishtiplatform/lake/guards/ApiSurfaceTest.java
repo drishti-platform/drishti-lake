@@ -39,16 +39,17 @@ import org.junit.jupiter.api.Test;
 class ApiSurfaceTest {
 
     /** The public packages (design 3.1) and the module that holds each. */
-    static final Map<String, String> PACKAGES = Map.of(
-            "com.ash.drishtiplatform.lake", "lake-api",
-            "com.ash.drishtiplatform.lake.spi", "lake-api",
-            "com.ash.drishtiplatform.lake.read", "lake-api",
-            "com.ash.drishtiplatform.lake.config", "lake-config",
-            "com.ash.drishtiplatform.lake.contract", "lake-contracts",
-            "com.ash.drishtiplatform.lake.load", "lake-load",
-            "com.ash.drishtiplatform.lake.inbox", "lake-load",
-            "com.ash.drishtiplatform.lake.memory", "lake-memory",
-            "com.ash.drishtiplatform.lake.memory.store", "lake-memory");
+    static final Map<String, String> PACKAGES = Map.ofEntries(
+            Map.entry("com.ash.drishtiplatform.lake", "lake-api"),
+            Map.entry("com.ash.drishtiplatform.lake.spi", "lake-api"),
+            Map.entry("com.ash.drishtiplatform.lake.read", "lake-api"),
+            Map.entry("com.ash.drishtiplatform.lake.config", "lake-config"),
+            Map.entry("com.ash.drishtiplatform.lake.contract", "lake-contracts"),
+            Map.entry("com.ash.drishtiplatform.lake.load", "lake-load"),
+            Map.entry("com.ash.drishtiplatform.lake.inbox", "lake-load"),
+            Map.entry("com.ash.drishtiplatform.lake.memory", "lake-memory"),
+            Map.entry("com.ash.drishtiplatform.lake.memory.store", "lake-memory"),
+            Map.entry("com.ash.drishtiplatform.lake.postgres", "lake-postgres"));
 
     /** The libraries that stay inside (LK-13). */
     static final List<String> LIBRARIES = List.of("io.delta.", "org.apache.iceberg.", "org.apache.parquet.", "org.apache.hadoop.");

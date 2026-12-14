@@ -37,6 +37,7 @@
     <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-contracts</artifactId><scope>test</scope></dependency>
     <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-load</artifactId><scope>test</scope></dependency>
     <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-memory</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.ash.drishtiplatform.lake</groupId><artifactId>lake-postgres</artifactId><scope>test</scope></dependency>
   </dependencies>
 
   <build>
