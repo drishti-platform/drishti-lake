@@ -85,7 +85,8 @@ class PgSettingsTest {
     void aTableIsRelationDomainUnderscoresTableAndANameThatDoesNotFitIsRefusedNotMangled() {
         assertEquals("risk__trade", PgNames.relation(new TableRef("postgres://h/db", "Risk", "Trade")));
         assertEquals("risk__trade_p20261201", PgNames.partition("risk__trade", java.time.LocalDate.of(2026, 12, 1)));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> PgNames.relation("risk", "trade-eod")).getMessage().contains("never changed silently"));
+        assertEquals("risk__trade-eod", PgNames.relation("risk", "trade-eod"));        // a hyphen is kept (every name is quoted)
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> PgNames.relation("risk", "trade eod")).getMessage().contains("never changed silently"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> PgNames.relation("risk", "x".repeat(60))).getMessage().contains("53"));
         assertEquals("\"a\"\"b\"", PgNames.q("a\"b"));
     }
