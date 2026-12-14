@@ -7,7 +7,7 @@ kit is [TCK.md](TCK.md); measurements are [BENCHMARK.md](BENCHMARK.md); what is 
 ## Positioning
 
 Drishti Lake is **a loading-and-table layer over the official libraries: rows in as JSONL under a contract, standards-compliant tables
-out, the same behaviour in Delta, Iceberg, files and memory, proven by a kit anyone can run.** It is not a format, not a query engine, and
+out, the same behaviour in Delta, Iceberg, files, PostgreSQL, Aerospike and memory, proven by a kit anyone can run.** It is not a format, not a query engine, and
 it prices nothing.
 
 | | What it is | What it does not do that Drishti Lake does | Relation |
@@ -26,7 +26,7 @@ disk, S3 and `mem://`; a contract check before anything is written; a kit that p
 
 | Rule | Meaning |
 |---|---|
-| One interface, three stores | `TableStore` is implemented by Delta, Iceberg and files; every operation exists on every store, and `tck/capabilities.yaml` declares no gap. A difference is a defect. Speed is not a parity feature: the files store gives the same answers through the same calls and is measured, not held to Parquet's number; it has no binary sidecar for vectors (one way per job) |
+| One interface, five stores | `TableStore` is implemented by Delta, Iceberg, files, PostgreSQL and Aerospike (the last two keep the same segment-and-log scheme as Delta); every operation exists on every store, and `tck/capabilities.yaml` declares no gap. A difference is a defect. Speed is not a parity feature: the files store gives the same answers through the same calls and is measured, not held to Parquet's number; it has no binary sidecar for vectors (one way per job) |
 | No library type in the API | rows, columns and expressions are the product's own types; Delta Kernel and Iceberg types stay in each store's `internal` package, and `ApiSurfaceTest` fails the build on one in a public signature |
 | Per-instance registries | stores and storage providers are registered on a `LakeRuntime`; no static registry, no `ServiceLoader`, no system property in the core |
 | One loader per language | one concurrent Java loader and one Python path, both under the parity kit; there is no loader-engine SPI |
@@ -40,7 +40,7 @@ disk, S3 and `mem://`; a contract check before anything is written; a kit that p
 | One stamp rule | the cache stamp is the same on every store (hash of `path:size`); one id-map file format (`IdMaps`); folder, TTL and cap of its cache are the host's |
 | Iceberg partitioning | identity fields after the business date (`source.partition-by`), no spec evolution: an existing table with another spec is refused |
 
-What a host calls for each need (the public packages are those of `java/api-surface.txt`; everything else is `internal` and may change):
+What a host calls for each need (the public packages are those of `java/api-surface.txt`; everything else is `internal` and may change; `lake.postgres` and `lake.aerospike` are internal, and there is no Aerospike facade):
 
 | Need | Public API |
 |---|---|
@@ -48,6 +48,8 @@ What a host calls for each need (the public packages are those of `java/api-surf
 | a read that fails | `LakeException` with `LakeError.UNREADABLE` (`LK-1006`): says what cannot be read and what to do, without a folder |
 | a host's own store loader reading loader rows by the load rules | `com.ash.drishtiplatform.lake.load.RowFeed` |
 | write rows into a Delta or Iceberg table | the loader, `com.ash.drishtiplatform.lake.load.LakeLoad.run(runtime, args, out)` with `source.format: loader-rows` and `target.mode` (`append`, `overwrite-dates`, `overwrite-partitions`); `target.properties` (`lake.append-only`, `lake.retention-hours`) map to each format's own; the summary carries `version` (one meaning on every store) and `nativeVersion` |
+| a host that aggregates in PostgreSQL | `com.ash.drishtiplatform.lake.read.SqlRelation` (`TableSnapshot.sqlRelation()`: empty for every store but PostgreSQL) |
+| a connection to a PostgreSQL lake's database, with the lake's TLS and pool rules | `com.ash.drishtiplatform.lake.postgres.connect.PostgresDatabase` |
 | files beside the tables on local disk, S3 or `mem://` | `com.ash.drishtiplatform.lake.load.LakeStorage` (`storage(path)`) |
 
 ## Data contracts

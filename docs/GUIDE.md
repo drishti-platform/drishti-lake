@@ -2,24 +2,27 @@
 # Guide
 
 How to use Drishti Lake: the stores and the lake file, the loader, the read API, data contracts and the Python package. Build and
-IDE: [BUILD_AND_IDE.md](BUILD_AND_IDE.md); the parity kit: [TCK.md](TCK.md); reading a lake from PostgreSQL: [POSTGRES.md](POSTGRES.md); why it is shaped so: [DESIGN.md](DESIGN.md).
+IDE: [BUILD_AND_IDE.md](BUILD_AND_IDE.md); the parity kit: [TCK.md](TCK.md); reading a Delta lake from PostgreSQL in place with pg_duckdb (a different thing from the `postgres` store, which keeps the lake in a database): [POSTGRES.md](POSTGRES.md); why it is shaped so: [DESIGN.md](DESIGN.md).
 
 ## Contents
 
 1. [Storage](#storage-delta-iceberg-and-plain-files-as-one-lake) 2. [The loader](#the-loader-the-inbox-and-the-upkeep-tools) 3. [The read API](#the-read-api) 4. [Data contracts](#data-contracts) 5. [The Python package](#the-python-package-drishti_lake)
 
-## Storage: Delta, Iceberg and plain files as one lake
+## Storage: Delta, Iceberg, plain files, PostgreSQL and Aerospike as one lake
 
-Drishti Lake reads and writes three table formats through **one** interface, `TableStore` (`com.ash.drishtiplatform.lake.spi`), and keeps them
+Drishti Lake reads and writes five stores through **one** interface, `TableStore` (`com.ash.drishtiplatform.lake.spi`), and keeps them
 **feature-identical**: every operation exists on every store, and a parity kit ([TCK.md](TCK.md)) holds each store's answer equal to the
 others' for every case. A difference is a defect, never a documented limit (`tck/capabilities.yaml` declares none: `delta: {}`,
-`iceberg: {}`, `files: {}`).
+`iceberg: {}`, `files: {}`, `postgres: {}`, `aerospike: {}`). The two database stores keep a table the way Delta does: immutable segments, listed by
+an append-only commit log, one version per commit; they differ from Delta in where the bytes live, not in what a version means.
 
 | Store | Format | Built on | Where it can live |
 |---|---|---|---|
 | `delta` (`DeltaStore`) | Delta Lake tables, with deletion vectors and column mapping on read | Delta Kernel's native engine (the Hadoop engine is not in the product) | local disk, `s3://`, `mem://` |
 | `iceberg` (`IcebergStore`) | Iceberg tables, catalogs `none` (path tables), REST, Glue, S3 Tables | iceberg-core and Parquet | local disk, `s3://`, `mem://` |
 | `files` (`FilesStore`) | plain JSON Lines day files `<root>/<domain>/<date>/<kind>.jsonl` with a commit log | the JDK | local disk |
+| `postgres` (`PostgresStore`) | a database schema: a table's segments are rows of typed columns, listed by the commit log | the PostgreSQL JDBC driver, `COPY` | a PostgreSQL 14+ server (`postgresql://host:port/database/schema`) |
+| `aerospike` (`AerospikeStore`) | a namespace: a table is a set, one record per row, listed by the commit log | the Aerospike Java client | an Aerospike server, Community Edition enough (`aerospike://host:port/namespace`) |
 
 Storage is separate from format. A **storage provider** (`StorageProvider`, scheme `file`, `s3`, `mem`, or your own) lists, reads (ranged),
 creates, create-if-absent and deletes; S3 reaches a custom endpoint through the `lake.s3.*` options, credentials come from the AWS default
