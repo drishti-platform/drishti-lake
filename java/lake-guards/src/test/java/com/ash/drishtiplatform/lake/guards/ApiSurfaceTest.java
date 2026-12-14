@@ -49,7 +49,7 @@ class ApiSurfaceTest {
             Map.entry("com.ash.drishtiplatform.lake.inbox", "lake-load"),
             Map.entry("com.ash.drishtiplatform.lake.memory", "lake-memory"),
             Map.entry("com.ash.drishtiplatform.lake.memory.store", "lake-memory"),
-            Map.entry("com.ash.drishtiplatform.lake.postgres", "lake-postgres"));
+            Map.entry("com.ash.drishtiplatform.lake.postgres.connect", "lake-postgres"));
 
     /** The libraries that stay inside (LK-13). */
     static final List<String> LIBRARIES = List.of("io.delta.", "org.apache.iceberg.", "org.apache.parquet.", "org.apache.hadoop.");

@@ -115,6 +115,11 @@ final class PgSnapshot implements TableSnapshot {
         }
     }
 
+    @Override
+    public java.util.Optional<com.ash.drishtiplatform.lake.read.SqlRelation> sqlRelation() {
+        return java.util.Optional.of(pushdown());
+    }
+
     /** This version as one SQL relation ({@link PgPushdown}). */
     PgPushdown pushdown() {
         return pushdown(PgPushdown.MAX_LISTED);
