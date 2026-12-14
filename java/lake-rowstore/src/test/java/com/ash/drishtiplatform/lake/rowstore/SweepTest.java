@@ -139,8 +139,8 @@ class SweepTest {
         SegmentStore flaky = new SegmentStore() {
             @Override
             public List<Segment> rewrite(java.util.function.Supplier<String> ids, List<Segment> from, java.util.function.Predicate<String> keep, boolean sorted,
-                    long target) {
-                return store.rewrite(ids, from, keep, sorted, target);
+                    long target, java.util.function.BiPredicate<String, Long> keepRow) {
+                return store.rewrite(ids, from, keep, sorted, target, keepRow);
             }
 
             @Override

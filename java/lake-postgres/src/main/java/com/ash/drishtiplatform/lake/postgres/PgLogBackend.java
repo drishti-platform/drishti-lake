@@ -117,6 +117,25 @@ public final class PgLogBackend implements LogBackend {
         }
     }
 
+    /** Every table of the schema that has a log, as {@code <domain>/<table>}, sorted. */
+    static List<String> allTables(PgConnect connect) throws IOException {
+        List<String> out = new ArrayList<>();
+        try (PgConnect.Lease lease = connect.lease()) {
+            if (!PgTables.regclass(lease.get(), PgNames.q(connect.schema(), PgNames.LOG))) {
+                return out;
+            }
+            try (java.sql.Statement s = lease.get().createStatement(); ResultSet r = s.executeQuery("SELECT DISTINCT tbl FROM " + PgNames.q(connect.schema(), PgNames.LOG)
+                    + " ORDER BY tbl")) {
+                while (r.next()) {
+                    out.add(r.getString(1));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IOException("the tables of the schema are not listed: " + e.getMessage(), e);
+        }
+        return out;
+    }
+
     /** The tables of {@code domain} that have a log in the schema: the part of each key after {@code <domain>/}, sorted (none when the log table is not there). */
     static List<String> tables(PgConnect connect, String domain) throws IOException {
         List<String> out = new ArrayList<>();

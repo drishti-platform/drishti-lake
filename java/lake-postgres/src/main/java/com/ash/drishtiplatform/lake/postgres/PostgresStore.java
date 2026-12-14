@@ -122,6 +122,71 @@ public final class PostgresStore implements TableStore {
         return readers;
     }
 
+    /**
+     * The row retention applied to the table: a line ({@code date}, {@code rows}, {@code dropped}) per business date that holds a row the
+     * retention drops, and, unless {@code dryRun}, that date written again without those rows in one commit. The ages are of every row the
+     * live segments hold; {@code maxRows} cuts at the table-wide count, as in the other stores.
+     */
+    public List<Map<String, Object>> retention(LakeRuntime runtime, TableRef table, com.ash.drishtiplatform.lake.common.RowRetention r, java.time.Instant now,
+            boolean dryRun) throws IOException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!r.active()) {
+            return out;
+        }
+        PgLakeReader reader = new PgLakeReader(this, readerPool(), runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        PgSnapshot snap = (PgSnapshot) reader.table(table.table()).snapshot(com.ash.drishtiplatform.lake.spi.AsOf.LATEST)
+                .orElseThrow(() -> new IOException("no PostgreSQL table " + table.location()));
+        List<java.time.Instant> ages = new ArrayList<>();
+        if (r.maxRows() != null) {
+            for (LocalDate d : snap.dates()) {
+                snap.ages(d, r, com.ash.drishtiplatform.lake.common.RowRetention.dayStart(d.toString()), (seg, row, age) -> ages.add(age));
+            }
+        }
+        com.ash.drishtiplatform.lake.common.RowRetention.Judge judge = r.judge(ages, now);
+        ages.clear();
+        for (LocalDate d : snap.dates()) {
+            Map<String, java.util.Set<Long>> dropped = new java.util.HashMap<>();
+            long[] count = new long[2];
+            snap.ages(d, r, com.ash.drishtiplatform.lake.common.RowRetention.dayStart(d.toString()), (seg, row, age) -> {
+                count[0]++;
+                if (!judge.keeps(age)) {
+                    count[1]++;
+                    dropped.computeIfAbsent(seg, k -> new java.util.HashSet<>()).add(row);
+                }
+            });
+            if (count[1] == 0) {
+                continue;
+            }
+            Map<String, Object> line = new java.util.LinkedHashMap<>();
+            line.put("date", d.toString());
+            line.put("rows", count[0]);
+            line.put("dropped", count[1]);
+            out.add(line);
+        }
+        if (!dryRun && !out.isEmpty()) {
+            SegmentLog log = log(table);
+            TableProperties.refuseRewrite(log.latest().properties(), table.name(), "row retention");
+            for (Map<String, Object> line : out) {
+                LocalDate d = LocalDate.parse((String) line.get("date"));
+                Map<String, java.util.Set<Long>> dropped = new java.util.HashMap<>();
+                snap.ages(d, r, com.ash.drishtiplatform.lake.common.RowRetention.dayStart(d.toString()), (seg, row, age) -> {
+                    if (!judge.keeps(age)) {
+                        dropped.computeIfAbsent(seg, k -> new java.util.HashSet<>()).add(row);
+                    }
+                });
+                if (Rewrite.dropRows(log, segmentStore(table), d, dropped).version() < 0) {
+                    throw new IOException(table.name() + " " + d + ": the date changed while the retention ran; run it again");
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Every table of the schema ({@code <domain>/<table>}), sorted. */
+    public List<String> tables() throws IOException {
+        return PgLogBackend.allTables(connect);
+    }
+
     /** Closes the store's pools (the writers' and the readers'): its connections are returned to the database. */
     public synchronized void close() {
         connect.close();

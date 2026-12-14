@@ -124,7 +124,8 @@ public final class LakeRetention {
             case "delta" -> delta(runtime, root, table, r, now, dryRun);
             case "files" -> files(runtime, root, table, r, now, dryRun);
             case "iceberg" -> iceberg(runtime, root, table, r, dryRun);
-            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg or files");
+            case "postgres" -> postgres(runtime, root, table, r, now, dryRun);
+            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files or postgres");
         };
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("table", table);
@@ -178,7 +179,8 @@ public final class LakeRetention {
             case "delta" -> deltaDates(runtime, root, table, wanted, dryRun);
             case "files" -> filesDates(runtime, root, table, wanted, dryRun);
             case "iceberg" -> icebergDates(runtime, root, table, wanted, dryRun);
-            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg or files");
+            case "postgres" -> postgresDates(runtime, root, table, wanted, dryRun);
+            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files or postgres");
         };
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> lines = (List<Map<String, Object>>) got.get("dates");
@@ -288,6 +290,32 @@ public final class LakeRetention {
             boolean dryRun) throws IOException {
         int slash = table.indexOf('/');
         return com.ash.drishtiplatform.lake.files.FilesStore.dropDates(runtime, root, slash < 0 ? "" : table.substring(0, slash), table.substring(slash + 1), wanted, dryRun);
+    }
+
+    /** A PostgreSQL table: the dates' segments taken out of the log in one commit (their rows stay until the sweep). */
+    static Map<String, Object> postgresDates(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String table, java.util.function.Predicate<String> wanted,
+            boolean dryRun) throws IOException {
+        var ref = ref(runtime, root, table);
+        var store = Stores.of(runtime, "postgres");
+        if (!store.exists(runtime, ref)) {
+            throw new IOException("no PostgreSQL table " + table + " in " + root);
+        }
+        java.util.SortedMap<java.time.LocalDate, Long> held = store.dates(runtime, ref);
+        List<Map<String, Object>> lines = new ArrayList<>();
+        java.util.Set<java.time.LocalDate> gone = new java.util.TreeSet<>();
+        held.forEach((d, n) -> {
+            if (wanted.test(d.toString())) {
+                line(lines, d.toString(), n, n);
+                gone.add(d);
+            }
+        });
+        if (!dryRun && !gone.isEmpty()) {
+            store.deleteDates(runtime, ref, gone, false);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("held", held.keySet().stream().map(java.time.LocalDate::toString).toList());
+        out.put("dates", lines);
+        return out;
     }
 
     /** An Iceberg table, by the Iceberg maintenance: whole partitions deleted, one commit. */
@@ -400,6 +428,12 @@ public final class LakeRetention {
             com.ash.drishtiplatform.lake.files.FilesStore.rewriteDay(runtime, root, domain, kind, d, keep, "retention");
         }
         return out;
+    }
+
+    /** A PostgreSQL table: the rows the retention drops are written out of their segments again, one commit per date. */
+    static List<Map<String, Object>> postgres(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String table, RowRetention r, Instant now, boolean dryRun)
+            throws IOException {
+        return com.ash.drishtiplatform.lake.postgres.PgLakes.create().retention(runtime, ref(runtime, root, table), r, now, dryRun);
     }
 
     /** An Iceberg table, by the Iceberg maintenance, as {@link LakeUndo#undoAll} does. */

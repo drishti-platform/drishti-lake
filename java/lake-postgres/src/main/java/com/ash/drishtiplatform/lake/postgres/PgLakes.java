@@ -89,6 +89,11 @@ public final class PgLakes implements TableStore {
         }
     }
 
+    /** Whether {@code root} names a database lake ({@code postgresql://host:port/database/schema}). */
+    public static boolean isRoot(String root) {
+        return root != null && root.startsWith("postgresql://");
+    }
+
     private static String norm(String root) {
         return root.replaceAll("/+$", "");
     }
@@ -209,6 +214,17 @@ public final class PgLakes implements TableStore {
     @Override
     public List<DateChange> undo(LakeRuntime runtime, TableRef table, String loadId, boolean dryRun) throws IOException {
         return store(runtime, table).undo(runtime, table, loadId, dryRun);
+    }
+
+    /** The row retention applied to {@code table} ({@link PostgresStore#retention}). */
+    public List<Map<String, Object>> retention(LakeRuntime runtime, TableRef table, com.ash.drishtiplatform.lake.common.RowRetention r, java.time.Instant now,
+            boolean dryRun) throws IOException {
+        return store(runtime, table).retention(runtime, table, r, now, dryRun);
+    }
+
+    /** Every table (as {@code <domain>/<table>}) of the database schema {@code root} names. */
+    public List<String> tables(LakeRuntime runtime, String root) throws IOException {
+        return store(runtime, root).tables();
     }
 
     /** Every row the table's live segments hold, each copy of an id ({@link PostgresStore#copies}). */

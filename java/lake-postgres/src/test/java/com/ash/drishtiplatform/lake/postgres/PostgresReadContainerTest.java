@@ -153,7 +153,7 @@ class PostgresReadContainerTest {
         assertEquals("b", table.snapshot(AsOf.LATEST).orElseThrow().ids(D1).id(0));
         assertEquals("a", table.snapshot(AsOf.time(between)).orElseThrow().ids(D1).id(0));
         assertTrue(table.snapshot(AsOf.time(Instant.parse("2000-01-01T00:00:00Z"))).isEmpty());
-        assertThrows(com.ash.drishtiplatform.lake.LakeException.class, () -> table.snapshot(AsOf.version(7)));
+        assertThrows(java.io.IOException.class, () -> table.snapshot(AsOf.version(7)));
         var ref = fx.table("trade");
         fx.store.sweep(ref, java.time.Duration.ZERO, false);
         lake.refresh();

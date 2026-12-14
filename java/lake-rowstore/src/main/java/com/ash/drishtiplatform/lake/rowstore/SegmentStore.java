@@ -36,7 +36,16 @@ public interface SegmentStore {
      * its id from {@code ids}, has the business date and partition of {@code from} (the caller passes segments of one date and partition)
      * and the slice its own rows have. Returns the descriptors in order, empty when no row is kept (nothing is written). The log ranks them.
      */
-    List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes) throws IOException;
+    default List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes) throws IOException {
+        return rewrite(ids, from, keepLoad, sorted, targetBytes, (segment, row) -> true);
+    }
+
+    /**
+     * As {@link #rewrite(Supplier, List, Predicate, boolean, long)}, keeping only the rows {@code keepRow} accepts: it is given the id of the
+     * segment a row is in and the row's ordinal in it (what {@link Segment} rows are numbered by when the store writes them).
+     */
+    List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes,
+            java.util.function.BiPredicate<String, Long> keepRow) throws IOException;
 
     /** Deletes the rows of a segment (idempotent: a segment already gone is not an error). */
     void drop(Segment segment) throws IOException;

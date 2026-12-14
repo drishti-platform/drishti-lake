@@ -56,7 +56,8 @@ final class PgSegmentStore implements SegmentStore {
     }
 
     @Override
-    public List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes) throws IOException {
+    public List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes,
+            java.util.function.BiPredicate<String, Long> keepRow) throws IOException {
         if (from.isEmpty()) {
             return List.of();
         }
@@ -69,7 +70,7 @@ final class PgSegmentStore implements SegmentStore {
         List<String> ranked = from.stream().map(Segment::id).toList();
         StringBuilder sql = new StringBuilder("SELECT ");
         columns.forEach(c -> sql.append(PgNames.q(c)).append(", "));
-        sql.append("array_position(?::text[], ").append(PgNames.q(PgNames.SEGMENT)).append(") AS _pos FROM ")
+        sql.append("array_position(?::text[], ").append(PgNames.q(PgNames.SEGMENT)).append(") AS _pos, ").append(PgNames.q(PgNames.SEGMENT)).append(" AS _seg, ").append(PgNames.q(PgNames.ROW)).append(" AS _rowno FROM ")
                 .append(PgNames.q(connect.schema(), relation)).append(" WHERE business_date = ? AND ").append(PgNames.q(PgNames.SEGMENT)).append(" = ANY(?)")
                 .append(" ORDER BY ").append(sorted ? "id COLLATE \"C\", " : "").append("_pos, ").append(PgNames.q(PgNames.ROW));
         List<Segment> out = new ArrayList<>();
@@ -89,7 +90,7 @@ final class PgSegmentStore implements SegmentStore {
                     if (loadAt >= 0) {
                         load = r.getString(loadAt + 1);
                     }
-                    if (!keepLoad.test(load == null ? "" : load)) {
+                    if (!keepLoad.test(load == null ? "" : load) || !keepRow.test(r.getString(columns.size() + 2), r.getLong(columns.size() + 3))) {
                         continue;
                     }
                     if (sink == null) {

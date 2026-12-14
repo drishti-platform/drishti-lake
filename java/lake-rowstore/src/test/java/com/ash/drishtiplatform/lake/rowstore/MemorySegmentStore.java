@@ -106,11 +106,14 @@ final class MemorySegmentStore implements SegmentStore {
     }
 
     @Override
-    public synchronized List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes) {
+    public synchronized List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes,
+            java.util.function.BiPredicate<String, Long> keepRow) {
         List<Row> kept = new ArrayList<>();
         for (Segment s : from) {
+            long at = 0;
             for (Row r : rows.get(s.id())) {
-                if (keepLoad.test(r.load() == null ? "" : r.load())) {
+                long n = at++;
+                if (keepLoad.test(r.load() == null ? "" : r.load()) && keepRow.test(s.id(), n)) {
                     kept.add(r);
                 }
             }

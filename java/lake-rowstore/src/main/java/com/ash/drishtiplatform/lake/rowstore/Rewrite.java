@@ -82,6 +82,41 @@ public final class Rewrite {
         return new Result(-1, 0, 0);
     }
 
+    /**
+     * Writes the date's segments that hold rows of {@code dropped} (the rows to remove, by segment id and row ordinal) again without them,
+     * each in place of the one it replaces (same rank, so the newest copy of an id keeps winning), in one commit: a reader sees the date
+     * before or after, never half. Returns the version committed (-1 when nothing was dropped, or when the date changed meanwhile: nothing
+     * was committed, run it again). The segments replaced stay until the sweep.
+     */
+    public static Result dropRows(SegmentLog log, SegmentStore store, LocalDate date, java.util.Map<String, java.util.Set<Long>> dropped) throws IOException {
+        long base = log.head();
+        Snapshot snap = log.snapshot(base);
+        List<String> removed = new ArrayList<>();
+        List<Segment> added = new ArrayList<>();
+        try {
+            for (Segment s : snap.segments(date)) {
+                java.util.Set<Long> rows = dropped.get(s.id());
+                if (rows == null || rows.isEmpty()) {
+                    continue;
+                }
+                List<Segment> made = store.rewrite(() -> SegmentPlan.newId(date), List.of(s), l -> true, false, Long.MAX_VALUE, (seg, row) -> !rows.contains(row));
+                removed.add(s.id());
+                made.forEach(m -> added.add(m.withRank(s.rank())));
+            }
+            if (removed.isEmpty()) {
+                return new Result(-1, 0, 0);
+            }
+            if (log.commitRewrite(date, base, removed, added)) {
+                return new Result(log.head(), removed.size(), added.size());
+            }
+        } catch (IOException | RuntimeException e) {
+            drop(store, added);
+            throw e;
+        }
+        drop(store, added);
+        return new Result(-1, 0, 0);
+    }
+
     /** The group's segments in order, packed into runs of at most {@code target} bytes (a segment larger than it is a run of its own). */
     private static List<List<Segment>> runs(List<Segment> group, long target) {
         List<List<Segment>> out = new ArrayList<>();

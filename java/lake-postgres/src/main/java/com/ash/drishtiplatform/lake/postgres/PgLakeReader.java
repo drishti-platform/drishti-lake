@@ -193,51 +193,56 @@ final class PgLakeReader implements LakeReader {
             return identity;
         }
 
+        /** What reading the log found: a version, no table, or the reason the asked version is refused (thrown outside the read, as the other stores do). */
+        private record Found(Snapshot snap, String refusal) {}
+
         @Override
         public Optional<TableSnapshot> snapshot(AsOf asOf) throws IOException {
-            return problems.read(name, null, -1, () -> {
-                TableRef ref = ref(name);
+            TableRef ref = ref(name);
+            Found found = problems.read(name, null, -1, () -> {
                 SegmentLog log = store.log(ref);
                 if (log.head() < 0) {
-                    return Optional.<TableSnapshot>empty();
-                }
-                Snapshot snap;
-                if (asOf.latest()) {
-                    snap = log.latest();
-                } else {
-                    long swept = log.sweptThrough();
-                    List<TableVersion> versions = log.versions();
-                    TableVersion at = asOf.resolve(versions);
-                    if (asOf.version() != null && asOf.version() >= 0 && asOf.version() < swept) {
-                        throw new IOException(ref.location() + ": version " + asOf.version() + " is no longer held: the sweep removed its rows (time travel reaches back the retention)");
-                    }
-                    if (at == null && asOf.time() != null) {
-                        if (swept > 0) {
-                            throw new IOException(ref.location() + ": no version at or before " + asOf.time() + " is held any more: the sweep removed its rows");
-                        }
-                        return Optional.<TableSnapshot>empty();       // a time before the first commit: no table then
-                    }
-                    if (at == null) {
-                        throw new IOException(asOf.missing(ref.location()));
-                    }
-                    snap = log.snapshot(at.version());
-                }
-                PgSnapshot s;
-                synchronized (this) {
-                    s = kept.get(snap.version());
-                    if (s == null) {
-                        s = new PgSnapshot(PgLakeReader.this, name, ref, snap, store.columnsOf(snap));
-                        kept.put(snap.version(), s);
-                        while (kept.size() > 4) {
-                            kept.remove(kept.keySet().iterator().next());
-                        }
-                    }
+                    return new Found(null, null);
                 }
                 if (asOf.latest()) {
-                    problems.version(name, snap.version());
+                    return new Found(log.latest(), null);
                 }
-                return Optional.<TableSnapshot>of(s);
+                long swept = log.sweptThrough();
+                TableVersion at = asOf.resolve(log.versions());
+                if (asOf.version() != null && asOf.version() >= 0 && asOf.version() < swept) {
+                    return new Found(null, ref.location() + ": version " + asOf.version() + " is no longer held: the sweep removed its rows (time travel reaches back the retention)");
+                }
+                if (at == null && asOf.time() != null) {
+                    return swept > 0 ? new Found(null, ref.location() + ": no version at or before " + asOf.time() + " is held any more: the sweep removed its rows")
+                            : new Found(null, null);                      // a time before the first commit: no table then
+                }
+                if (at == null) {
+                    return new Found(null, asOf.missing(ref.location()));
+                }
+                return new Found(log.snapshot(at.version()), null);
             });
+            if (found.refusal() != null) {
+                throw new IOException(found.refusal());
+            }
+            if (found.snap() == null) {
+                return Optional.empty();
+            }
+            Snapshot snap = found.snap();
+            PgSnapshot s;
+            synchronized (this) {
+                s = kept.get(snap.version());
+                if (s == null) {
+                    s = new PgSnapshot(PgLakeReader.this, name, ref, snap, store.columnsOf(snap));
+                    kept.put(snap.version(), s);
+                    while (kept.size() > 4) {
+                        kept.remove(kept.keySet().iterator().next());
+                    }
+                }
+            }
+            if (asOf.latest()) {
+                problems.version(name, snap.version());
+            }
+            return Optional.of(s);
         }
     }
 }

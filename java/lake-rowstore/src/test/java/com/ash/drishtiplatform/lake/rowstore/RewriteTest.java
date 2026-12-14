@@ -89,8 +89,8 @@ class RewriteTest {
         SegmentStore racing = new SegmentStore() {
             @Override
             public List<Segment> rewrite(java.util.function.Supplier<String> ids, List<Segment> from, java.util.function.Predicate<String> keep, boolean sorted,
-                    long target) {
-                List<Segment> made = store.rewrite(ids, from, keep, sorted, target);
+                    long target, java.util.function.BiPredicate<String, Long> keepRow) {
+                List<Segment> made = store.rewrite(ids, from, keep, sorted, target, keepRow);
                 try {
                     new SegmentLog("risk/trade", backend, () -> clock.addAndGet(10))
                             .commit(new SegmentLog.Commit("append", D1, List.of("L9"), null, List.of(store.write(D1, "x@L9")), Map.of(), false, -1, COLUMNS, Map.of()));
