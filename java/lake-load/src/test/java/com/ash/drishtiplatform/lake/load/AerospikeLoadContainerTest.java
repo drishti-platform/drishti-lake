@@ -45,8 +45,10 @@ class AerospikeLoadContainerTest {
 
     private int load(LakeRuntime rt, Path cfg) throws Exception {
         Path summary = Files.createTempFile(tmp, "summary", ".json");
-        return LakeLoad.run(rt, new String[] {"--config", cfg.toString(), "--summary", summary.toString(), "-q"},
-                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+        int code = LakeLoad.run(rt, new String[] {"--config", cfg.toString(), "--summary", summary.toString(), "-q"}, new PrintStream(said, true, StandardCharsets.UTF_8));
+        assertThat(code).as(said.toString(StandardCharsets.UTF_8) + Files.readString(summary)).isEqualTo(0);
+        return code;
     }
 
     @Test

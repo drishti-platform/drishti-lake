@@ -87,7 +87,7 @@ public final class DbContainers {
             return;
         }
         long until = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-        while (!exec(aerospike, "asinfo", "-v", "status").strip().startsWith("ok")) {
+        while (!aerospikeAnswers0()) {
             if (System.nanoTime() > until) {
                 throw new IllegalStateException("the Aerospike container did not answer status ok within 60 s");
             }
@@ -99,6 +99,12 @@ public final class DbContainers {
             }
         }
         aerospikeReady = true;
+    }
+
+    /** Status ok and a stable cluster (a client is refused with "not yet fully initialized" before its partition map is ready). */
+    private static boolean aerospikeAnswers0() {
+        return exec(aerospike, "asinfo", "-v", "status").strip().startsWith("ok")
+                && !exec(aerospike, "asinfo", "-v", "cluster-stable").toUpperCase().contains("ERROR");
     }
 
     /** True when the server answers: PostgreSQL's own readiness probe, Aerospike's own status. */
