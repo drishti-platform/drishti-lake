@@ -40,6 +40,7 @@
     <module>lake-memory</module>
     <module>lake-rowstore</module>
     <module>lake-postgres</module>
+    <module>lake-aerospike</module>
     <module>lake-load</module>
     <module>lake-tck</module>
     <module>lake-guards</module>

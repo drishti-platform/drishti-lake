@@ -1,0 +1,272 @@
+/*
+ * Drishti Lake · Delta, Iceberg and plain files, loaded and read as one lake.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.lake.aerospike;
+
+import com.ash.drishtiplatform.lake.LakeRuntime;
+import com.ash.drishtiplatform.lake.rowstore.Rewrite;
+import com.ash.drishtiplatform.lake.rowstore.Segment;
+import com.ash.drishtiplatform.lake.rowstore.SegmentLog;
+import com.ash.drishtiplatform.lake.rowstore.Snapshot;
+import com.ash.drishtiplatform.lake.rowstore.Sweep;
+import com.ash.drishtiplatform.lake.spi.Capabilities;
+import com.ash.drishtiplatform.lake.spi.Column;
+import com.ash.drishtiplatform.lake.spi.ColumnType;
+import com.ash.drishtiplatform.lake.spi.Columns;
+import com.ash.drishtiplatform.lake.spi.DateChange;
+import com.ash.drishtiplatform.lake.spi.RowScan;
+import com.ash.drishtiplatform.lake.spi.ScanRequest;
+import com.ash.drishtiplatform.lake.spi.TableCommit;
+import com.ash.drishtiplatform.lake.spi.TableProperties;
+import com.ash.drishtiplatform.lake.spi.TableProtocol;
+import com.ash.drishtiplatform.lake.spi.TableRef;
+import com.ash.drishtiplatform.lake.spi.TableStore;
+import com.ash.drishtiplatform.lake.spi.TableVersion;
+import com.ash.drishtiplatform.lake.spi.TableWriter;
+import com.ash.drishtiplatform.lake.spi.WriteSpec;
+import java.io.IOException;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The Aerospike store: a lake table is the records of one set in the lake's namespace (a record per row, columns in positional bins), with its
+ * commit log and segment registry beside it ({@link AsLogBackend}, {@link AsSegment}). Like every table of the database stores it has the same
+ * shape as a Delta table: one table, the nested document in the row, lists and vectors as lists, rows grouped by business date (a segment is
+ * one date's) and no child table. Everything a lake table does beyond rows (atomic commits, replace and append with the optimistic check, a
+ * batch committed once, undo by load id, delete of dates, versions, history, time travel, compact, sort and the sweep) comes from the
+ * segment log the database stores share ({@link SegmentLog}); what is here is the Aerospike part: write a segment in batches, keep the log's
+ * entries with a create-only write, and the refusals (an append-only table takes no replace, delete or undo).
+ *
+ * <p>A table's place is the lake's namespace; its set is {@code <domain>__<table>}. One store serves one cluster ({@link AsConnect}).
+ */
+public final class AerospikeStore implements TableStore {
+
+    public static final String FORMAT = "aerospike";
+    /** The writer of every commit of an Aerospike table, as a history names it. */
+    public static final String ENGINE = SegmentLog.ENGINE;
+    static final String LOAD_ID = "_load_id";
+    static final String SOURCE_FILE = "_source_file";
+    /** The columns every table of this store has (first, in this order). */
+    public static final Columns BASE = Columns.of(List.of(new Column("id", ColumnType.STRING), new Column("business_date", ColumnType.DATE),
+            new Column("doc", ColumnType.STRING)));
+    /** The shortest retention a sweep keeps (see the PostgreSQL store: a running load's unlisted segments must not be taken as abandoned). */
+    public static final Duration MIN_RETENTION = Duration.ofHours(24);
+    static final String NO_PROTOCOL = "an Aerospike table is plain records and its log in the namespace, with no reader or writer versions";
+    static final Capabilities CAPABILITIES = Capabilities.all();
+
+    private final AsConnect connect;
+    private final Duration minRetention;
+    /** Wraps each table's log backend (tests only: the identity in production). */
+    private java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> backends = b -> b;
+    private final Map<String, SegmentLog> logs = new ConcurrentHashMap<>();
+
+    private AerospikeStore(AsConnect connect, Duration minRetention) {
+        this.connect = connect;
+        this.minRetention = minRetention;
+    }
+
+    /** The store of the cluster {@code connect} reaches. */
+    public static AerospikeStore create(AsConnect connect) {
+        return new AerospikeStore(connect, MIN_RETENTION);
+    }
+
+    /** As {@link #create}, with a shorter minimum retention than a production site would keep (tests only). */
+    static AerospikeStore createForTest(AsConnect connect, Duration minRetention) {
+        return new AerospikeStore(connect, minRetention);
+    }
+
+    AerospikeStore wrapBackends(java.util.function.UnaryOperator<com.ash.drishtiplatform.lake.rowstore.LogBackend> wrap) {
+        this.backends = wrap;
+        return this;
+    }
+
+    public AsConnect connect() {
+        return connect;
+    }
+
+    /** Closes the store's client. */
+    public void close() {
+        connect.close();
+    }
+
+    @Override
+    public String format() {
+        return FORMAT;
+    }
+
+    @Override
+    public Capabilities capabilities() {
+        return CAPABILITIES;
+    }
+
+    // ---- the log of a table
+
+    SegmentLog log(TableRef table) {
+        return logs.computeIfAbsent(AsNames.key(table), k -> new SegmentLog(k, backends.apply(new AsLogBackend(connect, k))));
+    }
+
+    AsSegmentStore segmentStore(TableRef table) {
+        return new AsSegmentStore(connect, AsNames.key(table), AsNames.set(table), () -> {
+            try {
+                return log(table).latest().columns();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+    }
+
+    /** The table's columns as a snapshot of its log lists them; null when the table has no log yet. */
+    Columns columnsOf(Snapshot snapshot) {
+        if (!snapshot.exists()) {
+            return null;
+        }
+        List<Column> out = new ArrayList<>();
+        snapshot.columns().forEach((n, t) -> out.add(new Column(n, ColumnType.valueOf(t))));
+        return Columns.of(out);
+    }
+
+    /** Every table of the namespace ({@code <domain>/<table>}), sorted. */
+    public List<String> tables() throws IOException {
+        Set<String> out = new TreeSet<>();
+        try {
+            connect.client().scanAll(new com.aerospike.client.policy.ScanPolicy(), connect.namespace(), AsNames.LOG, (key, record) -> out.add(record.getString("t")), "t");
+        } catch (com.aerospike.client.AerospikeException e) {
+            throw new IOException("the tables of " + connect.describe() + " are not readable: " + e.getMessage(), e);
+        }
+        return new ArrayList<>(out);
+    }
+
+    // ---- TableStore
+
+    @Override
+    public boolean exists(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).latest().exists();
+    }
+
+    @Override
+    public Columns columns(LakeRuntime runtime, TableRef table) throws IOException {
+        Columns c = columnsOf(log(table).latest());
+        if (c == null) {
+            throw new IOException("no Aerospike table " + connect.namespace() + "." + AsNames.set(table) + " (its log has no entry)");
+        }
+        return c;
+    }
+
+    @Override
+    public SortedMap<LocalDate, Long> dates(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).dates();
+    }
+
+    @Override
+    public List<TableVersion> versions(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).versions();
+    }
+
+    @Override
+    public List<TableCommit> history(LakeRuntime runtime, TableRef table, int newest) throws IOException {
+        return log(table).history(newest);
+    }
+
+    @Override
+    public Map<String, String> properties(LakeRuntime runtime, TableRef table) throws IOException {
+        return log(table).latest().properties();
+    }
+
+    @Override
+    public java.util.Optional<TableProtocol> protocol(LakeRuntime runtime, TableRef table) throws IOException {
+        return exists(runtime, table) ? java.util.Optional.of(TableProtocol.notApplicable(NO_PROTOCOL)) : java.util.Optional.empty();
+    }
+
+    @Override
+    public RowScan scan(LakeRuntime runtime, TableRef table, ScanRequest request) throws IOException {
+        throw new UnsupportedOperationException("reading an Aerospike lake is the reader slice (S4b): the writer, log and sweep are in");
+    }
+
+    @Override
+    public com.ash.drishtiplatform.lake.read.LakeReader open(LakeRuntime runtime, com.ash.drishtiplatform.lake.read.LakeAddress address) {
+        throw new UnsupportedOperationException("reading an Aerospike lake is the reader slice (S4b): the writer, log and sweep are in");
+    }
+
+    @Override
+    public TableWriter writer(WriteSpec spec) throws IOException {
+        return new AerospikeWriter(this, connect, spec);
+    }
+
+    @Override
+    public List<DateChange> deleteDates(LakeRuntime runtime, TableRef table, Set<LocalDate> dates, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        if (!dryRun && !log.deleteDates(dates, true).isEmpty()) {
+            TableProperties.refuseRewrite(log.latest().properties(), table.name(), "a delete of dates");
+        }
+        return log.deleteDates(dates, dryRun);
+    }
+
+    @Override
+    public List<DateChange> undo(LakeRuntime runtime, TableRef table, String loadId, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        if (!dryRun && !log.undo(loadId, true, null).isEmpty()) {
+            TableProperties.refuseRewrite(log.latest().properties(), table.name(), "an undo");
+        }
+        return log.undo(loadId, dryRun, segmentStore(table));
+    }
+
+    // ---- maintenance (the shared rewrite and sweep over this store's segments)
+
+    /** Packs the dates' small segments (two or more under {@code targetBytes}) into larger ones, one commit a date; the dates written (on a dry run: that would be). */
+    public List<String> compact(TableRef table, long targetBytes, boolean dryRun) throws IOException {
+        SegmentLog log = log(table);
+        List<String> done = new ArrayList<>();
+        for (LocalDate d : log.latest().dates()) {
+            List<Segment> segs = log.latest().segments(d);
+            if (segs.size() < 2 || segs.stream().filter(s -> s.bytes() < targetBytes).count() < 2) {
+                continue;
+            }
+            if (dryRun) {
+                done.add(d.toString());
+            } else if (Rewrite.run(log, segmentStore(table), d, new Rewrite.Plan(targetBytes, false)).segmentsIn() > 0) {
+                done.add(d.toString());
+            }
+        }
+        return done;
+    }
+
+    /** Compacts or sorts one date: the segments written again as fewer, larger ones in one commit ({@link Rewrite}). */
+    public Rewrite.Result rewrite(TableRef table, LocalDate date, Rewrite.Plan plan) throws IOException {
+        return Rewrite.run(log(table), segmentStore(table), date, plan);
+    }
+
+    /** Deletes the rows of segments no kept version lists and of abandoned loads ({@link Sweep}); the retention is at least {@link #MIN_RETENTION}. */
+    public Sweep.Result sweep(TableRef table, Duration retention, boolean dryRun) throws IOException {
+        Duration keep = retention.compareTo(minRetention) < 0 ? minRetention : retention;
+        return Sweep.run(log(table), segmentStore(table), keep, dryRun);
+    }
+
+    /** Writes a checkpoint of the table's log ({@link SegmentLog#checkpoint}); -1 when the log's head is one already (or the table has no log). */
+    public long checkpoint(TableRef table) throws IOException {
+        return log(table).checkpoint();
+    }
+
+    /** The live segments of every date, newest version (what a reader of the table reads). */
+    public List<Segment> liveSegments(TableRef table) throws IOException {
+        return log(table).latest().all();
+    }
+}

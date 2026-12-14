@@ -28,7 +28,7 @@ import java.util.Map;
  *                    {@code trading.trade_endur}, a second table of one kind, which then says {@code kind: trade})
  * @param kind        the kind ({@code trade}: the entry's {@code kind:}, else its {@code table})
  * @param path        the table's folder under the lake's root ({@code trading/trade_endur}; default {@code <domain>/<kind>})
- * @param format      delta, iceberg or postgres (the lake's unless the table says otherwise)
+ * @param format      delta, iceberg, postgres or aerospike (the lake's unless the table says otherwise)
  * @param partitionBy the partition columns after {@code business_date} (at most four; Delta only)
  * @param promote     the promoted columns (a connector's {@code layout.<kind>.columns})
  * @param vectors     the vector fields ({@code layout.<kind>.vectors})

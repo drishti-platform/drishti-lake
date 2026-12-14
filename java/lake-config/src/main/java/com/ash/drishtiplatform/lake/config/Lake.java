@@ -27,7 +27,7 @@ import java.util.Optional;
  * Values that named an environment variable ({@code ${AWS_REGION:us-east-1}}) are resolved; a secret is never in the file.
  *
  * @param name    the lake's name (the file's name); connectors and loaders refer to it
- * @param format  delta, iceberg or postgres; a table may say otherwise
+ * @param format  delta, iceberg, postgres or aerospike; a table may say otherwise
  * @param root    a local folder, {@code s3://bucket/prefix}, or {@code mem://<store>} for an in-memory store
  * @param storage how to reach the root (region, endpoint, path-style, ...), as the platform's role or {@code ${ENV}} references only
  * @param catalog Iceberg's catalog: {@code type} none (path tables), rest, glue or s3tables, with its settings; empty for Delta

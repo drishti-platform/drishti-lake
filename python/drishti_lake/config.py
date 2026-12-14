@@ -216,6 +216,9 @@ def of(tree: dict) -> LoadConfig:
     if fmt == "postgres":
         raise ConfigError("target.format postgres: a PostgreSQL lake is written by the Java loader only (its connection, transactions and "
                           f"segment log are the store's); the Python path writes Delta tables; {JAVA}")
+    if fmt == "aerospike":
+        raise ConfigError("target.format aerospike: an Aerospike lake is written by the Java loader only (its client, batches and "
+                          f"segment log are the store's); the Python path writes Delta tables; {JAVA}")
     if fmt != "delta":
         raise ConfigError(f"target.format {fmt}: the Python path writes Delta tables; {JAVA}")
     if e is None and path is None:
