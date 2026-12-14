@@ -163,6 +163,7 @@ public final class TckRunner {
         ArrayNode steps = r.putArray("steps");
         LABELS.clear();   // lake-only: a case's labels and held readers are its own
         HELD.clear();   // lake-only
+        ReadVerbs.resetStamps();   // lake-only: a case's stamps are its own (one Aerospike namespace serves every case)
         String asRoot = System.getProperty("tck.as.root", "");   // lake-only: the Aerospike row: one namespace for every case, emptied (truncated) before each
         if (!asRoot.isEmpty() && job.path("case").asText().contains("@aerospike")) {   // lake-only
             try {   // lake-only
@@ -632,6 +633,10 @@ public final class TckRunner {
  */   // lake-only
 final class ReadVerbs {   // lake-only
     private static final Map<String, Map<LocalDate, String>> STAMPS = new java.util.HashMap<>();   // lake-only
+
+    static void resetStamps() {   // lake-only
+        STAMPS.clear();   // lake-only
+    }   // lake-only
 
     static String run(com.ash.drishtiplatform.lake.spi.TableStore store, String[] a) throws java.io.IOException {   // lake-only
         List<String> args = List.of(a).subList(5, a.length);   // lake-only

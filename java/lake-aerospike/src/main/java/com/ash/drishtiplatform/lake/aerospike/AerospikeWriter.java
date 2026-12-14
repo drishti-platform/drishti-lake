@@ -172,8 +172,9 @@ final class AerospikeWriter implements TableWriter {
                             double[] v = row.vector(k);
                             if (v != null) {
                                 List<Double> l = new ArrayList<>(v.length);
+                                boolean f32 = c.type() == ColumnType.FLOAT_LIST;      // the table's own element type (an append keeps it)
                                 for (double d : v) {
-                                    l.add(spec.layout().float32Vectors() ? (double) (float) d : d);      // a float32 vector is stored as the float it is, read back widened
+                                    l.add(Double.isNaN(d) ? null : f32 ? (double) (float) d : d);      // a null element is NaN in memory; a float32 vector is stored as the float it is, read back widened
                                 }
                                 cells[i] = l;
                             }
