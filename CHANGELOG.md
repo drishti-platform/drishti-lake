@@ -5,6 +5,7 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i11)
 
+- **A narrow public face for a host that works with PostgreSQL.** `lake.read.SqlRelation` (with `TableSnapshot.sqlRelation()`, empty by default; only a PostgreSQL snapshot answers) gives a version as one SQL relation for the aggregate pushdown, and `lake.postgres.connect.PostgresDatabase` is the connection (url, login, `tls.*`) a host's own SQL uses. `PgPushdown` and `PgConnect` stay internal; the rest of `lake.postgres` is not public. The store cache of `PgLakes` is a plain access-ordered map evicted by hand (no `Serializable` subclass).
 - **A table version as one SQL relation: `PgPushdown`.** `PgPushdown.of(snapshot)` gives the table expression of a PostgreSQL lake version's live rows (the live segments, less the rows an older load shadowed, found by an anti-join on the listed rows or, beyond 20,000, by a window), the id and promoted text columns in `COLLATE "C"`, and a connection whose bound texts with a 0x00 byte become a text no row holds. An analytic engine runs its compiled SELECT over it (the aggregate pushdown).
 
 - **A load file's `target.database` may hold only the login.** `user`, `password-env`, `tls.*` and `pool.*` are enough: the url and the schema come from the root `postgresql://host:port/database/schema` (before, a block without a url failed with a string-index error); `PgConnect.hasPassword` of an empty url is false (the url check names the missing url).

@@ -61,6 +61,14 @@ public interface TableSnapshot {
         return List.of();
     }
 
+    /**
+     * This version as one SQL relation, for a store that keeps the lake in a SQL database and can run a query over exactly the rows a reader
+     * sees; empty for any other (files, and a table read through a {@link TableShape}).
+     */
+    default java.util.Optional<SqlRelation> sqlRelation() {
+        return java.util.Optional.empty();
+    }
+
     /** Whether any date carries deleted rows (deletion vectors, delete files). */
     boolean deletes();
 

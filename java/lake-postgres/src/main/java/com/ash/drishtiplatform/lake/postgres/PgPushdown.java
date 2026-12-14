@@ -15,6 +15,7 @@
  */
 package com.ash.drishtiplatform.lake.postgres;
 
+import com.ash.drishtiplatform.lake.read.SqlRelation;
 import com.ash.drishtiplatform.lake.read.TableSnapshot;
 import com.ash.drishtiplatform.lake.rowstore.Segment;
 import com.ash.drishtiplatform.lake.rowstore.Snapshot;
@@ -39,16 +40,10 @@ import java.util.regex.Pattern;
  * the relation, are checked to be plain identifiers (they are the log's own) and quoted as literals, because a table expression takes no
  * parameter. The caller binds its own values.
  */
-public final class PgPushdown {
+final class PgPushdown implements SqlRelation {
 
     /** What a segment id looks like: the writer makes them of letters, digits, hyphens, dots and underscores. */
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9._-]{1,128}");
-
-    /** Work on one connection of the lake's read pool. */
-    @FunctionalInterface
-    public interface Work<T> {
-        T run(Connection connection) throws Exception;
-    }
 
     /** The most shadowed rows listed in the relation's text; beyond it the newest copies are found by a window. */
     static final long MAX_LISTED = 20_000;
@@ -114,27 +109,32 @@ public final class PgPushdown {
         return "'" + id + "'";
     }
 
-    /** The table expression, quoted, to put after {@code FROM}. */
+    @Override
+    public String dialect() {
+        return "postgresql";
+    }
+
+    @Override
     public String from() {
         return from;
     }
 
-    /** The id column of the relation. */
+    @Override
     public String idColumn() {
         return PgNames.q("id");
     }
 
-    /** The business-date column of the relation. */
+    @Override
     public String dateColumn() {
         return PgNames.q("business_date");
     }
 
-    /** The quoted column of a document path, or null when the path is not a promoted column of the table. */
+    @Override
     public String columnOf(String path) {
         return columns.get(path);
     }
 
-    /** Runs {@code work} on a connection of the lake's read pool and gives it back. */
+    @Override
     public <T> T with(Work<T> work) throws Exception {
         try (PgConnect.Lease l = connect.lease()) {
             return work.run(noNul(l.get()));
@@ -175,7 +175,7 @@ public final class PgPushdown {
     }
 
     /** The pushdown of a snapshot of a PostgreSQL lake; empty for any other. */
-    public static Optional<PgPushdown> of(TableSnapshot snapshot) {
+    static Optional<PgPushdown> of(TableSnapshot snapshot) {
         return snapshot instanceof PgSnapshot s ? Optional.of(s.pushdown()) : Optional.empty();
     }
 }
