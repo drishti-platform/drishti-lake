@@ -742,6 +742,13 @@ final class RowParser {
                 return broken;
             }
         }
+        if (plan.noNul) {
+            String nul = nulText();
+            if (nul != null) {
+                otherDate = false;
+                return nul;
+            }
+        }
         byte[] idBytes = id.getBytes(StandardCharsets.UTF_8);
         idHash = hash(idBytes);
         idHash2 = hash2(idBytes);
@@ -845,6 +852,26 @@ final class RowParser {
     }
 
     /** The value of promoted field {@code i}: the document's, else a flattened field of that name added to the document. */
+    /** The reject reason when a text of the row (its id, a partition or a promoted value) holds a 0x00 byte, which a PostgreSQL target cannot store; else null. */
+    private String nulText() {
+        if (id.indexOf('\0') >= 0) {
+            return "the id holds a 0x00 byte, which the PostgreSQL target cannot store";
+        }
+        for (int slot : partitionSlots) {
+            String v = scalarText(caps[slot]);
+            if (v != null && v.indexOf('\0') >= 0) {
+                return "a partition value holds a 0x00 byte, which the PostgreSQL target cannot store";
+            }
+        }
+        for (int i = 0; i < promotedSlots.length; i++) {
+            Cap c = promotedValue(i);
+            if ((c.kind == Cap.STRING || c.kind == Cap.CONTAINER) && scalarText(c).indexOf('\0') >= 0) {
+                return "field '" + plan.promoted.get(i).path() + "' holds a 0x00 byte, which the PostgreSQL target cannot store";
+            }
+        }
+        return null;
+    }
+
     private Cap promotedValue(int i) {
         Cap c = caps[promotedSlots[i]];
         if (c.kind != Cap.MISSING) {

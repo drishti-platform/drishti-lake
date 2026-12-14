@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# a row without the partition-by field has no value for it (null), as a row with it empty or present has its own: the read API gives the
+# same texts on every store, and the table's raw rows keep the null
+inputs:
+  pv.2026-10-27.jsonl: |
+    {"POSITION_ID":"P-1","DESK":"A","BASE_PV":1.0}
+    {"POSITION_ID":"P-2","BASE_PV":2.0}
+    {"POSITION_ID":"P-3","DESK":"","BASE_PV":3.0}
+    {"POSITION_ID":"P-4","DESK":null,"BASE_PV":4.0}
+    {"POSITION_ID":"P-5","DESK":"A","BASE_PV":5.0}
+config: |
+  source: {files: '${in}/pv.2026-10-27.jsonl', id: POSITION_ID, partition-by: [DESK], promote: [BASE_PV]}
+  target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+steps:
+  - load: []
+  - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', 'DESK:t', 'BASE_PV:n']
+  - store: [scan-stats, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', DESK, A]

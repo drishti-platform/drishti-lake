@@ -29,7 +29,7 @@ public record DataFile(String path, long size, FileFormat format, long rows, boo
         Map<String, Bounds> bounds, boolean exact) {
 
     public DataFile {
-        partition = Map.copyOf(partition);
+        partition = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(partition));      // a null value is a null partition (the file's rows are all null there)
         bounds = Map.copyOf(bounds);
     }
 

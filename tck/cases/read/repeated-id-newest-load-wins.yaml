@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# an id the input holds twice (one load) and an id two loads hold: the newest load's copies are the ones read, every row of that load, as Delta
+# keeps the whole of the winning file; the older load's copies stay in the table (the raw dump) and are never read; the same after a compact
+inputs:
+  first/pv.2026-10-27.jsonl: |
+    {"POSITION_ID":"P-1","DESK":"A","BASE_PV":1.0}
+    {"POSITION_ID":"P-1","DESK":"B","BASE_PV":2.0}
+    {"POSITION_ID":"P-2","DESK":"A","BASE_PV":3.0}
+  second/pv.2026-10-27.jsonl: |
+    {"POSITION_ID":"P-2","DESK":"C","BASE_PV":4.0}
+    {"POSITION_ID":"P-2","DESK":"D","BASE_PV":5.0}
+    {"POSITION_ID":"P-3","DESK":"A","BASE_PV":6.0}
+configs:
+  main: |
+    source: {files: '${in}/first/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK, BASE_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  more: |
+    source: {files: '${in}/second/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK, BASE_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append}
+steps:
+  - load: []
+  - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', 'DESK:t', 'BASE_PV:n']
+  - load: {config: more}
+  - store: [read-ids, '${store}', '${lake}', risk, scenario-pv, '2026-10-27']
+  - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', 'DESK:t', 'BASE_PV:n']
+  - maintain: [--lake, '${lake}', --format, '${store}', --table, risk/scenario-pv, --compact]
+  - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', 'DESK:t', 'BASE_PV:n']

@@ -87,6 +87,7 @@ final class Loader {
         java.time.LocalDate today = cfg.guard().today(cfg.runtime());
         this.plan = new RowPlan(cfg.source(), cfg.target().layout().sortBy(), today, today.plusDays(cfg.guard().futureDays()));
         this.plan.contract = cfg.target().contract();
+        this.plan.noNul = cfg.target().format().equals("postgres");
         this.report = new LoadReport(cfg, plan);
     }
 

@@ -177,10 +177,20 @@ final class PgSnapshot implements TableSnapshot {
             List<DataFile> files = new ArrayList<>(segs.size());
             for (Segment s : segs) {
                 files.add(new DataFile("postgres://" + lake.connect.schema() + "/" + relation + "#" + s.id(), s.bytes(), FileFormat.ROWS, s.rows(), false,
-                        s.slice(), Map.of()));
+                        partition(s), Map.of()));
             }
             return DayFiles.of(d, files);
         }));
+    }
+
+    /** A segment's constant partition values by column (the columns right after {@code doc}, one per value); null where the rows of the segment have none. */
+    private Map<String, String> partition(Segment s) {
+        Map<String, String> out = new LinkedHashMap<>();
+        List<String> values = s.partition();
+        for (int i = 0; i < values.size() && 3 + i < columns.size(); i++) {
+            out.put(columns.get(3 + i).name(), values.get(i));
+        }
+        return out;
     }
 
     // ---- the queries
@@ -437,7 +447,7 @@ final class PgSnapshot implements TableSnapshot {
                 return Optional.<String>empty();
             }
             try (PgConnect.Lease l = lake.connect.lease(); PreparedStatement p = l.get().prepareStatement("SELECT doc FROM " + table()
-                    + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT) + " = ? AND id = ? ORDER BY " + PgNames.q(PgNames.ROW) + " DESC LIMIT 1")) {
+                    + " WHERE business_date = ? AND " + PgNames.q(PgNames.SEGMENT) + " = ? AND id COLLATE \"C\" = ? ORDER BY " + PgNames.q(PgNames.ROW) + " DESC LIMIT 1")) {
                 p.setObject(1, date);
                 p.setString(2, segs.get(file).id());
                 p.setString(3, id);
@@ -618,7 +628,7 @@ final class PgSnapshot implements TableSnapshot {
                 for (int from = 0; from < wanted.size(); from += FETCH) {
                     List<String> chunk = wanted.subList(from, Math.min(wanted.size(), from + FETCH));
                     try (PreparedStatement p = l.get().prepareStatement("SELECT " + select + " FROM " + table() + " WHERE business_date = ? AND "
-                            + PgNames.q(PgNames.SEGMENT) + " = ? AND id = ANY(?) ORDER BY " + PgNames.q(PgNames.ROW))) {     // the last copy of an id wins
+                            + PgNames.q(PgNames.SEGMENT) + " = ? AND id COLLATE \"C\" = ANY(?) ORDER BY " + PgNames.q(PgNames.ROW))) {     // the last copy of an id wins
                         p.setObject(1, date);
                         p.setString(2, segs.get(file).id());
                         p.setArray(3, l.get().createArrayOf("text", chunk.toArray()));

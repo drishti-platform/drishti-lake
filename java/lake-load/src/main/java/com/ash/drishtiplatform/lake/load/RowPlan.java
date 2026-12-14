@@ -70,6 +70,8 @@ final class RowPlan {
     volatile byte[][] sourceFiles = new byte[0][];
     /** {@code target.contract}: every row checked against it after the row rules, before the first write (null: none). */
     volatile com.ash.drishtiplatform.lake.contract.Contract contract;
+    /** A row whose text holds a 0x00 byte is rejected (a PostgreSQL target cannot store one): set by the loader from the target's format. */
+    volatile boolean noNul;
 
     /** The load column names every row carries. */
     static final String LOAD_ID = "_load_id";

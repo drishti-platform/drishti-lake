@@ -118,6 +118,8 @@ final class PgTables {
             s.execute(sql.toString());
             s.execute("CREATE INDEX " + PgNames.q(relation + "_idx") + " ON " + PgNames.q(connect.schema(), relation)
                     + " (business_date, " + PgNames.q(PgNames.SEGMENT) + ", " + PgNames.q(PgNames.ROW) + ")");
+            s.execute("CREATE INDEX " + PgNames.q(relation + "_id_idx") + " ON " + PgNames.q(connect.schema(), relation)      // a document or a vector by (segment, id)
+                    + " (business_date, " + PgNames.q(PgNames.SEGMENT) + ", id COLLATE \"C\")");
             l.get().commit();
             }
         } catch (SQLException e) {
