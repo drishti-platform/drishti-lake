@@ -18,19 +18,21 @@ package com.ash.drishtiplatform.lake.rowstore;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Compact, relayout and sort for a database store, as one replace commit of one date: the date's small segments are written again as
- * fewer, larger ones (or, sorted, as one per partition and slice), and the log swaps them in one entry. The answers do not change: the
+ * fewer, larger ones (or, sorted, as sorted runs of the target size), and the log swaps them in one entry. The answers do not change: the
  * same rows are read before and after. It commits only when no entry touched the date meanwhile; otherwise what it wrote is dropped and
  * nothing changes (run it again). The old segments stay until the sweep.
  */
 public final class Rewrite {
 
-    /** {@code targetBytes}: the size a compacted segment is packed up to; {@code sorted}: one sorted segment per partition and slice. */
+    /**
+     * {@code targetBytes}: the size a segment is packed or cut at; {@code sorted}: each run of adjacent segments of one partition and slice
+     * becomes sorted segments. A run is only ever formed from segments next to each other in the date's order (the newest copy of an id
+     * keeps winning), and its output takes the newest rank of the run.
+     */
     public record Plan(long targetBytes, boolean sorted) {}
 
     /** The version committed (-1 when there was nothing to do, or the date changed meanwhile), and the segments taken out and put in. */
@@ -42,23 +44,28 @@ public final class Rewrite {
     public static Result run(SegmentLog log, SegmentStore store, LocalDate date, Plan plan) throws IOException {
         long base = log.head();
         Snapshot snap = log.snapshot(base);
-        Map<List<Object>, List<Segment>> groups = new LinkedHashMap<>();
+        List<List<Segment>> chains = new ArrayList<>();           // the date's segments in order, cut where the partition or slice changes
+        List<Object> key = null;
         for (Segment s : snap.segments(date)) {
-            groups.computeIfAbsent(List.of(String.valueOf(s.partition()), String.valueOf(s.slice())), k -> new ArrayList<>()).add(s);
+            List<Object> k = List.of(String.valueOf(s.partition()), String.valueOf(s.slice()));
+            if (!k.equals(key)) {
+                chains.add(new ArrayList<>());
+                key = k;
+            }
+            chains.get(chains.size() - 1).add(s);
         }
         List<String> removed = new ArrayList<>();
         List<Segment> added = new ArrayList<>();
         try {
-            for (List<Segment> group : groups.values()) {
-                for (List<Segment> run : plan.sorted() ? List.of(group) : runs(group, plan.targetBytes())) {
+            for (List<Segment> chain : chains) {
+                for (List<Segment> run : plan.sorted() ? List.of(chain) : runs(chain, plan.targetBytes())) {
                     if (run.size() < 2 && !plan.sorted()) {
                         continue;
                     }
-                    Segment made = store.rewrite(SegmentPlan.newId(date), run, l -> true, plan.sorted());
+                    long rank = run.stream().mapToLong(Segment::rank).max().orElse(0);
+                    List<Segment> made = store.rewrite(() -> SegmentPlan.newId(date), run, l -> true, plan.sorted(), plan.targetBytes());
                     run.forEach(s -> removed.add(s.id()));
-                    if (made != null) {
-                        added.add(made);
-                    }
+                    made.forEach(m -> added.add(m.withRank(rank)));
                 }
             }
             if (removed.isEmpty()) {

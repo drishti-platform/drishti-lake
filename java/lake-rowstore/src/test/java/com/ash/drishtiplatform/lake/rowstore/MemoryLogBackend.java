@@ -22,12 +22,6 @@ import java.util.List;
 final class MemoryLogBackend implements LogBackend {
 
     private final List<String> entries = new ArrayList<>();
-    private long swept = -1;
-
-    @Override
-    public synchronized long head() {
-        return entries.size() - 1;
-    }
 
     @Override
     public synchronized boolean append(long expectedHead, LogEntry entry) {
@@ -45,15 +39,5 @@ final class MemoryLogBackend implements LogBackend {
             out.add(LogEntry.fromJson(entries.get(i)));
         }
         return out;
-    }
-
-    @Override
-    public synchronized long sweptThrough() {
-        return swept;
-    }
-
-    @Override
-    public synchronized void sweptThrough(long version) {
-        swept = Math.max(swept, version);
     }
 }

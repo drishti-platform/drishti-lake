@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * What the log needs of the rows a database store holds, beyond the log itself: to write a segment again (compact, sort, take one load's
@@ -29,11 +30,13 @@ import java.util.function.Predicate;
 public interface SegmentStore {
 
     /**
-     * Writes a new segment {@code newId} holding the rows of {@code from} (in this order) whose load id {@code keepLoad} accepts, sorted
-     * by id when {@code sorted}; the same business date, partition and slice as {@code from} (the caller passes segments of one date,
-     * partition and slice). Returns its descriptor, or null when no row is kept (nothing is written).
+     * Writes new segments holding the rows of {@code from} (in this order) whose load id {@code keepLoad} accepts, sorted by id when
+     * {@code sorted}, cut into segments of about {@code targetBytes} each (a segment is closed once it holds that many bytes; one segment
+     * when {@code targetBytes} is {@link Long#MAX_VALUE}, so no whole date is ever sorted in memory by a store that can stream). Each takes
+     * its id from {@code ids}, has the business date and partition of {@code from} (the caller passes segments of one date and partition)
+     * and the slice its own rows have. Returns the descriptors in order, empty when no row is kept (nothing is written). The log ranks them.
      */
-    Segment rewrite(String newId, List<Segment> from, Predicate<String> keepLoad, boolean sorted) throws IOException;
+    List<Segment> rewrite(Supplier<String> ids, List<Segment> from, Predicate<String> keepLoad, boolean sorted, long targetBytes) throws IOException;
 
     /** Deletes the rows of a segment (idempotent: a segment already gone is not an error). */
     void drop(Segment segment) throws IOException;

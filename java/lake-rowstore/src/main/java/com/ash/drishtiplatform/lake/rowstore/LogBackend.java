@@ -24,9 +24,6 @@ import java.util.List;
  */
 public interface LogBackend {
 
-    /** The number of the newest entry; -1 when the log has none. */
-    long head() throws IOException;
-
     /**
      * Appends {@code entry} when the newest entry is still {@code expectedHead} (the compare-and-set): true when it was appended (its
      * version is {@code expectedHead + 1}), false when another writer appended first (nothing is written).
@@ -35,13 +32,4 @@ public interface LogBackend {
 
     /** The entries numbered {@code from} and up, oldest first. */
     List<LogEntry> entries(long from) throws IOException;
-
-    /**
-     * The newest version a sweep cut at: versions before it are no longer held (their segments may be gone); -1 when no sweep ran. It
-     * only grows.
-     */
-    long sweptThrough() throws IOException;
-
-    /** Records a sweep's cut (the backend keeps the larger of the two). */
-    void sweptThrough(long version) throws IOException;
 }

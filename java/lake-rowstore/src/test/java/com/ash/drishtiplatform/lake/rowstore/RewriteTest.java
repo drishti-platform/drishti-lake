@@ -60,10 +60,10 @@ class RewriteTest {
     @Test
     void compactKeepsPartitionsApartAndPacksToTheTarget() throws IOException {
         append("L1", store.write(D1, new String[] {"EUR"}, Map.of(), "a@L1"));
-        append("L1", store.write(D1, new String[] {"USD"}, Map.of(), "b@L1"));
         append("L1", store.write(D1, new String[] {"EUR"}, Map.of(), "c@L1"));
+        append("L1", store.write(D1, new String[] {"USD"}, Map.of(), "b@L1"));
         Rewrite.Result r = Rewrite.run(log, store, D1, new Rewrite.Plan(1000, false));
-        assertEquals(2, r.segmentsIn(), "the two EUR segments joined; USD had no partner");
+        assertEquals(2, r.segmentsIn(), "the two EUR segments next to each other joined; USD had no partner");
         assertEquals(1, r.segmentsOut());
         assertEquals(List.of("a", "b", "c"), store.read(log.latest()));
         append("L2", store.write(D1, new String[] {"EUR"}, Map.of(), "d@L2"));
@@ -88,8 +88,9 @@ class RewriteTest {
         // another writer commits to the date between the rewrite's read of the log and its commit: the store's rewrite is that moment
         SegmentStore racing = new SegmentStore() {
             @Override
-            public Segment rewrite(String id, List<Segment> from, java.util.function.Predicate<String> keep, boolean sorted) {
-                Segment made = store.rewrite(id, from, keep, sorted);
+            public List<Segment> rewrite(java.util.function.Supplier<String> ids, List<Segment> from, java.util.function.Predicate<String> keep, boolean sorted,
+                    long target) {
+                List<Segment> made = store.rewrite(ids, from, keep, sorted, target);
                 try {
                     new SegmentLog("risk/trade", backend, () -> clock.addAndGet(10))
                             .commit(new SegmentLog.Commit("append", D1, List.of("L9"), null, List.of(store.write(D1, "x@L9")), Map.of(), false, -1, COLUMNS, Map.of()));

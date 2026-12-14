@@ -29,18 +29,43 @@ import java.util.Objects;
  * @param rows      the rows
  * @param bytes     the bytes the writer counted (its own measure; used to cut and to group)
  * @param partition the partition values after the date (an empty value as null, as every store keeps it)
- * @param slice     the slice of the load that wrote it ({@code WriteSpec#slice}); empty when the load had none
+ * @param slice     the column values that are constant across the segment's rows (what the writer's {@link SegmentPlan.Tally} saw, whatever
+ *                  the load declared): a replace of a slice takes out the segments whose rows are all in it, as Delta does by partition values
+ *                  and Iceberg by file bounds; a segment that mixes the values has no entry for the column and is another slice's
  * @param loadRows  the rows per load id (the load ids the rows carry): an undo of a load removes its rows
+ * @param rank      where the segment stands among its date's segments when two hold the same id: the newest copy wins, as in Delta and the
+ *                  files store. The log gives a segment the rank of the entry that first adds it ({@code version * }{@link #STEP}{@code  + index in
+ *                  its added list}; negative until then); an undo keeps it, and a rewrite's output takes the newest rank of the run it replaces
  */
 public record Segment(String id, LocalDate date, long rows, long bytes, List<String> partition, Map<String, String> slice,
-        Map<String, Long> loadRows) {
+        Map<String, Long> loadRows, long rank) {
+
+    /** The ranks of one entry's segments are this far apart from the next entry's. */
+    public static final long STEP = 1_000_000L;
+
+    /** A segment the log has not ranked yet. */
+    public Segment(String id, LocalDate date, long rows, long bytes, List<String> partition, Map<String, String> slice,
+            Map<String, Long> loadRows) {
+        this(id, date, rows, bytes, partition, slice, loadRows, -1);
+    }
 
     public Segment {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(date, "date");
-        partition = partition == null ? List.of() : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(partition));
+        java.util.List<String> normal = new java.util.ArrayList<>();
+        if (partition != null) {
+            for (String v : partition) {
+                normal.add(v == null || v.isEmpty() ? null : v);     // an empty value as null, as every store keeps it
+            }
+        }
+        partition = java.util.Collections.unmodifiableList(normal);
         slice = slice == null ? Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(slice));
         loadRows = loadRows == null ? Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(loadRows));
+    }
+
+    /** This segment at {@code newRank}. */
+    public Segment withRank(long newRank) {
+        return new Segment(id, date, rows, bytes, partition, slice, loadRows, newRank);
     }
 
     /** The rows of load {@code loadId} in this segment. */

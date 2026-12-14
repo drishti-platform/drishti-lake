@@ -24,27 +24,13 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * How a database store cuts the rows of a load into segments. The loader cuts a file by {@code FileOut.length()}; a database store's
- * {@code FileOut} is a segment, so {@link #full} is its cut, and {@link Tally} is what its {@code finish()} hands the commit: the
- * segment's descriptor, carried as the {@code WrittenFile}'s handle.
+ * Helpers of a database store's writer. The loader cuts a file by {@code FileOut.length()} against the layout's {@code fileBytes()} (the one
+ * cut rule); a database store's {@code FileOut} is a segment, and {@link Tally} is what its {@code finish()} hands the commit: the segment's
+ * descriptor, carried as the {@code WrittenFile}'s handle.
  */
 public final class SegmentPlan {
 
-    /** The default size a segment is cut at (bytes the writer counted). */
-    public static final long DEFAULT_BYTES = 64L << 20;
-
-    private final long maxBytes;
-
-    public SegmentPlan(long maxBytes) {
-        if (maxBytes < 1) {
-            throw new IllegalArgumentException("a segment is cut at 1 byte or more, not " + maxBytes);
-        }
-        this.maxBytes = maxBytes;
-    }
-
-    /** Whether a segment of {@code bytes} is to be cut here (the loader starts the next one). */
-    public boolean full(long bytes) {
-        return bytes >= maxBytes;
+    private SegmentPlan() {
     }
 
     /** A new segment id: the date, then random letters and digits (unique in the table, in any process). */
@@ -64,24 +50,26 @@ public final class SegmentPlan {
         return out;
     }
 
-    /** The count of a segment being written: its rows, bytes and the rows of each load id. Not thread-safe (one writer thread owns it). */
+    /**
+     * The count of a segment being written: its rows, bytes, the rows of each load id and the column values constant across its rows
+     * (the segment's {@link Segment#slice()}). Not thread-safe (one writer thread owns it).
+     */
     public static final class Tally {
         private final String id;
         private final LocalDate date;
         private final List<String> partition;
-        private final Map<String, String> slice;
         private final Map<String, Long> loadRows = new LinkedHashMap<>();
+        private Map<String, String> constant;
         private long rows;
         private long bytes;
 
-        public Tally(LocalDate date, String[] partition, Map<String, String> slice) {
+        public Tally(LocalDate date, String[] partition) {
             this.id = newId(date);
             this.date = date;
             this.partition = new ArrayList<>(partition.length);
             for (String v : partition) {
                 this.partition.add(v == null || v.isEmpty() ? null : v);
             }
-            this.slice = slice;
         }
 
         /** The segment's id: the writer tags every row of it with it. */
@@ -89,8 +77,21 @@ public final class SegmentPlan {
             return id;
         }
 
-        /** Counts a row of load {@code loadId} (null: a row with none) of {@code size} bytes. */
+        /** Counts a row of load {@code loadId} (null: a row with none) of {@code size} bytes, with no column value to track. */
         public void add(String loadId, long size) {
+            add(loadId, size, Map.of());
+        }
+
+        /**
+         * Counts a row of load {@code loadId} (null: a row with none) of {@code size} bytes. {@code values} are the row's values of the
+         * columns a replace may slice by ({@code desk=A}); a column stays in the segment's slice while every row has the same value.
+         */
+        public void add(String loadId, long size, Map<String, String> values) {
+            if (constant == null) {
+                constant = new LinkedHashMap<>(values);
+            } else {
+                constant.entrySet().removeIf(e -> !e.getValue().equals(values.get(e.getKey())));
+            }
             rows++;
             bytes += size;
             loadRows.merge(loadId == null ? "" : loadId, 1L, Long::sum);
@@ -100,11 +101,11 @@ public final class SegmentPlan {
             return bytes;
         }
 
-        /** The segment described. */
+        /** The segment described (rank unassigned: the log ranks it when it commits). */
         public Segment finish() {
             Map<String, Long> loads = new LinkedHashMap<>(loadRows);
             loads.remove("");
-            return new Segment(id, date, rows, bytes, partition, slice, loads);
+            return new Segment(id, date, rows, bytes, partition, constant == null ? Map.of() : constant, loads);
         }
     }
 }

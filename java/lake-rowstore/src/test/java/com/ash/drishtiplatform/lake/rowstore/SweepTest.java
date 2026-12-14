@@ -63,7 +63,7 @@ class SweepTest {
 
         Sweep.Result dry = Sweep.run(log, store, Duration.ofHours(24), true);
         assertEquals(List.of(), dry.dropped(), "the cut is v0, which lists a: nothing is dead yet");
-        assertEquals(-1, backend.sweptThrough(), "a dry run records nothing");
+        assertEquals(-1, log.sweptThrough(), "a dry run records nothing");
 
         later(DAY);                                          // day 12.5: v1 is 1.5 days old, so v1 is in effect at the cut
         Sweep.Result done = Sweep.run(log, store, Duration.ofHours(24), false);
@@ -72,7 +72,7 @@ class SweepTest {
         assertFalse(store.held().contains(a.id()));
         assertTrue(store.held().contains(b.id()), "the live segment stays");
         assertEquals(List.of("b"), store.read(log.latest()));
-        assertEquals(List.of(1L), log.versions().stream().map(v -> v.version()).toList(), "time travel starts at the cut");
+        assertEquals(List.of(1L, 2L), log.versions().stream().map(v -> v.version()).toList(), "time travel starts at the cut; the sweep is an entry of its own");
         assertThrows(IOException.class, () -> log.snapshot(0), "version 0 is no longer held");
         assertEquals(List.of("b"), store.read(log.snapshot(1)));
         assertEquals(List.of(), Sweep.run(log, store, Duration.ofHours(24), false).dropped(), "a second sweep finds nothing");
@@ -107,5 +107,83 @@ class SweepTest {
         assertEquals(List.of(orphan.id()), old.orphans());
         assertFalse(store.held().contains(orphan.id()));
         assertEquals(List.of("a"), store.read(log.latest()));
+    }
+
+    @Test
+    void anUndoOfALoadWhoseReplacedRowsTheSweepRemovedIsRefused() throws IOException {
+        Segment a = store.write(D1, "a@L1");
+        replace("L1", -1, a);                                // v0
+        later(DAY);
+        replace("L2", 0, store.write(D1, "b@L2"));           // v1: a dead
+        later(DAY);
+        log.commit(new SegmentLog.Commit("append", D1, List.of("L3"), null, List.of(store.write(D1, "c@L3")), Map.of(), false, -1, COLUMNS, Map.of()));    // v2
+        later(DAY);
+        Sweep.Result r = Sweep.run(log, store, Duration.ofHours(1), false);
+        assertEquals(2, r.cut());
+        assertEquals(List.of(a.id()), r.dropped());
+        IOException refused = assertThrows(IOException.class, () -> log.undo("L2", false, store));
+        assertTrue(refused.getMessage().contains("no longer held"), refused.getMessage());
+        assertEquals(List.of("b", "c"), store.read(log.latest()), "nothing changed");
+        assertEquals("sweep", log.entries().get(3).op(), "the cut is an entry of the log");
+        assertEquals(2, log.entries().get(3).cut());
+    }
+
+    @Test
+    void aSweepThatStoppedBetweenItsEntryAndTheDropsIsFinishedByTheNextAndNoUndoRestoresWhatIsDue() throws IOException {
+        Segment a = store.write(D1, "a@L1");
+        replace("L1", -1, a);
+        later(DAY);
+        replace("L2", 0, store.write(D1, "b@L2"));
+        later(DAY);
+        boolean[] fail = {true};
+        SegmentStore flaky = new SegmentStore() {
+            @Override
+            public List<Segment> rewrite(java.util.function.Supplier<String> ids, List<Segment> from, java.util.function.Predicate<String> keep, boolean sorted,
+                    long target) {
+                return store.rewrite(ids, from, keep, sorted, target);
+            }
+
+            @Override
+            public void drop(Segment s) {
+                if (fail[0]) {
+                    throw new IllegalStateException("the database went away");
+                }
+                store.drop(s);
+            }
+
+            @Override
+            public void dropOrphan(String id) {
+                store.dropOrphan(id);
+            }
+
+            @Override
+            public Map<String, java.time.Instant> listSegments() {
+                return store.listSegments();
+            }
+        };
+        assertThrows(IllegalStateException.class, () -> Sweep.run(log, flaky, Duration.ofHours(1), false));
+        assertEquals(1, log.sweptThrough(), "the cut was recorded first");
+        assertTrue(store.held().contains(a.id()), "the rows were not dropped yet");
+        assertThrows(IOException.class, () -> log.undo("L2", false, store), "an undo cannot restore a segment the sweep is about to drop");
+        fail[0] = false;
+        Sweep.Result done = Sweep.run(log, flaky, Duration.ofHours(1), false);
+        assertEquals(List.of(a.id()), done.dropped(), "listed, known and kept by no version");
+        assertFalse(store.held().contains(a.id()));
+        assertEquals(List.of("b"), store.read(log.latest()));
+        assertEquals(List.of(), Sweep.run(log, flaky, Duration.ofHours(1), false).dropped(), "a repeat finds nothing");
+    }
+
+    @Test
+    void aSegmentAnotherWriterAddedWhileTheSweepRanIsNeverDropped() throws IOException {
+        Segment a = store.write(D1, "a@L1");
+        replace("L1", -1, a);
+        later(DAY);
+        replace("L2", 0, store.write(D1, "b@L2"));
+        later(DAY);
+        Segment late = store.write(D1, "c@L3");
+        log.commit(new SegmentLog.Commit("append", D1, List.of("L3"), null, List.of(late), Map.of(), false, -1, COLUMNS, Map.of()));
+        Sweep.run(log, store, Duration.ofHours(1), false);
+        assertTrue(store.held().contains(late.id()), "added after the cut: kept");
+        assertEquals(List.of("b", "c"), store.read(log.latest()));
     }
 }

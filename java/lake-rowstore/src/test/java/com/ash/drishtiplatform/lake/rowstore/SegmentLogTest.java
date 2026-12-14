@@ -254,9 +254,137 @@ class SegmentLogTest {
     @Test
     void anEntryIsKeptAsTextAndReadBackEqual() {
         Segment s = new Segment("20261201-ab", D1, 3, 30, java.util.Arrays.asList("EUR", null), Map.of("desk", "A"), Map.of("L1", 2L, "L2", 1L));
-        LogEntry e = new LogEntry(4, 99, "replace", List.of(D1), List.of("L1", "L2"), "B", List.of(s), List.of("x", "y"), COLUMNS, Map.of("k", "v"));
+        LogEntry e = new LogEntry(4, 99, "replace", List.of(D1), List.of("L1", "L2"), "B", List.of(s.withRank(7)), List.of("x", "y"), COLUMNS, Map.of("k", "v"));
         assertEquals(e, LogEntry.fromJson(e.toJson()));
+        assertEquals(7, LogEntry.fromJson(e.toJson()).added().get(0).rank());
+        LogEntry sweep = new LogEntry(6, 101, "sweep", List.of(), List.of(), null, List.of(), List.of(), null, null, 3);
+        assertEquals(sweep, LogEntry.fromJson(sweep.toJson()));
+        assertEquals(3, LogEntry.fromJson(sweep.toJson()).cut());
         LogEntry bare = new LogEntry(5, 100, "delete", List.of(D1, D2), List.of(), null, List.of(), List.of("z"), null, null);
         assertEquals(bare, LogEntry.fromJson(bare.toJson()));
+    }
+
+    /** A backend that lets another writer commit just before the first append of the log under test (its compare-and-set then fails). */
+    static final class RacingBackend implements LogBackend {
+        final MemoryLogBackend inner;
+        Runnable beforeAppend;
+
+        RacingBackend(MemoryLogBackend inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public boolean append(long expectedHead, LogEntry entry) throws IOException {
+            Runnable r = beforeAppend;
+            beforeAppend = null;
+            if (r != null) {
+                r.run();
+            }
+            return inner.append(expectedHead, entry);
+        }
+
+        @Override
+        public List<LogEntry> entries(long from) throws IOException {
+            return inner.entries(from);
+        }
+    }
+
+    @Test
+    void aReplaceThatLosesTheCompareAndSetToAnotherDatesCommitLandsOnTheRetry() throws IOException {
+        RacingBackend racing = new RacingBackend(backend);
+        SegmentLog mine = new SegmentLog("risk/trade", racing, () -> clock.addAndGet(10));
+        SegmentLog other = new SegmentLog("risk/trade", backend, () -> clock.addAndGet(10));
+        long base = mine.head();
+        racing.beforeAppend = () -> {
+            try {
+                other.commit(append(D2, "L9", null, store.write(D2, "x@L9")));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        long v = mine.commit(replace(D1, "L1", base, store.write(D1, "m@L1")));
+        assertEquals(1, v, "the other date's commit took version 0; the replace retried and took 1");
+        assertEquals(List.of("m", "x"), store.read(mine.latest()));
+    }
+
+    @Test
+    void aReplaceIsLostToADeleteAnUndoAndARewriteOfTheDate() throws IOException {
+        log.commit(replace(D1, "L1", -1, store.write(D1, "a@L1")));
+        log.commit(append(D1, "L2", null, store.write(D1, "b@L2")));
+        long base = log.head();
+        log.deleteDates(Set.of(D1), false);
+        assertThrows(LostReplace.class, () -> log.commit(replace(D1, "L5", base, store.write(D1, "m@L5"))), "a delete of the date");
+        log.commit(append(D1, "L3", null, store.write(D1, "c@L3")));
+        long b2 = log.head();
+        log.undo("L3", false, store);
+        assertThrows(LostReplace.class, () -> log.commit(replace(D1, "L5", b2, store.write(D1, "m@L5"))), "an undo that touched the date");
+        log.commit(append(D1, "L4", null, store.write(D1, "d@L4")));
+        log.commit(append(D1, "L6", null, store.write(D1, "e@L6")));
+        long b3 = log.head();
+        assertEquals(2, Rewrite.run(log, store, D1, new Rewrite.Plan(1000, false)).segmentsIn());
+        assertThrows(LostReplace.class, () -> log.commit(replace(D1, "L5", b3, store.write(D1, "m@L5"))), "a compact of the date");
+        assertEquals(List.of("d", "e"), store.read(log.latest()));
+    }
+
+    @Test
+    void aSlicedReplaceIsLostToARewriteOfItsSliceOnly() throws IOException {
+        Map<String, String> a = Map.of("desk", "A");
+        log.commit(append(D1, "L1", null, store.write(D1, new String[0], a, "a1@L1")));
+        log.commit(append(D1, "L2", null, store.write(D1, new String[0], a, "a2@L2")));
+        log.commit(append(D1, "L3", null, store.write(D1, new String[0], Map.of("desk", "B"), "b1@L3")));
+        long base = log.head();
+        Rewrite.run(log, store, D1, new Rewrite.Plan(1000, false));          // joins desk A's two segments
+        assertThrows(LostReplace.class, () -> log.commit(new SegmentLog.Commit("replace", D1, List.of("L5"), null,
+                List.of(store.write(D1, new String[0], a, "a3@L5")), a, false, base, COLUMNS, Map.of())));
+        Map<String, String> b = Map.of("desk", "B");
+        log.commit(new SegmentLog.Commit("replace", D1, List.of("L7"), null, List.of(store.write(D1, new String[0], b, "b2@L7")), b, false, base, COLUMNS,
+                Map.of()));                                                    // desk A's compact is not desk B's change
+        long moved = log.head();
+        Rewrite.run(log, store, D1, new Rewrite.Plan(1000, true));            // sorts every run again
+        assertThrows(LostReplace.class, () -> log.commit(new SegmentLog.Commit("replace", D1, List.of("L6"), null,
+                List.of(store.write(D1, new String[0], b, "b3@L6")), b, false, moved, COLUMNS, Map.of())));
+    }
+
+    @Test
+    void partitionsOnlyAndASliceTogetherTakeOutOnlyThePartitionsAndTheSliceItWrites() throws IOException {
+        Map<String, String> a = Map.of("desk", "A");
+        Map<String, String> b = Map.of("desk", "B");
+        log.commit(replace(D1, "L1", -1, store.write(D1, new String[] {"EUR"}, a, "ea@L1"), store.write(D1, new String[] {"EUR"}, b, "eb@L1"),
+                store.write(D1, new String[] {"USD"}, a, "ua@L1")));
+        long base = log.head();
+        log.commit(new SegmentLog.Commit("replace", D1, List.of("L2"), null, List.of(store.write(D1, new String[] {"EUR"}, a, "ea2@L2")), a, true,
+                base, COLUMNS, Map.of()));
+        assertEquals(List.of("ea2", "eb", "ua"), store.read(log.latest()), "only EUR and only desk A went");
+    }
+
+    @Test
+    void anEmptyPartitionValueIsTheSamePartitionAsNull() throws IOException {
+        log.commit(replace(D1, "L1", -1, store.write(D1, new String[] {""}, Map.of(), "n1@L1"), store.write(D1, new String[] {"USD"}, Map.of(), "u1@L1")));
+        long base = log.head();
+        log.commit(new SegmentLog.Commit("replace", D1, List.of("L2"), null, List.of(store.write(D1, new String[] {null}, Map.of(), "n2@L2")), Map.of(), true,
+                base, COLUMNS, Map.of()));
+        assertEquals(List.of("n2", "u1"), store.read(log.latest()));
+    }
+
+    @Test
+    void aBatchStaysCommittedAfterItsLoadWasUndoneAsInTheFilesStore() throws IOException {
+        log.commit(append(D1, "L1", "B1", store.write(D1, "a@L1")));
+        log.undo("L1", false, store);
+        assertEquals(List.of(), store.read(log.latest()));
+        assertTrue(log.appended(D1, "B1"), "the log keeps the batch's commit");
+        assertEquals(-1, log.commit(append(D1, "L1", "B1", store.write(D1, "a@L1"))), "the retry of the batch is still skipped");
+        assertEquals(List.of(), store.read(log.latest()));
+        assertEquals(2, log.commit(append(D1, "L1", "B2", store.write(D1, "a@L1"))), "a new batch lands");
+    }
+
+    @Test
+    void anEntryNeverTakesATimeBeforeTheOneBeforeIt() throws IOException {
+        AtomicLong skewed = new AtomicLong(5000);
+        SegmentLog l = new SegmentLog("risk/skew", new MemoryLogBackend(), skewed::get);
+        l.commit(new SegmentLog.Commit("append", D1, List.of("L1"), null, List.of(store.write(D1, "a@L1")), Map.of(), false, -1, COLUMNS, Map.of()));
+        skewed.set(1000);                                    // the clock went back
+        l.commit(new SegmentLog.Commit("append", D1, List.of("L2"), null, List.of(store.write(D1, "b@L2")), Map.of(), false, -1, COLUMNS, Map.of()));
+        l.deleteDates(Set.of(D1), false);
+        assertEquals(List.of(5000L, 5000L, 5000L), l.history(10).stream().map(h -> h.committed().toEpochMilli()).toList());
     }
 }

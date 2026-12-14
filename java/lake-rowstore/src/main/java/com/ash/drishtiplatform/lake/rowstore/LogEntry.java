@@ -33,12 +33,20 @@ import java.util.Map;
  * of the segments it removes. The first entry of a table, and any that adds columns, carries the table's {@code columns} (name to type,
  * in order) and a new table's {@code properties}; the others leave them null. An entry never changes after it is committed.
  *
- * @param op {@code replace}, {@code append}, {@code delete}, {@code undo}, {@code rewrite}
+ * @param op  {@code replace}, {@code append}, {@code delete}, {@code undo}, {@code rewrite}, {@code schema} (columns and properties only) or
+ *            {@code sweep} (the cut: no segment changes)
+ * @param cut the version a {@code sweep} cut at: versions before it are no longer held and their segments may be gone (-1 for any other op)
  */
 public record LogEntry(long version, long at, String op, List<LocalDate> dates, List<String> loads, String batch, List<Segment> added,
-        List<String> removed, Map<String, String> columns, Map<String, String> properties) {
+        List<String> removed, Map<String, String> columns, Map<String, String> properties, long cut) {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** An entry that is not a sweep. */
+    public LogEntry(long version, long at, String op, List<LocalDate> dates, List<String> loads, String batch, List<Segment> added,
+            List<String> removed, Map<String, String> columns, Map<String, String> properties) {
+        this(version, at, op, dates, loads, batch, added, removed, columns, properties, -1);
+    }
 
     public LogEntry {
         dates = List.copyOf(dates);
@@ -62,12 +70,15 @@ public record LogEntry(long version, long at, String op, List<LocalDate> dates, 
             dates.forEach(x -> d.add(x.toString()));
             ArrayNode l = o.putArray("loads");
             loads.forEach(l::add);
+            if (cut >= 0) {
+                o.put("cut", cut);
+            }
             if (batch != null) {
                 o.put("batch", batch);
             }
             ArrayNode a = o.putArray("added");
             for (Segment s : added) {
-                ObjectNode n = a.addObject().put("id", s.id()).put("date", s.date().toString()).put("rows", s.rows()).put("bytes", s.bytes());
+                ObjectNode n = a.addObject().put("id", s.id()).put("date", s.date().toString()).put("rows", s.rows()).put("bytes", s.bytes()).put("rank", s.rank());
                 ArrayNode p = n.putArray("partition");
                 s.partition().forEach(v -> {
                     if (v == null) {
@@ -114,12 +125,13 @@ public record LogEntry(long version, long at, String op, List<LocalDate> dates, 
                 Map<String, Long> loadRows = new LinkedHashMap<>();
                 n.path("loadRows").properties().forEach(e -> loadRows.put(e.getKey(), e.getValue().asLong()));
                 added.add(new Segment(n.path("id").asText(), LocalDate.parse(n.path("date").asText()), n.path("rows").asLong(),
-                        n.path("bytes").asLong(), part, slice, loadRows));
+                        n.path("bytes").asLong(), part, slice, loadRows, n.path("rank").asLong(-1)));
             }
             List<String> removed = new ArrayList<>();
             o.path("removed").forEach(n -> removed.add(n.asText()));
             return new LogEntry(o.path("version").asLong(), o.path("at").asLong(), o.path("op").asText(), dates, loads,
-                    o.hasNonNull("batch") ? o.get("batch").asText() : null, added, removed, map(o.get("columns")), map(o.get("properties")));
+                    o.hasNonNull("batch") ? o.get("batch").asText() : null, added, removed, map(o.get("columns")), map(o.get("properties")),
+                    o.path("cut").asLong(-1));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("a log entry is not readable: " + e.getMessage(), e);
         }

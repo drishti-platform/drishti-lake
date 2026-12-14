@@ -19,12 +19,15 @@ import com.ash.drishtiplatform.lake.spi.AsOf;
 import com.ash.drishtiplatform.lake.spi.DateChange;
 import com.ash.drishtiplatform.lake.spi.TableCommit;
 import com.ash.drishtiplatform.lake.spi.TableVersion;
+import com.ash.drishtiplatform.lake.spi.TableWriter;
 import com.ash.drishtiplatform.lake.spi.TableWriter.LostReplace;
+import com.ash.drishtiplatform.lake.spi.TableWriter.WrittenFile;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,6 +76,7 @@ public final class SegmentLog {
     private final List<LogEntry> entries = new ArrayList<>();
     private final Map<String, Segment> known = new HashMap<>();
     private Snapshot latest;
+    private long swept = -1;
 
     public SegmentLog(String table, LogBackend backend) {
         this(table, backend, System::currentTimeMillis);
@@ -89,6 +93,27 @@ public final class SegmentLog {
         return table;
     }
 
+    /** The newest version a sweep cut at (versions before it are no longer held); -1 when none ran. It only grows. */
+    public synchronized long sweptThrough() throws IOException {
+        refresh();
+        return swept;
+    }
+
+    /** The time of the next entry after {@code head}: the clock, never before the entry it follows (clock skew cannot reorder the sweep or as-of). */
+    private synchronized long stamp(long head) {
+        return head < 0 ? clock.getAsLong() : Math.max(clock.getAsLong(), entries.get((int) head).at());
+    }
+
+    /** {@code segments} as the entry {@code version} adds them: a segment without a rank gets {@code version * STEP + its index}. */
+    private static List<Segment> ranked(long version, List<Segment> segments) {
+        List<Segment> out = new ArrayList<>(segments.size());
+        for (int i = 0; i < segments.size(); i++) {
+            Segment s = segments.get(i);
+            out.add(s.rank() >= 0 ? s : s.withRank(version * Segment.STEP + i));
+        }
+        return out;
+    }
+
     /** The newest version, -1 for a table without a log. */
     public long head() throws IOException {
         return refresh();
@@ -101,6 +126,9 @@ public final class SegmentLog {
             }
             entries.add(e);
             e.added().forEach(s -> known.put(s.id(), s));
+            if (e.op().equals("sweep")) {
+                swept = Math.max(swept, e.cut());
+            }
             latest = null;
         }
         return entries.size() - 1;
@@ -128,7 +156,7 @@ public final class SegmentLog {
         if (version < 0 || version > head) {
             throw new IOException(table + ": no version " + version + " (the table's versions are listed by versions())");
         }
-        if (version < backend.sweptThrough()) {
+        if (version < swept) {
             throw new IOException("version " + version + " of " + table + " is no longer held: the sweep removed its rows (time travel reaches back the retention)");
         }
         return replay(version);
@@ -165,13 +193,14 @@ public final class SegmentLog {
         }
         SortedMap<LocalDate, List<Segment>> days = new TreeMap<>();
         live.values().forEach(s -> days.computeIfAbsent(s.date(), d -> new ArrayList<>()).add(s));
+        days.values().forEach(l -> l.sort(Comparator.comparingLong(Segment::rank)));      // readers' order: the newest copy of an id wins; ties keep the order of 'added'
         return new Snapshot(upTo, at, columns, properties, days);
     }
 
     /** The versions a read can name, oldest first: from the sweep's cut (before any sweep, from the first). */
     public synchronized List<TableVersion> versions() throws IOException {
         refresh();
-        long from = Math.max(0, backend.sweptThrough());
+        long from = Math.max(0, swept);
         List<TableVersion> out = new ArrayList<>();
         for (int i = (int) from; i < entries.size(); i++) {
             out.add(new TableVersion(i, Instant.ofEpochMilli(entries.get(i).at())));
@@ -195,6 +224,9 @@ public final class SegmentLog {
             metrics.put("rows", String.valueOf(e.added().stream().mapToLong(Segment::rows).sum()));
             metrics.put("segmentsAdded", String.valueOf(e.added().size()));
             metrics.put("segmentsRemoved", String.valueOf(e.removed().size()));
+            if (e.op().equals("sweep")) {
+                parameters.put("cut", String.valueOf(e.cut()));
+            }
             all.add(new TableCommit(e.version(), Instant.ofEpochMilli(e.at()), e.op(), parameters, metrics, ENGINE));
         }
         return TableCommit.newest(all, newest);
@@ -236,7 +268,7 @@ public final class SegmentLog {
             if (sameColumns(now.columns(), columns)) {
                 return -1;
             }
-            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "schema", List.of(), List.of(), null, List.of(), List.of(), columns,
+            LogEntry e = new LogEntry(head + 1, stamp(head), "schema", List.of(), List.of(), null, List.of(), List.of(), columns,
                     head < 0 ? properties : null);
             if (backend.append(head, e)) {
                 return e.version();
@@ -273,7 +305,7 @@ public final class SegmentLog {
                 }
                 return -1;
             }
-            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), c.op(), List.of(c.date()), c.loads(), c.batch(), c.added(), removed, columns,
+            LogEntry e = new LogEntry(head + 1, stamp(head), c.op(), List.of(c.date()), c.loads(), c.batch(), ranked(head + 1, c.added()), removed, columns,
                     head < 0 ? c.properties() : null);
             if (backend.append(head, e)) {
                 return e.version();
@@ -310,21 +342,14 @@ public final class SegmentLog {
     private static List<String> takenOut(Snapshot now, Commit c) {
         Set<List<String>> parts = new HashSet<>();
         if (c.partitionsOnly()) {
-            c.added().forEach(s -> parts.add(normal(s.partition())));
+            parts = TableWriter.partitionsOf(c.added().stream()
+                    .map(s -> new WrittenFile(s.id(), s.rows(), s.bytes(), s, s.partition().toArray(new String[0]), null, null)).toList());
         }
         List<String> out = new ArrayList<>();
         for (Segment s : now.segments(c.date())) {
-            if (s.inSlice(c.slice()) && (!c.partitionsOnly() || parts.contains(normal(s.partition())))) {
+            if (s.inSlice(c.slice()) && (!c.partitionsOnly() || parts.contains(s.partition()))) {
                 out.add(s.id());
             }
-        }
-        return out;
-    }
-
-    private static List<String> normal(List<String> partition) {
-        List<String> out = new ArrayList<>(partition.size());
-        for (String v : partition) {
-            out.add(v == null || v.isEmpty() ? null : v);
         }
         return out;
     }
@@ -335,7 +360,8 @@ public final class SegmentLog {
 
     /**
      * Commits a rewrite of one date ({@link Rewrite}): the segments {@code removed} out, {@code added} in, when no entry after
-     * {@code base} touched the date. False (nothing committed) when one did; the caller drops what it wrote.
+     * {@code base} touched the date. False (nothing committed) when one did; the caller drops what it wrote. The segments carry their
+     * ranks (the newest rank of the run each replaces).
      */
     boolean commitRewrite(LocalDate date, long base, List<String> removed, List<Segment> added) throws IOException {
         while (true) {
@@ -343,7 +369,7 @@ public final class SegmentLog {
             if (touchedSince(date, base, head)) {
                 return false;
             }
-            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "rewrite", List.of(date), List.of(), null, added, removed, null, null);
+            LogEntry e = new LogEntry(head + 1, stamp(head), "rewrite", List.of(date), List.of(), null, added, removed, null, null);
             if (backend.append(head, e)) {
                 return true;
             }
@@ -379,7 +405,7 @@ public final class SegmentLog {
             if (out.isEmpty() || dryRun) {
                 return out;
             }
-            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "delete", hit, List.of(), null, List.of(), removed, null, null);
+            LogEntry e = new LogEntry(head + 1, stamp(head), "delete", hit, List.of(), null, List.of(), removed, null, null);
             if (backend.append(head, e)) {
                 return out.stream().map(c -> new DateChange(c.date(), c.removed(), 0, e.version())).toList();
             }
@@ -415,9 +441,8 @@ public final class SegmentLog {
                         if (store == null) {
                             throw new IllegalStateException(table + ": " + s.id() + " mixes load " + loadId + " with other loads: undoing it needs the segment store");
                         }
-                        Segment rest = store.rewrite(SegmentPlan.newId(d), List.of(s), l -> !l.equals(loadId), false);
-                        if (rest != null) {
-                            added.add(rest);
+                        for (Segment rest : store.rewrite(() -> SegmentPlan.newId(d), List.of(s), l -> !l.equals(loadId), false, Long.MAX_VALUE)) {
+                            added.add(rest.withRank(s.rank()));          // the remainder stands where the segment stood
                             made.add(rest);
                         }
                     }
@@ -433,7 +458,7 @@ public final class SegmentLog {
             if (out.isEmpty() || dryRun) {
                 return out;
             }
-            LogEntry e = new LogEntry(head + 1, clock.getAsLong(), "undo", dates, List.of(loadId), null, added, removed, null, null);
+            LogEntry e = new LogEntry(head + 1, stamp(head), "undo", dates, List.of(loadId), null, ranked(head + 1, added), removed, null, null);
             if (backend.append(head, e)) {
                 return out.stream().map(c -> new DateChange(c.date(), c.removed(), c.restored(), e.version())).toList();
             }
@@ -456,7 +481,7 @@ public final class SegmentLog {
         if (wrote == null) {
             return out;
         }
-        if (!wrote.removed().isEmpty() && wrote.version() <= backend.sweptThrough()) {
+        if (!wrote.removed().isEmpty() && wrote.version() <= swept) {
             throw new IOException("the rows load " + loadId + " replaced in " + table + " (" + date + ") are no longer held: the sweep removed them (an undo reaches back the retention)");
         }
         Set<String> live = now.liveIds();
@@ -477,8 +502,21 @@ public final class SegmentLog {
         return List.copyOf(entries);
     }
 
-    LogBackend backend() {
-        return backend;
+    /**
+     * Records a sweep's cut as an entry of its own (the head's compare-and-set serialises it with every commit and undo; the caller drops
+     * the rows after). Nothing is written when the log was cut at {@code cut} or later already. Returns the version, or -1 then.
+     */
+    long recordSweep(long cut) throws IOException {
+        while (true) {
+            long head = refresh();
+            if (cut <= swept) {
+                return -1;
+            }
+            LogEntry e = new LogEntry(head + 1, stamp(head), "sweep", List.of(), List.of(), null, List.of(), List.of(), null, null, cut);
+            if (backend.append(head, e)) {
+                return e.version();
+            }
+        }
     }
 
     long now() {

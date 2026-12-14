@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The sweep of a database store (Delta's vacuum): the rows of segments no kept version lists are deleted, and so are the rows of segments
@@ -38,6 +39,11 @@ public final class Sweep {
     private Sweep() {
     }
 
+    /**
+     * Cuts at the newest version old enough, then deletes. The cut is an entry of the log first (op {@code sweep}), so no undo can restore
+     * a segment the sweep is about to delete; the rows go after, and a sweep that stopped between the two is finished by the next one: what
+     * is deleted is always the segments the store holds and the log knows, less those a kept version lists, so a repeat is harmless.
+     */
     public static Result run(SegmentLog log, SegmentStore store, Duration retention, boolean dryRun) throws IOException {
         List<LogEntry> entries = log.entries();
         long cutoff = log.now() - retention.toMillis();
@@ -47,33 +53,31 @@ public final class Sweep {
                 cut = e.version();
             }
         }
-        long before = log.backend().sweptThrough();
+        long before = log.sweptThrough();
+        if (cut > before && !dryRun) {
+            log.recordSweep(cut);
+        }
+        long at = Math.max(cut, before);
+        entries = log.entries();                                 // after the cut: what a commit added up to here is kept and known
+        Set<String> known = new HashSet<>();
+        entries.forEach(e -> e.added().forEach(s -> known.add(s.id())));
         List<String> dropped = new ArrayList<>();
-        if (cut > before) {
-            Set<String> keep = new HashSet<>(log.snapshot(cut).liveIds());
-            for (int i = (int) cut + 1; i < entries.size(); i++) {
+        if (at >= 0) {
+            Set<String> keep = new HashSet<>(log.snapshot(at).liveIds());
+            for (int i = (int) at + 1; i < entries.size(); i++) {
                 entries.get(i).added().forEach(s -> keep.add(s.id()));
             }
-            Set<String> candidates = new HashSet<>();
-            if (before >= 0) {
-                candidates.addAll(log.snapshot(before).liveIds());
-            }
-            for (int i = (int) Math.max(0, before + 1); i <= cut; i++) {
-                entries.get(i).added().forEach(s -> candidates.add(s.id()));
-            }
-            candidates.removeAll(keep);
-            for (String id : new java.util.TreeSet<>(candidates)) {
-                dropped.add(id);
-                if (!dryRun) {
-                    store.drop(log.segment(id));
+            Map<String, Instant> listed = store.listSegments();
+            for (String id : new TreeSet<>(listed.keySet())) {
+                if (known.contains(id) && !keep.contains(id)) {
+                    dropped.add(id);
+                    if (!dryRun) {
+                        store.drop(log.segment(id));
+                    }
                 }
-            }
-            if (!dryRun) {
-                log.backend().sweptThrough(cut);
             }
         }
         List<String> orphans = new ArrayList<>();
-        Set<String> known = log.knownIds();
         for (Map.Entry<String, Instant> e : store.listSegments().entrySet()) {
             if (!known.contains(e.getKey()) && e.getValue().toEpochMilli() <= cutoff) {
                 orphans.add(e.getKey());
@@ -82,6 +86,6 @@ public final class Sweep {
                 }
             }
         }
-        return new Result(cut > before ? cut : before, dropped, orphans);
+        return new Result(at, dropped, orphans);
     }
 }
