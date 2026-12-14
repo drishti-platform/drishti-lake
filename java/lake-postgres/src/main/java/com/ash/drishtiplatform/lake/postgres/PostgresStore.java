@@ -26,6 +26,7 @@ import com.ash.drishtiplatform.lake.spi.Column;
 import com.ash.drishtiplatform.lake.spi.ColumnType;
 import com.ash.drishtiplatform.lake.spi.Columns;
 import com.ash.drishtiplatform.lake.spi.DateChange;
+import com.ash.drishtiplatform.lake.spi.Row;
 import com.ash.drishtiplatform.lake.spi.RowScan;
 import com.ash.drishtiplatform.lake.spi.ScanRequest;
 import com.ash.drishtiplatform.lake.spi.TableCommit;
@@ -54,7 +55,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * with COPY, keep the log's entries with a compare-and-set, and the refusals (an append-only table takes no replace, delete or undo).
  *
  * <p>A table's place is the lake's schema; its name is {@code <domain>__<table>}. One store serves one database (its {@link PgConnect}).
- * The reading side is the reader of this store's lake ({@link #open}).
+ * The reading side is the lake reader ({@link #open}, {@link PgLakeReader}); the store's {@code scan} answers from it.
  */
 public final class PostgresStore implements TableStore {
 
@@ -186,12 +187,42 @@ public final class PostgresStore implements TableStore {
 
     @Override
     public RowScan scan(LakeRuntime runtime, TableRef table, ScanRequest request) throws IOException {
-        throw new UnsupportedOperationException("the postgres store's rows are read through its lake reader (open), which arrives with the PostgreSQL reader");
+        PgLakeReader reader = new PgLakeReader(this, connect, runtime, com.ash.drishtiplatform.lake.read.LakeAddress.of(table.root(), table.domain()));
+        com.ash.drishtiplatform.lake.read.TableSnapshot snap = reader.table(table.table()).snapshot(request.asOf())
+                .orElseThrow(() -> new IOException("no PostgreSQL table " + table.location()));
+        Columns all = snap.columns();
+        List<String> names = request.columns().isEmpty() ? all.names() : request.columns();
+        List<Column> cols = new ArrayList<>();
+        for (String n : names) {
+            int i = all.indexOf(n);
+            if (i < 0) {
+                throw new IllegalArgumentException("no column " + n + " in " + table.location() + " (it has " + all.names() + ")");
+            }
+            cols.add(all.get(i));
+        }
+        Columns out = Columns.of(cols);
+        List<Row> rows = new ArrayList<>();
+        long[] count = new long[3];                                  // segments read, segments skipped (a date not asked for), rows read
+        for (LocalDate date : snap.dates()) {
+            int files = snap.day(date).map(d -> d.files().size()).orElse(0);
+            if (!request.wants(date)) {
+                count[1] += files;
+                continue;
+            }
+            for (int f = 0; f < files; f++) {
+                count[0]++;
+                snap.scanFile(date, f, names, request.where(), v -> {
+                    count[2]++;
+                    rows.add(new Row(out, v.clone()));
+                });
+            }
+        }
+        return RowScan.of(out, rows, new com.ash.drishtiplatform.lake.spi.ScanStats(count[0], count[1], count[2], rows.size()));
     }
 
     @Override
     public com.ash.drishtiplatform.lake.read.LakeReader open(LakeRuntime runtime, com.ash.drishtiplatform.lake.read.LakeAddress address) {
-        throw new UnsupportedOperationException("the postgres store's lake reader arrives with the PostgreSQL reader");
+        return new PgLakeReader(this, connect.sibling(), runtime, address);      // the reader's own pool: reads and loads never wait for each other's connections
     }
 
     @Override

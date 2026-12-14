@@ -62,6 +62,7 @@ public final class PgConnect implements AutoCloseable {
     }
 
     private final Settings settings;
+    private final Function<String, String> env;
     private final Properties properties = new Properties();
     private final String factoryId;
     private final Semaphore permits;
@@ -70,6 +71,7 @@ public final class PgConnect implements AutoCloseable {
 
     private PgConnect(Settings s, Function<String, String> env) {
         this.settings = s;
+        this.env = env;
         properties.setProperty("ApplicationName", "drishti-lake");
         if (!s.user().isEmpty()) {
             properties.setProperty("user", s.user());
@@ -140,6 +142,16 @@ public final class PgConnect implements AutoCloseable {
     /** A connector to the database the settings name (no connection is made yet). */
     public static PgConnect of(Settings s, Function<String, String> env) {
         return new PgConnect(s, env);
+    }
+
+    /** A connector to the same database with a pool of its own (readers and writers never wait for each other's connections). */
+    public PgConnect sibling() {
+        return new PgConnect(settings, env);
+    }
+
+    /** Where this connector goes, with no secret: the url, the schema and the user. */
+    public String describe() {
+        return settings.url() + " schema " + settings.schema() + (settings.user().isEmpty() ? "" : " as " + settings.user());
     }
 
     public Settings settings() {

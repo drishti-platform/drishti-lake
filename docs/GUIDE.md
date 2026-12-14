@@ -104,6 +104,15 @@ least 24 hours, so a load never loses its running segments. Atomic commits, repl
 time travel, compact, sort and the sweep are the segment log's, the same for every database store. A table of `lake.append-only` refuses a
 replace, a delete of dates and an undo. A new table is loaded; nothing is migrated from another layout.
 
+**Reading a postgres lake.** The read API (`LakeReader`, the same as for Delta and Iceberg) answers from the table's log: a snapshot takes the log
+at a version first and then reads only the segments that version lists (`business_date` and `_segment`), so rows of a load that has not committed
+or of a segment a rewrite replaced are never seen, and a version older than the sweep removed is refused. A date's segments are its files, in the
+log's order; the newest copy of an id is the one in the latest segment (its greatest row). Ids compare in byte order. Reads stream through
+cursors (no date is held in memory beyond the answer: the ids, the arrays of `columns`) on a pool of their own, separate from the loader's
+(`pool.size` connections each). The filter of a scan is pushed to the database for equality, `IN` and `IS NULL` on text columns (joined by AND,
+or by OR when every branch pushes); every row is then tested again by the same filter as in the other stores, so the answer is identical. A null
+vector element is NaN; a null vector has length -1. The columns are the log's.
+
 **A table at its own location (`uri:`).** By default a table lives at the lake's `root` plus its `path` (`<root>/<domain>/<folder>`, the layout a lake
 Drishti lays out itself). A table whose data was written elsewhere says so with `uri:`: an absolute location (`s3://fo-data/mx/trades_v7`,
 `/data/mx/trades_v7`, `C:/data/mx/trades_v7`) used as it is, with nothing joined to it. A `path:` that is itself absolute or a URI means the same.
