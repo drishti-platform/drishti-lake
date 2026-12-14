@@ -8,11 +8,12 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 
 import yaml
 
-SCHEMA = Path(__file__).with_name("schema.json")
+SCHEMA_NAME = "schema.json"   # read through importlib.resources: the package may be imported from a zip (the wheel on PYTHONPATH)
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
@@ -41,7 +42,7 @@ CORE = Profile()
 
 
 def core_schema() -> dict:
-    return json.loads(SCHEMA.read_text(encoding="utf-8"))
+    return json.loads(resources.files(__package__).joinpath(SCHEMA_NAME).read_text(encoding="utf-8"))
 
 
 def load(path) -> dict:
