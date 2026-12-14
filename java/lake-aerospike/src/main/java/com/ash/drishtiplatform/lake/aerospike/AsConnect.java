@@ -45,10 +45,14 @@ public final class AsConnect implements AutoCloseable {
 
     /** The largest record the lake writes: the server's default write block is 1 MiB, and a record carries its own overhead. */
     public static final long DEFAULT_MAX_ROW_BYTES = 900_000;
+    /** The total time a read, a write and a batch (a get or a batch write of up to a few thousand records) may take, by default. */
+    public static final int DEFAULT_READ_TIMEOUT_MS = 10_000;
+    public static final int DEFAULT_WRITE_TIMEOUT_MS = 30_000;
+    public static final int DEFAULT_BATCH_TIMEOUT_MS = 60_000;
 
     /** What the {@code database:} block of an Aerospike lake says (no secret in its text form). */
     public record Settings(String hosts, String namespace, String user, String password, Map<String, String> tls, String tlsName, String authMode,
-            long maxRowBytes) {
+            long maxRowBytes, int readTimeoutMs, int writeTimeoutMs, int batchTimeoutMs) {
         @Override
         public String toString() {
             return "Settings[hosts=" + hosts + ", namespace=" + namespace + ", user=" + user + ", password=" + (password.isEmpty() ? "none" : "set") + "]";
@@ -125,12 +129,30 @@ public final class AsConnect implements AutoCloseable {
                 throw new IllegalArgumentException("database.max-row-bytes: a whole number of bytes, 1000 or more, not " + m);
             }
         }
-        return new Settings(hosts, ns, text(given, "user"), password, tls, text(given, "tls-name"), mode, max);
+        return new Settings(hosts, ns, text(given, "user"), password, tls, text(given, "tls-name"), mode, max,
+                timeout(given, "read-timeout-ms", DEFAULT_READ_TIMEOUT_MS), timeout(given, "write-timeout-ms", DEFAULT_WRITE_TIMEOUT_MS),
+                timeout(given, "batch-timeout-ms", DEFAULT_BATCH_TIMEOUT_MS));
     }
 
     /** A connector to the cluster the settings name (no connection is made yet). */
     public static AsConnect of(Settings s, Function<String, String> env) {
         return new AsConnect(s, env);
+    }
+
+    private static int timeout(Map<String, String> m, String k, int fallback) {
+        String v = text(m, k);
+        if (v.isEmpty()) {
+            return fallback;
+        }
+        try {
+            int n = Integer.parseInt(v);
+            if (n >= 100 && n <= 3_600_000) {
+                return n;
+            }
+        } catch (NumberFormatException e) {
+            // refused below
+        }
+        throw new IllegalArgumentException("database." + k + ": a whole number of milliseconds from 100 to 3600000, not " + v);
     }
 
     private static String text(Map<String, String> m, String k) {
@@ -144,32 +166,57 @@ public final class AsConnect implements AutoCloseable {
             throw new IllegalStateException("the connection to " + settings.hosts() + " is closed");
         }
         if (client == null) {
-            ClientPolicy policy = new ClientPolicy();
-            policy.timeout = 10_000;
-            if (!settings.user().isEmpty()) {
-                policy.user = settings.user();
-                policy.password = settings.password();
-            }
-            switch (settings.authMode()) {
-                case "pki" -> policy.authMode = com.aerospike.client.policy.AuthMode.PKI;
-                case "external" -> policy.authMode = com.aerospike.client.policy.AuthMode.EXTERNAL;
-                case "internal" -> policy.authMode = com.aerospike.client.policy.AuthMode.INTERNAL;
-                default -> {
-                    // the client's default (internal)
-                }
-            }
-            if (tls != null) {
-                TlsPolicy p = new TlsPolicy();
-                p.context = tls.sslContext();
-                p.protocols = tls.sslParameters().getProtocols();
-                if (tls.sslParameters().getCipherSuites() != null) {
-                    p.ciphers = tls.sslParameters().getCipherSuites();
-                }
-                policy.tlsPolicy = p;
-            }
+            ClientPolicy policy = policy();
             client = new AerospikeClient(policy, hosts());
         }
         return client;
+    }
+
+    /**
+     * The policy of every client this connector makes, the one place the defaults of the store's calls are set: no record ever expires
+     * (expiration -1, whatever the namespace's {@code default-ttl}), explicit timeouts (a read, a write and a batch have their own total time:
+     * the client's own default is about a second, and a batch of rows or a directory record is megabytes), and TLS when it is on.
+     */
+    ClientPolicy policy() {
+        ClientPolicy policy = new ClientPolicy();
+        policy.timeout = 10_000;
+        if (!settings.user().isEmpty()) {
+            policy.user = settings.user();
+            policy.password = settings.password();
+        }
+        switch (settings.authMode()) {
+            case "pki" -> policy.authMode = com.aerospike.client.policy.AuthMode.PKI;
+            case "external" -> policy.authMode = com.aerospike.client.policy.AuthMode.EXTERNAL;
+            case "internal" -> policy.authMode = com.aerospike.client.policy.AuthMode.INTERNAL;
+            default -> {
+                // the client's default (internal)
+            }
+        }
+        if (tls != null) {
+            TlsPolicy p = new TlsPolicy();
+            p.context = tls.sslContext();
+            p.protocols = tls.sslParameters().getProtocols();
+            if (tls.sslParameters().getCipherSuites() != null) {
+                p.ciphers = tls.sslParameters().getCipherSuites();
+            }
+            policy.tlsPolicy = p;
+        }
+        int read = settings.readTimeoutMs();
+        int write = settings.writeTimeoutMs();
+        int batch = settings.batchTimeoutMs();
+        policy.readPolicyDefault.socketTimeout = read;
+        policy.readPolicyDefault.totalTimeout = read;
+        policy.writePolicyDefault.socketTimeout = write;
+        policy.writePolicyDefault.totalTimeout = write;
+        policy.writePolicyDefault.expiration = -1;                  // never expires, whatever the namespace's default-ttl
+        policy.batchPolicyDefault.socketTimeout = batch;
+        policy.batchPolicyDefault.totalTimeout = batch;
+        policy.batchParentPolicyWriteDefault.socketTimeout = batch;
+        policy.batchParentPolicyWriteDefault.totalTimeout = batch;
+        policy.batchWritePolicyDefault.expiration = -1;
+        policy.scanPolicyDefault.socketTimeout = batch;
+        policy.scanPolicyDefault.totalTimeout = 0;                  // a scan of the registry or the log has no total limit, only its socket's
+        return policy;
     }
 
     /** The seed hosts, each with its TLS name when TLS is on (see the class comment). */

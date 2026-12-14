@@ -138,6 +138,61 @@ class AerospikeWriterContainerTest {
     }
 
     @Test
+    void twoWritersAddingDifferentColumnsAtOnceEachKeepTheirOwnValues() throws Exception {
+        load(fx.store, fx.spec("trade", false, null, Map.of(), List.of(), List.of("desk"), List.of(), fx.domain, "L0"), D1, row("z", "L0").promoted("Z"));
+        var sa = fx.spec("trade", true, null, Map.of(), List.of(), List.of("desk", "xa"), List.of(), fx.domain, "LA");
+        var sb = fx.spec("trade", true, null, Map.of(), List.of(), List.of("desk", "yb"), List.of(), fx.domain, "LB");
+        try (TableWriter wa = fx.store.writer(sa); TableWriter wb = fx.store.writer(sb)) {
+            wa.open(new TableWriter.LoadColumns(sa.promoted(), new boolean[] {false, true}, new boolean[] {true, true}, new boolean[] {false, false}));
+            wb.open(new TableWriter.LoadColumns(sb.promoted(), new boolean[] {false, true}, new boolean[] {true, true}, new boolean[] {false, false}));   // both opened before either commits
+            wa.begin(D2);
+            wb.begin(D2);
+            var fa = AsFixture.write(wa, D2, row("a", "LA").promoted("A", 1.5));
+            var fb = AsFixture.write(wb, D2, row("b", "LB").promoted("B", 2.5));
+            wa.commit(D2, fa);
+            wb.commit(D2, fb);
+        }
+        List<String> names = fx.store.columns(AsFixture.RUNTIME, t).names();
+        int xa = names.indexOf("xa");
+        int yb = names.indexOf("yb");
+        assertTrue(xa >= 0 && yb >= 0 && xa != yb, names.toString());
+        for (Segment seg : fx.store.liveSegments(t)) {
+            if (!seg.date().equals(D2)) {
+                continue;
+            }
+            Record r = fx.records(t, seg.id()).get(0);
+            if ("a".equals(r.getString(AsNames.bin(0)))) {
+                assertEquals(1.5, r.getDouble(AsNames.bin(xa)));
+                assertEquals(null, r.getValue(AsNames.bin(yb)));
+            } else {
+                assertEquals(2.5, r.getDouble(AsNames.bin(yb)));
+                assertEquals(null, r.getValue(AsNames.bin(xa)));
+            }
+        }
+    }
+
+    @Test
+    void twoWritersCreatingTheSameTableWithDifferentColumnsAtOnceOneCommitsAndTheOtherFailsBeforeListingAnything() throws Exception {
+        var sa = fx.spec("trade", true, null, Map.of(), List.of(), List.of("xa"), List.of(), fx.domain, "LA");
+        var sb = fx.spec("trade", true, null, Map.of(), List.of(), List.of("yb"), List.of(), fx.domain, "LB");
+        try (TableWriter wa = fx.store.writer(sa); TableWriter wb = fx.store.writer(sb)) {
+            wa.open(new TableWriter.LoadColumns(sa.promoted(), new boolean[] {true}, new boolean[] {true}, new boolean[] {false}));
+            wb.open(new TableWriter.LoadColumns(sb.promoted(), new boolean[] {true}, new boolean[] {true}, new boolean[] {false}));
+            wa.begin(D1);
+            wb.begin(D1);
+            var fa = AsFixture.write(wa, D1, row("a", "LA").promoted(1.5));
+            var fb = AsFixture.write(wb, D1, row("b", "LB").promoted(2.5));
+            assertEquals(0, wa.commit(D1, fa));
+            var e = assertThrows(java.io.IOException.class, () -> wb.commit(D1, fb));
+            assertTrue(e.getMessage().contains("columns of the table changed") && e.getMessage().contains("run the load again"), e.getMessage());
+        }
+        assertEquals(List.of("a@LA"), fx.read(t));
+        assertEquals(1, fx.store.liveSegments(t).size());
+        String live = fx.store.liveSegments(t).get(0).id();
+        assertEquals(List.of(live), List.copyOf(fx.store.segmentStore(t).listSegments().keySet().stream().filter(id -> fx.present(t, id) > 0).toList()));   // the failed load's rows are gone
+    }
+
+    @Test
     void aRowTooBigForARecordIsRefusedInWordsAndTheRowsBeforeItStay() throws Exception {
         var spec = fx.spec("trade", false, "L1");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> load(fx.store, spec, D1, row("a", "L1"), row("big", "L1").pad(50_000)));

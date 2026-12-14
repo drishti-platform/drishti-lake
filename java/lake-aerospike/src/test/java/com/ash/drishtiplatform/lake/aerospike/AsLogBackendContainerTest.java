@@ -86,6 +86,55 @@ class AsLogBackendContainerTest {
         }
     }
 
+    private static LogEntry big(long version, int segments, String tag) {
+        List<com.ash.drishtiplatform.lake.rowstore.Segment> added = new ArrayList<>();
+        for (int i = 0; i < segments; i++) {
+            added.add(new com.ash.drishtiplatform.lake.rowstore.Segment(tag + "-" + java.util.UUID.randomUUID(), java.time.LocalDate.of(2026, 11, 3), 100, 5000,
+                    List.of("A"), Map.of("desk", "A"), Map.of("L1", 100L)));
+        }
+        return new LogEntry(version, 0L, "append", List.of(java.time.LocalDate.of(2026, 11, 3)), List.of("L1"), null, added, List.of(), Map.of(), Map.of());
+    }
+
+    @Test
+    void anEntryOfThousandsOfSegmentsIsSplitOverRecordsAndReadBackWhole() throws Exception {
+        try (AsFixture fx = new AsFixture("bigentry")) {
+            AsLogBackend log = new AsLogBackend(fx.connect, fx.domain + "/t");
+            assertTrue(log.append(-1, entry(0)));
+            LogEntry big = big(1, 9000, "s");                              // far more than one record holds
+            assertTrue(log.append(0, big));
+            assertTrue(log.append(1, entry(2)));
+            List<LogEntry> all = log.entries(0);
+            assertEquals(3, all.size());
+            assertEquals(big.toJson(), all.get(1).toJson());
+            assertEquals(9000, all.get(1).added().size());
+            assertEquals(1, log.entries(1).get(0).version());
+        }
+    }
+
+    @Test
+    void twoWritersRacingWithBigEntriesLeaveTheWinnersEntryWhole() throws Exception {
+        try (AsFixture fx = new AsFixture("bigrace"); AsConnect second = AsFixture.connect(Map.of())) {
+            AsLogBackend a = new AsLogBackend(fx.connect, fx.domain + "/t");
+            AsLogBackend b = new AsLogBackend(second, fx.domain + "/t");
+            LogEntry ea = big(0, 8000, "a");
+            LogEntry eb = big(0, 8000, "b");
+            assertTrue(a.append(-1, ea));
+            assertFalse(b.append(-1, eb));                                // lost: its continuation records must not touch the winner's
+            assertEquals(ea.toJson(), a.entries(0).get(0).toJson());
+            assertEquals(ea.toJson(), b.entries(0).get(0).toJson());
+        }
+    }
+
+    @Test
+    void anEntryPastTheLimitIsRefusedInWordsBeforeAnythingIsWritten() throws Exception {
+        try (AsFixture fx = new AsFixture("toobig")) {
+            AsLogBackend log = new AsLogBackend(fx.connect, fx.domain + "/t");
+            var e = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> log.append(-1, big(0, 400_000, "x")));
+            assertTrue(e.getMessage().contains("too large") && e.getMessage().contains("compact"), e.getMessage());
+            assertEquals(List.of(), log.entries(0));
+        }
+    }
+
     private static LogEntry entry(long version) {
         return new LogEntry(version, 0L, "append", List.of(), List.of(), null, List.of(), List.of(), Map.of(), Map.of());
     }

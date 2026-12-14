@@ -249,6 +249,29 @@ class SegmentLogTest {
     }
 
     @Test
+    void reservedColumnsGetTheirOwnPositionsAndAPositionalCommitThatFindsThemMovedFailsBeforeListingAnything() throws IOException {
+        log.declare(COLUMNS, Map.of());
+        Map<String, String> withX = new LinkedHashMap<>(COLUMNS);
+        withX.put("x", "double");
+        Map<String, String> withY = new LinkedHashMap<>(COLUMNS);
+        withY.put("y", "double");
+        assertEquals(List.of("id", "x"), new ArrayList<>(log.ensureColumns(withX, Map.of()).keySet()));
+        assertEquals(List.of("id", "x", "y"), new ArrayList<>(log.ensureColumns(withY, Map.of()).keySet()), "the second writer's column goes after the first's");
+        assertEquals(List.of("id", "x", "y"), new ArrayList<>(log.ensureColumns(withX, Map.of()).keySet()), "reserved already: no entry");
+        long head = log.head();
+        assertEquals(head, log.head());
+        // rows written with y at position 1 (before x was reserved) cannot be committed: nothing is listed
+        var moved = assertThrows(SegmentLog.ColumnsMoved.class, () -> log.commitPositional(new SegmentLog.Commit("append", D1, List.of("L1"), null,
+                List.of(store.write(D1, "a@L1")), Map.of(), false, -1, withY, Map.of())));
+        assertTrue(moved.getMessage().contains("run the load again"), moved.getMessage());
+        assertEquals(head, log.head());
+        Map<String, String> placed = new LinkedHashMap<>(withX);
+        placed.put("y", "double");
+        assertEquals(head + 1, log.commitPositional(new SegmentLog.Commit("append", D1, List.of("L1"), null, List.of(store.write(D1, "a@L1")), Map.of(), false, -1,
+                placed, Map.of())));
+    }
+
+    @Test
     void columnsAreDeclaredAndGrowWithTheLoadsThatBringThem() throws IOException {
         assertFalse(log.latest().exists());
         assertEquals(0, log.declare(COLUMNS, Map.of("append-only", "false")));
