@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i11)
 
+- **Contract schema read through `importlib.resources`.** `contracts.core_schema()` read `schema.json` by file path and failed (`NotADirectoryError`) when the package was imported from a wheel on `PYTHONPATH`; it now reads the packaged resource, so a zip import works.
+
 - **PostgreSQL through the one loader, and the parity row.** `target.format: postgres` (with `target.database` or a lake file's `database:`) loads, undoes, deletes dates, applies row retention and maintains (relayout, compact, vacuum) a postgres lake; `Stores.builtIn` serves it through one routing store (`PgLakes`) per database. The parity kit gains the postgres row (`tck.py --containers`, a docker container of the pinned image, a schema a case): every case but the two that name their stores equals its Delta case; two cases added (`read/repeated-id-newest-load-wins`, `read/null-partition-value`). Table names may hold hyphens (every name is quoted). A text with a 0x00 byte is a counted loader reject. A table gets the index `(business_date, _segment, id)`.
 
 - **PostgreSQL lake: the reader (module `lake-postgres`).** The read API over a postgres lake (`LakeReader`, `TableSnapshot`, `TableStore.scan`): a snapshot is a version of the table's log and reads only the segments it lists, newest copy of an id by (segment order, row), ids in byte order, columns from the log, streaming cursors on a reader pool of their own, text equality / `IN` / `IS NULL` filters pushed down, as-of version or time (a swept version is refused), health and identity without a password. Container tests `PostgresReadContainerTest` (14) and `PostgresReadHeapTest` (200,000 rows in a 256 MB JVM).
