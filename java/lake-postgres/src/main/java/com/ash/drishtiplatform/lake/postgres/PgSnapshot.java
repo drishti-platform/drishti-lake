@@ -421,6 +421,7 @@ final class PgSnapshot implements TableSnapshot {
      * the log's back): such a date is reported, never read as a shorter one.
      */
     private void held(Connection c, LocalDate date, Array order, List<Segment> segs) throws SQLException, IOException {
+        held();                                   // a sweep took the rows: that is the answer, not damage
         long expected = 0;
         for (Segment s : segs) {
             expected += s.rows();

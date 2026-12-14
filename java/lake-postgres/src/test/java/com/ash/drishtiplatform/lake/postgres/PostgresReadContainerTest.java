@@ -379,6 +379,14 @@ class PostgresReadContainerTest {
     }
 
     @Test
+    void aTableHasTheIndexOfADocumentBySegmentAndId() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"));
+        assertEquals(List.of("risk__trade_id_idx", "risk__trade_idx"), fx.sql("SELECT indexname FROM pg_indexes WHERE schemaname = '" + fx.schema
+                + "' AND tablename = 'risk__trade' ORDER BY indexname"));
+        assertTrue(fx.sql("SELECT indexdef FROM pg_indexes WHERE schemaname = '" + fx.schema + "' AND indexname = 'risk__trade_id_idx'").get(0).contains("COLLATE \"C\""));
+    }
+
+    @Test
     void aTableOfAnotherEngineIsNotReadAsAShapedTable() {
         assertThrows(UnsupportedOperationException.class, () -> lake.foreign("x", null));
     }

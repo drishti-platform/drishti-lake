@@ -5,9 +5,12 @@
 # Equal to the stores' own declarations (StoreCapabilitiesTest); the list is reviewed and ONLY SHRINKS before v1.0.0.
 # The gate (tools/split/compare_results.py, L9): every case of every store, memory row included, gives its Delta case's answer; a gap
 # declared here as {<capability>: {reason: ..., case: <area>/<name>}} is the only way a case may differ.
+# PostgreSQL (a database lake, i11) runs every case on one container of the pinned image (tools/tck/tck.py --containers) and gives its Delta case's answer; it has no
+# memory or S3 row (a database is no folder), and the two cases that name their stores (raw deletes by another writer, tables another engine wrote) do not name it.
 # The storages are not formats: Delta, Iceberg and files tables on memory (mem://, lake-memory) and on S3 run every case as the parity
 # kit's memory and S3 rows (<case>@<store>~mem, ~s3), equal to the local results (a case the kit can only set up on the local disk says
 # so with its reason: local-only, not-on); no store declares a storage gap.
 delta: {}
 iceberg: {}
 files: {}
+postgres: {}

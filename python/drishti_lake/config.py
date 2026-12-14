@@ -23,7 +23,7 @@ KEYS = {
     "source": {"files", "recursive", "storage-options", "format", "id", "date", "as-of", "date-from", "promote", "vectors", "vector", "flatten",
                "partition-by", "pack", "connector", "latest-by", "dataset", "archive"},
     "source.archive": {"max-mb", "max-ratio", "max-members", "validate"},
-    "target": {"format", "path", "lake", "domain", "kind", "table", "storage-options", "mode", "properties", "iceberg", "layout", "batch-id",
+    "target": {"format", "path", "lake", "domain", "kind", "table", "storage-options", "mode", "properties", "iceberg", "database", "layout", "batch-id",
                "default-mode", "contract"},
     "target.layout": {"sort-by", "file-size-mb", "row-group-mb", "compression", "vector-compression", "byte-stream-split", "shard-aligned",
                       "vector-type"},

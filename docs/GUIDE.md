@@ -94,7 +94,7 @@ tables:
   risk.trade: {promote: [DESK, NOTIONAL], partition-by: [DESK]}
 ```
 
-A table is one table `<domain>__<table>` in the schema (a name that does not fit PostgreSQL's rules is refused, never changed), partitioned by
+A table is one table `<domain>__<table>` in the schema (lower-case letters, digits, underscores and hyphens, at most 53 characters; every name is quoted; a name that does not fit is refused, never changed), partitioned by
 `business_date` with one partition per day, with typed columns: `id`, `business_date`, `doc`, the partition and promoted columns (`text`,
 `double precision`, `text[]`), the vectors (`double precision[]`, `real[]`), `_load_id`, `_source_file` and the store's own `_segment`.
 Beside the tables the schema holds `_lake_log` (every table's commit log) and `_lake_segments` (the segments written, registered before their
@@ -104,13 +104,21 @@ least 24 hours, so a load never loses its running segments. Atomic commits, repl
 time travel, compact, sort and the sweep are the segment log's, the same for every database store. A table of `lake.append-only` refuses a
 replace, a delete of dates and an undo. A new table is loaded; nothing is migrated from another layout.
 
+**Loading into a postgres lake.** The loader writes a postgres table like any other (`target.format: postgres`, or a lake file's `format: postgres`): `target.path`
+is `<root>/<domain>/<table>` with the lake's root `postgresql://host:port/database/schema`, and `target.database` (the lake file's `database:` block when a lake
+file names the table) gives the connection; without it the settings `postgres.user`, `postgres.password-env`, `postgres.tls.*` and `postgres.pool.*` of the runtime
+complete the root. A text value with a 0x00 byte (which PostgreSQL cannot store) is a counted reject of its row, with its reason in the summary; the other rows load. The
+Python path writes Delta tables only and refuses a postgres target in words. `lake undo`, `lake delete`, `lake retention` and `lake maintain` work on a postgres lake as on
+the others: `--relayout` writes a date again as readers see it (the newest load's copies, sorted by id, one segment a partition), `--compact` packs small segments, and
+`--vacuum-hours` is the sweep (at least 24 hours); `--checkpoint` has nothing to do (the log keeps its entries).
+
 **Reading a postgres lake.** The read API (`LakeReader`, the same as for Delta and Iceberg) answers from the table's log: a snapshot takes the log
 at a version first and then reads only the segments that version lists (`business_date` and `_segment`), so rows of a load that has not committed
 or of a segment a rewrite replaced are never seen, and a version older than the sweep removed is refused. A date's segments are its files, in the
-log's order; the newest copy of an id is the one in the latest segment (its greatest row). Ids compare in byte order. Reads stream through
+log's order; an id held by more than one load is read from the newest load only (every row of it, as Delta reads the whole winning file); the older copies stay in the table until the sweep. Ids compare in byte order. Reads stream through
 cursors (no date is held in memory beyond the answer: the ids, the arrays of `columns`; a small batch when documents or vectors are read) in one
 transaction per date read, on one reader pool per process shared by every lake and domain, separate from the loader's pool: a process holds at
-most **2 x `pool.size`** connections. A held snapshot whose version a sweep removed fails with "no longer held" instead of reading less. The filter of a scan is pushed to the database for equality, `IN` and `IS NULL` on text columns (joined by AND,
+most **2 x `pool.size`** connections. The read of a date is one transaction (it holds the database's xmin for as long as its consumer takes to read: a slow consumer of a large date delays a vacuum of the table's dead tuples). A held snapshot whose version a sweep removed fails with "no longer held" instead of reading less. The filter of a scan is pushed to the database for equality, `IN` and `IS NULL` on text columns (joined by AND,
 or by OR when every branch pushes); every row is then tested again by the same filter as in the other stores, so the answer is identical. A null
 vector element is NaN; a null vector has length -1. The columns are the log's.
 

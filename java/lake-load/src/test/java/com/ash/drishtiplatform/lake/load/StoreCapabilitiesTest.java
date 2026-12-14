@@ -38,7 +38,7 @@ class StoreCapabilitiesTest {
     @Test
     void theListIsWhatTheStoresDeclare() throws Exception {
         JsonNode list = new ObjectMapper(new YAMLFactory()).readTree(REPO.resolve("tck/capabilities.yaml").toFile());
-        for (String format : new String[] {"delta", "iceberg", "files"}) {
+        for (String format : new String[] {"delta", "iceberg", "files", "postgres"}) {
             Map<String, String> declared = new TreeMap<>();
             Stores.builtIn(format).capabilities().missing().forEach((c, why) -> declared.put(c.name(), why));
             Map<String, String> listed = new TreeMap<>();

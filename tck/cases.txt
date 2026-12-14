@@ -54,12 +54,14 @@ read/keep-prunes-files
 read/mapped-equals-heap
 read/newest-wins-long-load-ids
 read/newest-wins-same-millisecond
+read/null-partition-value
 read/numbers-texts-nulls
 read/of-ids-in-one-file
 read/partition-column-filled
 read/problem-recorded-and-cleared
 read/purge-then-read
 read/reachable-and-missing
+read/repeated-id-newest-load-wins
 read/same-after-reopen-differs-per-table
 read/scan-skips-files
 read/tables-and-new-tables
