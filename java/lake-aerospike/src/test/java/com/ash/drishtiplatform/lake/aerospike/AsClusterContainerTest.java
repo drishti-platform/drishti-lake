@@ -117,4 +117,18 @@ class AsClusterContainerTest {
             fx.close();
         }
     }
+
+    @Test
+    void aLakeRemovedByTruncateHasNoTables() throws Exception {
+        AsFixture fx = new AsFixture("dropl");
+        try {
+            load(fx.store, fx.spec("trade", false, "L1"), D1, row("a", "L1"));
+            assertFalse(fx.store.tables().isEmpty());
+            fx.store.dropLake();
+            Thread.sleep(1500);
+            assertEquals(List.of(), fx.store.tables());
+        } finally {
+            fx.close();
+        }
+    }
 }

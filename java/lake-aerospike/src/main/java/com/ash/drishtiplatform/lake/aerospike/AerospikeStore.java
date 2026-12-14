@@ -219,7 +219,7 @@ public final class AerospikeStore implements TableStore {
     public void dropLake() throws IOException {
         for (String t : tables()) {
             String[] dt = t.split("/", 2);
-            connect.client().truncate(null, connect.namespace(), AsNames.set(new TableRef("", dt[0], dt[1])), null);
+            connect.client().truncate(null, connect.namespace(), AsNames.set(new TableRef("aerospike://" + connect.namespace(), dt[0], dt[1])), null);
         }
         try {
             for (String set : new String[] {AsNames.LOG, AsNames.SEGMENTS, AsNames.CHECKPOINTS}) {

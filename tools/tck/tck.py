@@ -186,7 +186,7 @@ class Aerospike:
 
     def __init__(self):
         name = f"lake-tck-as-{os.getpid()}"
-        p = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::3000", AS_IMAGE], capture_output=True, text=True)
+        p = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--ulimit", "nofile=65536:65536", "-p", "127.0.0.1::3000", AS_IMAGE], capture_output=True, text=True)
         if p.returncode != 0:
             raise SystemExit("the aerospike row needs docker: " + p.stderr[-500:])
         self.id = p.stdout.strip()
