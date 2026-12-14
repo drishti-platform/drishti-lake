@@ -65,6 +65,7 @@ public final class PgConnect implements AutoCloseable {
     private final Function<String, String> env;
     private final Properties properties = new Properties();
     private final String factoryId;
+    private final TlsMaterial tlsMaterial;
     private final Semaphore permits;
     private final Deque<Connection> idle = new ArrayDeque<>();
     private boolean closed;
@@ -80,6 +81,7 @@ public final class PgConnect implements AutoCloseable {
             properties.setProperty("password", s.password());
         }
         String id = null;
+        TlsMaterial material = null;
         if (TlsSettings.anyGiven(s.tls(), "tls.")) {
             String lower = s.url().toLowerCase(Locale.ROOT);
             if (lower.contains("sslmode=") || lower.contains("sslrootcert=") || lower.contains("sslfactory=") || lower.contains("ssl=true")) {
@@ -90,6 +92,7 @@ public final class PgConnect implements AutoCloseable {
                 throw new TlsException("database: tls.* is set but tls.enabled is not true: set tls.enabled: true to connect over TLS");
             }
             TlsMaterial m = TlsContexts.build(ts, env, java.time.Clock.systemUTC(), com.ash.drishtiplatform.lake.LakeOptions.ALLOW_INSECURE_TLS);
+            material = m;
             id = PgSslFactory.register(m);
             properties.setProperty("ssl", "true");
             properties.setProperty("sslmode", ts.verifyHostname() && !ts.insecureTrustAll() ? "verify-full" : "require");
@@ -97,11 +100,24 @@ public final class PgConnect implements AutoCloseable {
             properties.setProperty("sslfactoryarg", id);
         }
         this.factoryId = id;
+        this.tlsMaterial = material;
         this.permits = new Semaphore(s.poolSize(), true);
     }
 
     /** The settings of a lake's {@code database:} block (flat keys, {@code tls.enabled}), refused in words when one is missing or wrong. */
     public static Settings settings(Map<String, String> given, Function<String, String> env) {
+        return settings(given, env, true);
+    }
+
+    /**
+     * The settings of a database a query connector reads ({@code url}, {@code user}, {@code password} or {@code password-env}, {@code tls.*}): the
+     * same rules as a lake's, with no schema required (a lake keeps its tables, log and registry in one; a connector's own queries name theirs).
+     */
+    public static Settings connectorSettings(Map<String, String> given, Function<String, String> env) {
+        return settings(given, env, false);
+    }
+
+    private static Settings settings(Map<String, String> given, Function<String, String> env, boolean schemaRequired) {
         String url = text(given, "url");
         if (hasPassword(url)) {
             throw new IllegalArgumentException("database.url holds a password: a secret is never written in a url; give password-env (the NAME of an environment variable)");
@@ -110,10 +126,10 @@ public final class PgConnect implements AutoCloseable {
             throw new IllegalArgumentException("database.url: a jdbc:postgresql://host:port/database url (got " + (url.isEmpty() ? "nothing" : url) + ")");
         }
         String schema = text(given, "schema");
-        if (schema.isEmpty()) {
+        if (schema.isEmpty() && schemaRequired) {
             throw new IllegalArgumentException("database.schema: name the schema that holds the lake's tables (it is never guessed)");
         }
-        if (!NAME.matcher(schema).matches()) {
+        if (!schema.isEmpty() && !NAME.matcher(schema).matches()) {
             throw new IllegalArgumentException("database.schema " + schema + ": lower-case letters, digits and underscores, from a letter or underscore, up to 63 characters");
         }
         String password = text(given, "password");
@@ -142,6 +158,24 @@ public final class PgConnect implements AutoCloseable {
     /** A connector to the database the settings name (no connection is made yet). */
     public static PgConnect of(Settings s, Function<String, String> env) {
         return new PgConnect(s, env);
+    }
+
+    /**
+     * A new connection to the database, made and closed by the caller (for a user that pools its own connections, as the query connector does): the
+     * same url, user, password and TLS as the lake's, nothing else set.
+     */
+    public Connection open() throws SQLException {
+        synchronized (this) {
+            if (closed) {
+                throw new SQLException("the connection to " + settings.url() + " is closed");
+            }
+        }
+        return DriverManager.getConnection(settings.url(), properties);
+    }
+
+    /** The TLS material this connector hands the driver (null when it does not use TLS), for a health note of the certificate. */
+    public TlsMaterial tls() {
+        return tlsMaterial;
     }
 
     /** A connector to the same database with a pool of its own (readers and writers never wait for each other's connections). */

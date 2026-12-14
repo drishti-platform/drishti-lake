@@ -51,6 +51,19 @@ class PgSettingsTest {
     }
 
     @Test
+    void aQueryConnectorsDatabaseNeedsNoSchemaButAGivenOneIsChecked() {
+        Map<String, String> none = given("user", "lake", "password-env", "PG_PW");
+        none.remove("schema");
+        PgConnect.Settings s = PgConnect.connectorSettings(none, ENV);
+        assertEquals("", s.schema());
+        assertEquals("s3cret", s.password());
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> PgConnect.connectorSettings(given("schema", "Bad-Name"), ENV)).getMessage().contains("lower-case"));
+        assertEquals(Map.of("url", "jdbc:postgresql://db:5432/lake", "schema", "lake_main", "user", "u", "tls.enabled", "true"),
+                PgLakes.databaseOf(Map.of("url", "jdbc:postgresql://db:5432/lake", "schema", "lake_main", "user", "u", "tls.enabled", "true", "root", "x", "domain", "d")));
+        assertEquals(Map.of(), PgLakes.databaseOf(Map.of("root", "x")));
+    }
+
+    @Test
     void aSchemaIsExplicitAndAnUnsetPasswordVariableOrBothPasswordFormsAreRefusedInWords() {
         Map<String, String> noSchema = given();
         noSchema.remove("schema");

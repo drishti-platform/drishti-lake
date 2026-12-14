@@ -89,6 +89,21 @@ public final class PgLakes implements TableStore {
         }
     }
 
+    /** The database keys of a connector's settings ({@code url}, {@code schema}, {@code user}, {@code password}, {@code password-env}, {@code tls.*}, {@code pool.*}); empty without a url. */
+    static Map<String, String> databaseOf(Map<String, String> settings) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (settings.get("url") == null || settings.get("url").isBlank()) {
+            return out;
+        }
+        settings.forEach((k, v) -> {
+            if (v != null && (k.equals("url") || k.equals("schema") || k.equals("user") || k.equals("password") || k.equals("password-env") || k.startsWith("tls.")
+                    || k.startsWith("pool."))) {
+                out.put(k, v);
+            }
+        });
+        return out;
+    }
+
     /** Whether {@code root} names a database lake ({@code postgresql://host:port/database/schema}). */
     public static boolean isRoot(String root) {
         return root != null && root.startsWith("postgresql://");
@@ -179,6 +194,10 @@ public final class PgLakes implements TableStore {
 
     @Override
     public LakeReader open(LakeRuntime runtime, LakeAddress address) throws IOException {
+        Map<String, String> database = databaseOf(address.settings());
+        if (!database.isEmpty()) {                                 // a connector's settings carry the lake file's database: block (url, schema, user, ...)
+            bind(address.root(), database);
+        }
         return store(runtime, address.root()).open(runtime, address);
     }
 

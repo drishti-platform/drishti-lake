@@ -422,6 +422,28 @@ class PostgresReadContainerTest {
     }
 
     @Test
+    void aConnectorsSettingsOpenTheLakeAndItsDatabaseGivesAFreshConnection() throws Exception {
+        load(fx.store, spec("trade", false, "L1"), D1, row("a", "L1"));
+        Map<String, String> settings = new LinkedHashMap<>();
+        settings.put("root", "postgresql://db.test:5432/lake/" + fx.schema);
+        settings.put("domain", "risk");
+        settings.put("url", com.ash.drishtiplatform.lake.tck.DbContainers.postgresJdbcUrl());
+        settings.put("user", com.ash.drishtiplatform.lake.tck.DbContainers.PG_USER);
+        settings.put("password", com.ash.drishtiplatform.lake.tck.DbContainers.PG_PASSWORD);
+        settings.put("schema", fx.schema);
+        try (LakeReader opened = com.ash.drishtiplatform.lake.postgres.PgLakes.create().open(PgFixture.RUNTIME, LakeAddress.of(PgFixture.RUNTIME, settings))) {
+            assertEquals(List.of("trade"), opened.tables());
+        }
+        PgConnect direct = PgConnect.of(PgConnect.connectorSettings(Map.of("url", settings.get("url"), "user", settings.get("user"), "password", settings.get("password")),
+                k -> null), k -> null);
+        try (java.sql.Connection c = direct.open(); var st = c.createStatement(); var r = st.executeQuery("SELECT 1")) {
+            assertTrue(r.next());
+        } finally {
+            direct.close();
+        }
+    }
+
+    @Test
     void aTableOfAnotherEngineIsNotReadAsAShapedTable() {
         assertThrows(UnsupportedOperationException.class, () -> lake.foreign("x", null));
     }
