@@ -2,14 +2,14 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
 name: Drishti Lake
 summary: >-
-  A Java library and a Python package that load and read Delta, Iceberg and plain-file lakes as one lake: the lake file, the loader and
-  its inbox, retention, undo and relocation, the read API, data contracts and an in-memory lake, on the official libraries, with a
-  parity kit that holds every store to the same behaviour.
+  A Java library and a Python package that load and read Delta, Iceberg, plain-file, PostgreSQL and Aerospike lakes as one lake: the lake
+  file, the loader and its inbox, retention, undo and relocation, the read API, data contracts and an in-memory lake, on the official
+  libraries, with a parity kit that holds every store to the same behaviour.
 coordinates: {groupId: com.ash.drishtiplatform.lake, package: com.ash.drishtiplatform.lake, python: drishti_lake}
 java: 21
 python: 3.13 (minimum 3.11)
-modules: [lake-bom, lake-api, lake-io, lake-config, lake-delta, lake-iceberg, lake-files, lake-load, lake-memory, lake-contracts, lake-tck, lake-guards]
-depends-on: [Drishti Tools (com.ash.drishtiplatform.tools), delta-kernel, iceberg-core, parquet, AWS SDK 2; Python: deltalake, pyarrow, pyyaml, jsonschema]
+modules: [lake-bom, lake-api, lake-io, lake-contracts, lake-config, lake-delta, lake-iceberg, lake-files, lake-memory, lake-rowstore, lake-postgres, lake-aerospike, lake-load, lake-tck, lake-guards]
+depends-on: [Drishti Tools (com.ash.drishtiplatform.tools), delta-kernel, iceberg-core, parquet, AWS SDK 2, the PostgreSQL JDBC driver, the Aerospike Java client; Python: deltalake, pyarrow, pyyaml, jsonschema]
 commands: {build: "cd java && ./mvnw clean verify", check: "python3 tools/ci/check.py", tck: "python3 tools/tck/tck.py --out results.jsonl"}
 docs: [docs/GUIDE.md, docs/DESIGN.md, docs/TCK.md, docs/POSTGRES.md, docs/BUILD_AND_IDE.md, docs/BENCHMARK.md, docs/ROADMAP.md]
 licence: proprietary (LICENSE)
@@ -21,11 +21,11 @@ licence: proprietary (LICENSE)
 
 <p align="center"><b>One lake. Every store.</b></p>
 
-**Delta, Iceberg and plain files, loaded and read as one lake.**
+**Delta, Iceberg, plain files, PostgreSQL and Aerospike, loaded and read as one lake.**
 
 Drishti Lake is the data-lake layer a risk or analytics system needs to keep its lake right. One library reads a lake file; writes and reads
-Delta and Iceberg tables through the official libraries (Delta Kernel, iceberg-core, Parquet) and plain JSON Lines day files through the same
-interface; loads JSON Lines (plain, gzip, zstd, zip, tar) concurrently; takes hand-overs from an inbox (`.ready` files, routed to the lake of the kind's connector); and keeps tables healthy
+Delta and Iceberg tables through the official libraries (Delta Kernel, iceberg-core, Parquet), plain JSON Lines day files, and PostgreSQL and
+Aerospike tables through the same interface; loads JSON Lines (plain, gzip, zstd, zip, tar) concurrently; takes hand-overs from an inbox (`.ready` files, routed to the lake of the kind's connector); and keeps tables healthy
 (retention, delete by date, undo of a load, relocation, and one maintenance command for every store: compaction, checkpoint, vacuum). The
 five stores (Delta, Iceberg, files, PostgreSQL, Aerospike) are **feature-identical**,
 and a parity kit proves it case by case. It is not a query engine and not a catalog service.
@@ -39,11 +39,13 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 | `lake-api` | the facade (`LakeRuntime`, `LakeOptions`), the SPI (`TableStore`, `StorageProvider`, `LakeCatalog`, `Capabilities`) and the read API (`LakeReader`, `TableSnapshot`) |
 | `lake-io` | storage (local disk, S3 with TLS and proxies), ranged reads, cached Parquet footers, codecs |
 | `lake-config` | the lake file: tables, roots, partitions, locations, checks, and `managed:` (a lake Drishti writes to, or a source root it only reads) |
-| `lake-delta`, `lake-iceberg`, `lake-files` | the three stores, each on local disk, S3 and memory; Iceberg catalogs: files, REST, S3 Tables, Glue |
+| `lake-delta`, `lake-iceberg`, `lake-files` | the three file stores, each on local disk, S3 and memory; Iceberg catalogs: files, REST, S3 Tables, Glue |
+| `lake-rowstore` | the segment log both database stores keep a table in: each commit lists the row segments it adds and removes, with an optimistic check on the head; atomic commits, undo by load id, versions and time travel, compaction and the sweep with the retention |
+| `lake-postgres`, `lake-aerospike` | the two database stores on that log (`format: postgres` or `aerospike`, with a `database:` block in the lake file): loaded, read, undone, retained and maintained like the file stores; a PostgreSQL version is also one SQL relation for a host's aggregate push-down |
 | `lake-load` | the loader (archives, child kinds, modes, rejects), undo, retention, check, and the inbox (`.ready` hand-over, ledger, routes) |
 | `lake-memory` | the in-memory lake (`mem://`) with a hard cap, retention and a replenish source |
 | `lake-contracts` | data contracts: the reader and the row checker |
-| `lake-tck`, `lake-guards` | test support (S3 simulator, delta-rs runner) and the repository's guards |
+| `lake-tck`, `lake-guards` | test support (S3 simulator, delta-rs runner, the reachable database fixtures) and the repository's guards |
 | `python/drishti_lake` | the Python path: the loader for Delta on the same configuration, contracts, a front for the Java tools |
 | `tck/`, `tools/` | the parity kit (cases as data, reference results), its runner, the checks, the release and benchmark scripts |
 
