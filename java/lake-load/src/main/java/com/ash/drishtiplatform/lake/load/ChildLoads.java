@@ -170,6 +170,12 @@ final class ChildLoads {
             for (InputFile f : files) {
                 if (f.member() == null && !f.isArchive()) {
                     LocalDate day = ParseWorker.decide(plan, f, plan.today).date();
+                    if (f.compression() == Inputs.Compression.PARQUET) {
+                        try (InputStream in = ParquetLines.open(io, Inputs.uri(f.path()), f.size(), null)) {
+                            lines(in, kids, day, scratch, writers, rows);
+                        }
+                        continue;
+                    }
                     String path = io.resolve(Inputs.uri(f.path()));
                     try (RangeReader r = io.storage(path).open(path, f.size());
                             InputStream in = decompress(f, new SourceReader.RangeStream(r, 0, r.length(), meter))) {
@@ -196,6 +202,7 @@ final class ChildLoads {
             case NONE -> raw;
             case GZIP -> new GzipMembers(raw, 1 << 20);
             case ZSTD -> new com.github.luben.zstd.ZstdInputStream(raw);
+            case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
         });
     }
 
