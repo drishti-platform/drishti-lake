@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# from: ParquetInputTest and tck/fixtures/parquet: one column of every Parquet type the rule maps (decimals, unsigned, float32, NaN and infinity,
+# timestamps in ms/us/ns including a value before 1970 with a nanosecond fraction, UUID, lists, a struct in a struct, maps by text and by int keys)
+# loaded from the Parquet file and from its twin (the JSON lines formatted from the values the file was written from); the row whose id is null is
+# refused in both (a partial load), and the two tables hold the same rows
+inputs:
+  a/types.2026-10-27.parquet: {fixture: parquet/types.parquet}
+  b/types.2026-10-27.jsonl: {fixture: parquet/types.jsonl}
+configs:
+  main: |
+    source: {files: '${in}/a/*', id: id, promote: [s, i32]}
+    target: {format: ${store}, path: '${lake}/risk/types', domain: risk, kind: types}
+  twin: |
+    source: {files: '${in}/b/*', id: id, promote: [s, i32]}
+    target: {format: ${store}, path: '${lake}/risk/types-twin', domain: risk, kind: types}
+tables: [risk/types, risk/types-twin]
+steps:
+  - load: {config: main}
+  - load: {config: twin}
+  - store: [raw-digest, '${store}', '${lake}', risk, types, twin]
+  - store: [raw-digest, '${store}', '${lake}', risk, types-twin, twin]

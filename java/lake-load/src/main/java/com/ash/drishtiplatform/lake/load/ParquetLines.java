@@ -75,7 +75,12 @@ final class ParquetLines extends InputStream {
 
     /** Opens {@code path} (a file of {@code length} bytes) as JSON Lines; {@code stats} (may be null) is told what was read. */
     static ParquetLines open(FileAccess io, String path, long length, ParquetStats stats) throws IOException {
-        LooseParquet.Rows rows = LooseParquet.open(io, path, length);
+        LooseParquet.Rows rows;
+        try {
+            rows = LooseParquet.open(io, path, length);
+        } catch (LooseParquet.Refused e) {
+            throw new Loader.LoadException(e.getMessage());          // a refusal of the file's own: its words, as for any input the loader refuses
+        }
         ParquetStats s = stats == null ? new ParquetStats() : stats;
         s.files.increment();
         s.wideDecimals.add(LooseParquet.wideDecimals(rows.schema()));
@@ -145,7 +150,7 @@ final class ParquetLines extends InputStream {
                 JsonNode v = ShapedDocument.value(fields[i], row[i], EXACT);
                 o.set(columns.get(i).name(), v == null ? JsonNodeFactory.instance.nullNode() : v);
             } catch (IllegalArgumentException e) {
-                throw new IOException(name + ": column " + columns.get(i).name() + " row " + n + ": " + e.getMessage(), e);
+                throw new Loader.LoadException(name + ": column " + columns.get(i).name() + " row " + n + ": " + e.getMessage());
             }
         }
         line.reset();

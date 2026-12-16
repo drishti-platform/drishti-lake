@@ -9,7 +9,7 @@ every case. A difference is declared (`tck/capabilities.yaml`, which today decla
 
 ```yaml
 # rows already wrapped with their table load through the one loader on every store (tck/cases/load/loader-rows.yaml)
-inputs:                      # files written into ${in}: literal text, a generator {pv: {n, scenarios, dates, seed}}, or {tar: {...}} / {zip: {...}}
+inputs:                      # files written into ${in}: literal text, a generator {pv: {n, scenarios, dates, seed}}, {tar: {...}} / {zip: {...}}, or {fixture: <path under tck/fixtures>} (a file copied as it is: a Parquet file)
   rows.2026-10-27.jsonl: |
     {"domain":"risk","kind":"scenario-pv","id":"P-1","date":"2026-10-27","doc":{"POSITION_ID":"P-1","DESK":"DESK-FX"},"columns":{}}
 config: |                    # the loader's configuration; ${store}, ${lake}, ${in} are filled by the kit (several: configs: {main: ..., second: ...})
@@ -23,7 +23,7 @@ stores: [delta, iceberg, files]    # default: all three, and postgres and aerosp
 
 Other keys: `local-only` (not on the memory or S3 rows), `not-on` (a storage the case cannot run on, with the reason), `foreign` (tables written by
 another engine: delta-rs, pyiceberg or plain JSON Lines, to read back). The areas: `concurrent`, `delete`, `inputs` (archives, codecs, member and
-size guards), `layout`, `load` (modes, batches, vectors, loader rows, contracts), `modes`, `names`, `read` (the read API), `rejects`, `retention`,
+size guards, Parquet files and their JSON Lines twins), `layout`, `load` (modes, batches, vectors, loader rows, contracts), `modes`, `names`, `read` (the read API), `rejects`, `retention`,
 `time-travel`, `undo`. `tck/cases.txt` lists every case.
 
 ## The matrix

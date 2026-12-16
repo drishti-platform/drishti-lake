@@ -24,6 +24,12 @@ Azure and GCS as `StorageProvider`s (the Hadoop engine is not in the product, so
 `VectorSink.rows(String[] ids, double[] flat, int[] offsets, int count, String[][] texts)`, only if the benchmark shows the per-row
 sink call costs more than 3%; it would replace the row form, not sit beside it.
 
+## Parquet: not planned, or later
+
+Not built, by decision: a foreign-table read of a loose Parquet file (in-place query is DuckDB's); Parquet members of a zip or tar; UINT64, FLOAT16 and
+INTERVAL columns; encrypted files; Parquet as a target of `LakeLoad` (the tool `to-parquet` writes it). Later: an Arrow or Rust carrier in place of the JSON-line one if the
+IO study finds the conversion dominant (the twin cases of the kit hold any replacement to the same rows).
+
 ## Open items of the reactor
 
 What the code still owes its first host is in [java/SPLIT_EXEMPTIONS.md](../java/SPLIT_EXEMPTIONS.md) (the guards read it).

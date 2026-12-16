@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# from: ParquetInputTest and tck/fixtures/parquet: 1,000 positions as a Parquet file (named for its date) and as the JSON Lines the lake's rule says
+# that file means; two tables, one load each; the second table's rows must be the first's, every column and the document (raw-digest, same as twin=true)
+inputs:
+  a/pv-1000.2026-10-27.parquet: {fixture: parquet/pv-1000.2026-10-27.parquet}
+  b/pv-1000.2026-10-27.jsonl: {fixture: parquet/pv-1000.2026-10-27.jsonl}
+configs:
+  main: |
+    source: {files: '${in}/a/*', id: POSITION_ID, promote: [DESK, QUANTITY, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  twin: |
+    source: {files: '${in}/b/*', id: POSITION_ID, promote: [DESK, QUANTITY, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv-twin', domain: risk, kind: scenario-pv}
+tables: [risk/scenario-pv, risk/scenario-pv-twin]
+steps:
+  - load: {config: main}
+  - load: {config: twin}
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, twin]
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv-twin, twin]

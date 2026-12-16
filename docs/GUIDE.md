@@ -240,6 +240,34 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   `guard.force-drop` (or `--force-drop`) lets it through. An append, and a date the table does not hold yet, drop nothing. Off unless a
   share is set: set it for a feed whose dates must not shrink by accident (0.5: half a date). Retention's own guard is
   `lake maintain --keep-days` (below). Kit cases: `load/date-guard-future-days-and-zone`, `load/drop-guard-replace`.
+- **Parquet files.** A `.parquet` file is an input like a `.jsonl` one (plain, one split; not a member of a zip or tar, where it is skipped with
+  "skipped (not JSON Lines)"): its name is `<table>.<date>.parquet`, the date rules above apply, and each row becomes the JSON line the
+  table below says, then goes through the row rule like any other line, so a Parquet file and the JSON Lines it means load the same rows on every
+  store and on the Python path (kit cases `inputs/parquet-and-jsonl-twins`, `inputs/parquet-types`). The schema is the file's footer
+  (columns by Parquet field id when every field has one, else by name; a file with ids on some fields only is refused). The lake's Parquet code
+  loads, converts and writes; it does not query a loose Parquet file in place (that is DuckDB's, which types a decimal as DECIMAL where a
+  loaded document holds a double).
+
+  | Parquet | JSON line |
+  |---|---|
+  | boolean, int8 to int64, uint8 to uint32 | number (true or false) |
+  | float, double | number; NaN and infinity become `null` (counted in the report) |
+  | decimal(P,S) | a number with its exact digits; **a loaded document holds the nearest double**, as for JSON Lines (a decimal column wider than 15 digits is counted in the report) |
+  | date | `"YYYY-MM-DD"` |
+  | timestamp (ms, us, ns; with or without a zone) | `"YYYY-MM-DDTHH:MM:SS[.ffffff]"`, with `Z` when the file says UTC; six digits at most, so a nanosecond value is cut to microseconds (a floor, counted in the report); a year outside 1 to 9999 refuses the file |
+  | time | `"HH:MM:SS[.ffffff]"` |
+  | string, enum, json | string |
+  | binary, fixed | base64 string |
+  | UUID | its text |
+  | list | array (the older two-level and `_tuple` layouts too) |
+  | struct | object |
+  | map | an object when the keys are text, else an array of `{"key":..., "value":...}` |
+  | INT96 | timestamp (Hive and old Spark) |
+
+  Refused by name before a row is read: UINT64 (no signed 64-bit number), FLOAT16, INTERVAL, a repeated field that is not a LIST or MAP, an
+  encrypted file or one that is not Parquet. A row group is read whole, so the heap a Parquet input needs is about that of its largest row
+  group (the report prints it); write files with row groups of 16 to 128 MB. A Parquet file is not expanded like a text input: the spill space
+  check assumes it is eight times its size as JSON Lines.
 - **JSON arrays.** A `.json` file or archive member (plain, `.gz`, `.zst`) whose text starts with `[` (after a byte-order mark and white
   space) is a JSON array whose elements are the rows: read as a stream, each element taken as the line a JSON Lines file would hold, so
   the same rows load alike either way (an element that is not an object, or lacks its id, is rejected as such a line is, numbered by
@@ -418,6 +446,38 @@ java -cp "$CP" com.ash.drishtiplatform.lake.load.LakeRetention --lake /work/lake
 
 The same lines, with `--format iceberg` or `files` on a lake loaded with that `target.format`, give the same answer. The same load runs from Python with
 `python -m drishti_lake load --config load.yaml` for Delta ([PYTHON.md](#the-python-package-drishti_lake)).
+
+## Parquet files: convert and write
+
+Parquet is a format the lake reads and writes at its edge; it is not a store. The tool (`python -m drishti_lake parquet`, or `java -cp <class path>
+com.ash.drishtiplatform.lake.load.ParquetTool`):
+
+```text
+parquet to-jsonl   IN.parquet OUT.jsonl|OUT.jsonl.gz|-       a Parquet file as JSON Lines (the table of the loader rules above); - is standard output
+parquet to-parquet IN.jsonl[.gz] OUT.parquet [--codec zstd|snappy|gzip|uncompressed] [--row-group-mb N] [--sample N]
+parquet columns    IN.parquet                                 the row count, then each column: its name, its Iceberg type, its Drishti column type
+```
+
+Exit 0 done, 1 refused (the words are on standard error after `parquet: `), 2 wrong arguments. `to-parquet` writes Iceberg field ids and, by default, zstd
+with 16 MB row groups. Its schema is inferred over **the whole file** (`--sample N`: the first N lines only; a later line that does not fit is then
+refused): numbers are long or double, a number of both kinds is double, text, dates and timestamps with a zone widen to string, objects are structs
+(their fields united), arrays are lists (every element read), every column is optional. A line that does not fit a column is refused naming the
+file, the line and the field (`trades.jsonl:3: field a: ...`), and no partial output is left. The Java API is `ParquetFiles` (`write`, `lines`, `rows`, `columns`).
+
+### Tutorial: a Parquet file into a lake and out again
+
+**1. A Parquet file.** `trades.2026-11-20.jsonl` as in the tutorial above, written as Parquet:
+
+```text
+python -m drishti_lake parquet to-parquet in/trades.2026-11-20.jsonl in/trades.2026-11-20.parquet
+python -m drishti_lake parquet columns in/trades.2026-11-20.parquet
+```
+
+**2. Load it.** The same `load.yaml` with `source.files: in/*.parquet`; `java ... LakeLoad --config load.yaml` prints a `Parquet:` line (rows, files, the
+largest row group, and any value cut). The lake's rows are those of the JSON Lines file.
+
+**3. Back to lines.** `python -m drishti_lake parquet to-jsonl in/trades.2026-11-20.parquet -` prints the rows as JSON Lines; a decimal keeps its exact digits
+there, where a loaded document holds the nearest double.
 
 ## The read API
 
@@ -598,7 +658,7 @@ python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YY
         [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] [--future-days N] [--zone Z] [--max-drop-share F]
         [--force-drop] [--no-lock] [--no-run-log] [--dry-run] [--run-id ID] [--json] [-q]
 python -m drishti_lake contracts check|pages ...            (the Data contracts section)
-python -m drishti_lake undo|retention|check|maintain|lakes ...    the Java tools, below
+python -m drishti_lake undo|retention|check|maintain|lakes|parquet ...    the Java tools, below
 ```
 
 `load` takes **the same configuration file and flags as the Java loader** ([LOADER.md](#the-loader-the-inbox-and-the-upkeep-tools)), applies the same rules in the same order (the
@@ -607,9 +667,10 @@ id's copies on a date resolved; one commit per business date), prints the same s
 with rejects, 1 failed, 3 locked). It writes Delta on the local disk (`target.path`, or a lake file's entry); what it does not do is refused **before a row
 is read**, naming the Java loader: Iceberg and files, `s3://` and `mem://` tables, `datasets:`, `source.pack`, a lake named by a lake file.
 
-The upkeep commands run the Java tools of the product (`LakeUndo`, `LakeRetention`, `LakeCheck`, `LakeMaintain`, `LakesCli`) so there is
+The upkeep commands run the Java tools of the product (`LakeUndo`, `LakeRetention`, `LakeCheck`, `LakeMaintain`, `LakesCli`, `ParquetTool`) so there is
 one implementation of each job. Point them at the product's class path with `LAKE_CLASSPATH` (the `lake-load` module's run-time class path, or one
 runnable jar); the Java binary is `LAKE_JAVA`, else `$JAVA_HOME/bin/java`, else `java` (JDK 21 or later). Without them the command says what to set.
+A **Parquet input** of `python -m drishti_lake load` needs the Java tools on `LAKE_CLASSPATH` too: its lines are read by `parquet to-jsonl`, one implementation of the row rule.
 
 ### Modules
 
@@ -617,7 +678,7 @@ runnable jar); the Java binary is `LAKE_JAVA`, else `$JAVA_HOME/bin/java`, else 
 |---|---|
 | `filedate` | table and business date from a file name or a tar's folders; the business today (`LAKE_BUSINESS_ZONE`, default `America/New_York`); no date after today |
 | `rowrule` | one line to one row: the checks in their fixed order, the id, constants, flattened fields, vectors, the document text (the same bytes the Java loader writes), partition and promoted values |
-| `inputs`, `archives` | `source.files` resolved to files and lines: plain, gzip, zstd, JSON arrays, zip, tar (`.tar.zip` too), with the archive guards and caps (local files only). `archives` is the one archive rule for every Python tool: `plan(path, dataset=None, configured=None, limits=None, layout="feed"\|"rows", today=None)` (a loader's feed, or a host's rows files whose folders are datasets), `Archive(plan)` (`.open(member)`, `.lines(member)`), `read_lines`, `row_counts`, `Limits.defaults(env)` / `Limits.from_env(env, max_mb=, max_ratio=, max_members=)`, `Member` (`archive`, `name`, `dataset`, `size`, `raw`, `day`, `label`), `Plan` (`archive`, `archive_name`, `datasets`, `folders`, `notes`, `size`, `kind`, `members()`, `require()`), `is_archive`, `stem`, `valid_name`, `safe_parts`, `ArchiveError` (a `ValueError`) |
+| `inputs`, `archives` | `source.files` resolved to files and lines: plain, gzip, zstd, Parquet (through the Java tool), JSON arrays, zip, tar (`.tar.zip` too), with the archive guards and caps (local files only). `archives` is the one archive rule for every Python tool: `plan(path, dataset=None, configured=None, limits=None, layout="feed"\|"rows", today=None)` (a loader's feed, or a host's rows files whose folders are datasets), `Archive(plan)` (`.open(member)`, `.lines(member)`), `read_lines`, `row_counts`, `Limits.defaults(env)` / `Limits.from_env(env, max_mb=, max_ratio=, max_members=)`, `Member` (`archive`, `name`, `dataset`, `size`, `raw`, `day`, `label`), `Plan` (`archive`, `archive_name`, `datasets`, `folders`, `notes`, `size`, `kind`, `members()`, `require()`), `is_archive`, `stem`, `valid_name`, `safe_parts`, `ArchiveError` (a `ValueError`) |
 | `config` | the loader's configuration file, read and checked as the Java loader does |
 | `delta` | the writer: one commit per business date; the table has `id`, `doc`, `business_date`, the partition and promoted columns, vectors, `_load_id`, `_source_file` |
 | `load` | the load itself |

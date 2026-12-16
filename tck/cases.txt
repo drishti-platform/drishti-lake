@@ -7,6 +7,9 @@ delete/whole-dates
 inputs/archive-guards-and-dataset
 inputs/gzip-zstd-and-members
 inputs/json-array
+inputs/parquet-and-jsonl-twins
+inputs/parquet-refused
+inputs/parquet-types
 inputs/tar-by-table-and-date
 inputs/tar-one-folder-deep-refused
 inputs/threads-and-budget

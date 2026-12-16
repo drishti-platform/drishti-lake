@@ -202,6 +202,8 @@ class ParquetInputTest {
                 in.transferTo(out);
             }
         }
+        load(config(tmp.resolve("a") + "/*", tmp.resolve("lake-warm-a").toString(), "delta", "POSITION_ID"));      // one load of each first (JIT, caches), untimed
+        load(config(tmp.resolve("b") + "/*", tmp.resolve("lake-warm-b").toString(), "delta", "POSITION_ID"));
         long t0 = System.nanoTime();
         JsonNode a = load(config(tmp.resolve("a") + "/*", tmp.resolve("lake-a").toString(), "delta", "POSITION_ID"));
         long parquetMs = (System.nanoTime() - t0) / 1_000_000;

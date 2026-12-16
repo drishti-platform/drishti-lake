@@ -80,6 +80,15 @@ Kernel, partition values and statistics, deletion vectors) and `FilesForeign` (`
 by the loader's rule, `document: row` only). The files store has no time travel here, and its text values that are ISO dates or instants
 with a zone read as dates and timestamps. A memory lake holds no other engine's tables.
 
+## Parquet files
+
+Parquet is an input and an output format of the loader, not a store: one Parquet stack (parquet-java without Hadoop, the one the Iceberg store reads
+and writes with) loads, converts and writes. The reader takes the schema from the file's footer (field ids when all fields have them, else names),
+turns each row into a JSON line with `ShapedDocument`, the one rule from a typed row to JSON that foreign reads use, and the one loader takes it from there,
+so a Parquet file and the JSON Lines it means load the same rows on every store and on the Python path. The JSON-line rule defines what a row *means*, not how
+it is carried: a later Arrow or Rust reader may replace the carrier if the kit's twin cases stay equal. The lake adds no foreign-table read of a loose Parquet
+file: in-place query of one is DuckDB's, and the two paths type a decimal differently (DuckDB keeps DECIMAL; a loaded document holds a double).
+
 ## Repository and coordinates
 
 | | |
