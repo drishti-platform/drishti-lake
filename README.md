@@ -99,7 +99,7 @@ Steps, the Windows `PKIX path building failed` fix and the install order: [docs/
 
 | Document | What |
 |---|---|
-| [docs/GUIDE.md](docs/GUIDE.md) | how to use it: the three stores and the lake file, the loader and the inbox, the read API, data contracts, the Python package; tutorials with their commands |
+| [docs/GUIDE.md](docs/GUIDE.md) | how to use it: the stores and the lake file, the loader and the inbox, the read API, data contracts, the Python package; tutorials with their commands |
 | [docs/DESIGN.md](docs/DESIGN.md) | why it is shaped so: positioning, the rules of the design, shaped reads of foreign tables |
 | [docs/POSTGRES.md](docs/POSTGRES.md) | read a lake's Delta (or Iceberg) tables from PostgreSQL in place with pg_duckdb |
 | [docs/TCK.md](docs/TCK.md) | the parity kit: cases, matrix, gates, and what a backend author implements |

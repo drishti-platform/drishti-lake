@@ -6,7 +6,7 @@ IDE: [BUILD_AND_IDE.md](BUILD_AND_IDE.md); the parity kit: [TCK.md](TCK.md); rea
 
 ## Contents
 
-1. [Storage](#storage-delta-iceberg-and-plain-files-as-one-lake) 2. [The loader](#the-loader-the-inbox-and-the-upkeep-tools) 3. [The read API](#the-read-api) 4. [Data contracts](#data-contracts) 5. [The Python package](#the-python-package-drishti_lake)
+1. [Storage](#storage-delta-iceberg-plain-files-postgresql-and-aerospike-as-one-lake) 2. [The loader](#the-loader-the-inbox-and-the-upkeep-tools) 3. [The read API](#the-read-api) 4. [Data contracts](#data-contracts) 5. [The Python package](#the-python-package-drishti_lake)
 
 ## Storage: Delta, Iceberg, plain files, PostgreSQL and Aerospike as one lake
 
@@ -221,7 +221,7 @@ A mapping of `source`, `target`, `parallel`, `memory`, `rejects`, `report`, `gua
 | `report` | `summary`, `manifest`, `progress`, `run-log`, `dry-run` |
 | `guard` | `future-days` (0), `zone`, `max-drop-share` (off unless set), `force-drop` (false): the accuracy guards below |
 
-A table's place has two forms: `target.lake` names a lake file ([STORAGE.md](#storage-delta-iceberg-and-plain-files-as-one-lake)) and the table is that file's entry for
+A table's place has two forms: `target.lake` names a lake file ([STORAGE.md](#storage-delta-iceberg-plain-files-postgresql-and-aerospike-as-one-lake)) and the table is that file's entry for
 `target.kind` (location, format, partitioning, promoted columns, vectors, id, date, latest-by, sort, layout, load mode; a load key that says
 otherwise is refused with both values named; a kind the lake file lacks is refused), or `target.path` is the table's own folder
 (`<root>/<domain>/<table>`, its layout given in the load). A folder given as `target.lake` is refused, naming both forms (kit case
