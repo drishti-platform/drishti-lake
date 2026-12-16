@@ -120,9 +120,8 @@ def pv_docs():
     docs = [json.loads(l) for l in tck.pv_lines(1000, 4, 1, 1)]
     for d in docs:
         d["BUSINESS_DATE"] = dt.date.fromisoformat(d["BUSINESS_DATE"])
-        for leg in d["LEGS"]:                                  # one struct shape: the keys of both legs, absent ones null
-            for k in ("LEG", "RATE", "FLAGS", "NOTIONAL"):
-                leg.setdefault(k, None)
+        # one struct shape, the file's field order: the keys of both legs, absent ones null
+        d["LEGS"] = [{k: leg.get(k) for k in ("LEG", "RATE", "FLAGS", "NOTIONAL")} for leg in d["LEGS"]]
     return docs
 
 

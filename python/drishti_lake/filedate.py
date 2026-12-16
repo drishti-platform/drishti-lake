@@ -24,14 +24,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-FORMATS = ("jsonl", "ndjson", "json")
+FORMATS = ("jsonl", "ndjson", "json", "parquet")
 COMPRESSIONS = ("gz", "zip", "zst")
 TAR_SUFFIXES = (".tar.gz", ".tar.zip", ".tgz", ".tar")
 ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".zip")
 DATE_FROM = ("auto", "name")
 LITTER = ("__MACOSX", "Thumbs.db")
 FIRST_YEAR = 1900
-EXTENSIONS_TEXT = "(.jsonl, .ndjson, .json, .gz, .zip, .zst; an archive .tar, .tgz, .tar.gz, .tar.zip)"
+EXTENSIONS_TEXT = "(.jsonl, .ndjson, .json, .parquet, .gz, .zip, .zst; an archive .tar, .tgz, .tar.gz, .tar.zip)"
 #: the business zone when ``LAKE_BUSINESS_ZONE`` names none (the Java loader's ``LakeOptions.DEFAULT_BUSINESS_ZONE``)
 DEFAULT_BUSINESS_ZONE = "America/New_York"
 _DATEISH = re.compile(r"^(\d{8}|\d{4}-\d{2}-\d{2})$", re.ASCII)
@@ -230,7 +230,7 @@ def ready_date(path) -> date | None:
     p = pathlib.Path(text)
     name, short = p.name, p.name
     for e in (".tar.gz", ".tar.zip", ".jsonl.gz", ".jsonl.zip", ".jsonl.zst", ".ndjson.gz", ".ndjson.zst", ".json.gz", ".tgz", ".tar",
-              ".jsonl", ".ndjson", ".json", ".gz", ".zip", ".zst"):
+              ".jsonl", ".ndjson", ".json", ".parquet", ".gz", ".zip", ".zst"):
         if name.lower().endswith(e) and len(name) > len(e):
             short = name[: len(name) - len(e)]
             break
