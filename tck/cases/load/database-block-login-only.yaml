@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# a database lake's load file may give target.database with only the login (user, password-env): the url and the schema come from the
+# root of target.path (PgLakes.bind). The row is the postgres container's own login, so this case names that store only; its load and
+# its read-back must equal the plain load of load/two-dates.
+stores: [postgres]
+inputs:
+  pv.2026-10-27.jsonl: {pv: {n: 40, scenarios: 6, dates: 1, seed: 1}}
+config: |
+  source:
+    files: '${in}/*'
+    id: POSITION_ID
+    promote: [LEGAL_ENTITY, DESK, TT_BOOK, TRADE_ID, QUANTITY, BASE_PV, CCY, POSITION_ID]
+    vectors: [SCENARIO_PV]
+  target:
+    format: ${store}
+    path: '${lake}/risk/scenario-pv'
+    domain: risk
+    kind: scenario-pv
+    database:
+      user: lake
+      password-env: LAKE_TCK_PG_PASSWORD
+steps:
+  - load: []

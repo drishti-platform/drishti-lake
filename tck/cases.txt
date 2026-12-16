@@ -25,6 +25,7 @@ load/loader-rows-stored-vectors
 load/new-promoted-column
 load/overwrite-partitions
 load/rerun-replaces-the-date
+load/database-block-login-only
 load/two-dates
 load/vector-nulls-and-text
 maintain/compact-checkpoint-vacuum
