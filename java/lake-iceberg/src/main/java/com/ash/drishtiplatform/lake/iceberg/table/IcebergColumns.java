@@ -19,6 +19,7 @@ import com.ash.drishtiplatform.lake.iceberg.scan.FileTask;
 import com.ash.drishtiplatform.lake.iceberg.types.NestedField;
 import com.ash.drishtiplatform.lake.iceberg.types.Schema;
 import com.ash.drishtiplatform.lake.iceberg.types.Type;
+import com.ash.drishtiplatform.lake.io.read.ShapeField;
 import com.ash.drishtiplatform.lake.spi.Column;
 import com.ash.drishtiplatform.lake.spi.ColumnType;
 import com.ash.drishtiplatform.lake.spi.Columns;
@@ -57,6 +58,30 @@ public final class IcebergColumns {
                         : ColumnType.OTHER;
             }
             default -> ColumnType.OTHER;
+        };
+    }
+
+    /** An Iceberg type as the shape rule's field ({@code ShapedDocument} writes values of it as JSON; the one mapping for foreign reads and loose Parquet). */
+    public static ShapeField shape(String name, Type t) {
+        return switch (t) {
+            case Type.Primitive p -> new ShapeField(name, switch (p.id()) {
+                case BOOLEAN -> ShapeField.Kind.BOOLEAN;
+                case INT -> ShapeField.Kind.INT;
+                case LONG -> ShapeField.Kind.LONG;
+                case FLOAT -> ShapeField.Kind.FLOAT;
+                case DOUBLE -> ShapeField.Kind.DOUBLE;
+                case DECIMAL -> ShapeField.Kind.DECIMAL;
+                case DATE -> ShapeField.Kind.DATE;
+                case TIME -> ShapeField.Kind.TIME;
+                case TIMESTAMP -> ShapeField.Kind.TIMESTAMP;
+                case TIMESTAMPTZ -> ShapeField.Kind.TIMESTAMPTZ;
+                case UUID -> ShapeField.Kind.UUID;
+                case FIXED, BINARY -> ShapeField.Kind.BINARY;
+                default -> ShapeField.Kind.STRING;
+            }, p.scale(), List.of());
+            case Type.Struct s -> new ShapeField(name, ShapeField.Kind.STRUCT, 0, s.fields().stream().map(f -> shape(f.name(), f.type())).toList());
+            case Type.ListType l -> new ShapeField(name, ShapeField.Kind.LIST, 0, List.of(shape("element", l.element())));
+            case Type.MapType m -> new ShapeField(name, ShapeField.Kind.MAP, 0, List.of(shape("key", m.key()), shape("value", m.value())));
         };
     }
 

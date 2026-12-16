@@ -31,7 +31,8 @@ import java.util.Map;
 /**
  * A foreign row's values as JSON, one rule for every store (docs/DESIGN.md, shaped reads): structs as objects, lists as arrays, a map with text keys
  * as an object (else an array of {@code {key, value}}), dates and times ISO ({@code 2026-09-30T18:30:00}, a fraction only when there is
- * one; a timestamp with a zone ends in {@code Z}, UTC), decimals as numbers or text, binary as base64 or left out, a null as JSON null.
+ * one; a timestamp with a zone ends in {@code Z}, UTC; a year outside 0001-9999 is refused), decimals as numbers or text, binary as base64 or left out,
+ * a null as JSON null, NaN and the infinities as JSON null.
  */
 public final class ShapedDocument {
 
@@ -126,7 +127,7 @@ public final class ShapedDocument {
             case TIMESTAMP -> v instanceof Long n ? F.textNode(timestamp(n)) : plain(v, o);
             case TIMESTAMPTZ -> v instanceof Long n ? F.textNode(timestamp(n) + "Z") : plain(v, o);
             case INT -> v instanceof Number n ? F.numberNode(n.intValue()) : plain(v, o);
-            case FLOAT -> v instanceof Number n ? F.numberNode(n.floatValue()) : plain(v, o);
+            case FLOAT -> v instanceof Number n ? (Float.isFinite(n.floatValue()) ? F.numberNode(n.floatValue()) : F.nullNode()) : plain(v, o);
             default -> plain(v, o);
         };
     }
@@ -138,8 +139,8 @@ public final class ShapedDocument {
             case Boolean b -> F.booleanNode(b);
             case Integer i -> F.numberNode(i);
             case Long l -> F.numberNode(l);
-            case Float x -> F.numberNode(x);
-            case Double d -> F.numberNode(d);
+            case Float x -> Float.isFinite(x) ? F.numberNode(x) : F.nullNode();                // NaN and the infinities have no JSON number
+            case Double d -> Double.isFinite(d) ? F.numberNode(d) : F.nullNode();
             case BigDecimal d -> o.decimalsAsText() ? F.textNode(d.toPlainString()) : F.numberNode(d);
             case java.math.BigInteger b -> F.numberNode(b);
             case byte[] b -> o.omitBinary() ? null : F.textNode(Base64.getEncoder().encodeToString(b));
@@ -170,6 +171,9 @@ public final class ShapedDocument {
     public static String timestamp(long micros) {
         LocalDateTime t = LocalDateTime.ofEpochSecond(Math.floorDiv(micros, 1_000_000L), (int) Math.floorMod(micros, 1_000_000L) * 1000,
                 ZoneOffset.UTC);
+        if (t.getYear() < 1 || t.getYear() > 9999) {
+            throw new IllegalArgumentException("year beyond 9999");
+        }
         return t.toLocalDate() + "T" + time(t.toLocalTime());
     }
 

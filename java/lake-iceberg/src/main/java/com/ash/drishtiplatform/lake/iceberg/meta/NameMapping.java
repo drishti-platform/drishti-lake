@@ -26,6 +26,11 @@ public final class NameMapping {
         this.mapping = mapping;
     }
 
+    /** The mapping of a schema's own names (for a Parquet file written without field ids: columns are matched by name). */
+    public static NameMapping of(com.ash.drishtiplatform.lake.iceberg.types.Schema schema) {
+        return new NameMapping(org.apache.iceberg.mapping.MappingUtil.create(Bridge.iceberg(schema)));
+    }
+
     /** The field id of a dotted path, or null. */
     public Integer id(String path) {
         MappedField f = mapping.find(path.split("\\."));
