@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## Unreleased (i11)
+## 0.10.0 (2026-12-15): PostgreSQL and Aerospike stores
 
 - **The guide, the design and the README describe the five stores.** Delta, Iceberg, files, PostgreSQL and Aerospike are listed as one family on one storage scheme (segments and a commit log), the public surface a host may use for them (`SqlRelation`, `lake.postgres.connect.PostgresDatabase`) is named in DESIGN.md, and GUIDE.md says how the `postgres` store differs from reading a Delta lake from PostgreSQL (POSTGRES.md).
 - **Aerospike through the one loader, and a cluster that must be consistent.** `target.format: aerospike` loads, undoes, retains (row retention, one way: no record expires), relayouts, compacts, checkpoints and sweeps like the other stores (`AerospikeLakes`: one store per cluster and root, closed with it); the store refuses, at connect, a cluster of several nodes whose namespace is not strongly consistent (a network split can keep only one of two commits) unless the lake file sets `database.accept-ap-risk: true`; the registry is listed with a server-side filter; `dropTable` and `dropLake` remove by truncate; the parity kit runs every case on Aerospike (`tck.py --containers`) and each gives its Delta case's answer.

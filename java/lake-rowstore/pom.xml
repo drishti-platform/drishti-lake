@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.9.6</version>
+    <version>0.10.0</version>
   </parent>
   <artifactId>lake-rowstore</artifactId>
   <name>Drishti Lake: the segment log shared by the database stores (PostgreSQL, Aerospike): versions, undo, time travel, rewrite and sweep</name>
