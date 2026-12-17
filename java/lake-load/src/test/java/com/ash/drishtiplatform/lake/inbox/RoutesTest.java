@@ -94,6 +94,17 @@ class RoutesTest {
     }
 
     @Test
+    void everyRegisteredFormatIsAcceptedAndAnUnknownOneRefusedNamingThemAll() throws Exception {
+        Fixture f = new Fixture(tmp);
+        var runtime = com.ash.drishtiplatform.lake.LakeRuntime.fromProcess();
+        for (String format : com.ash.drishtiplatform.lake.load.Stores.names(runtime)) {
+            assertThat(Routes.read(runtime, writeRule(f, "format: " + format), "lake", f.packs())).isNotNull();
+        }
+        assertThatThrownBy(() -> Routes.read(runtime, writeRule(f, "format: nope"), "lake", f.packs())).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("nope").hasMessageContaining(String.join(", ", com.ash.drishtiplatform.lake.load.Stores.names(runtime)));
+    }
+
+    @Test
     void withoutARuleTheNameOrTheReadyFileNamesTheTable() throws Exception {
         Fixture f = new Fixture(tmp);
         Routes.Route r = routes(f).route("position.2026-11-02.jsonl", ReadyNote.EMPTY);

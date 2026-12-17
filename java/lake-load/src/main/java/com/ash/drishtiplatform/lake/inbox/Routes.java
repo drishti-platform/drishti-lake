@@ -17,6 +17,7 @@ package com.ash.drishtiplatform.lake.inbox;
 
 import com.ash.drishtiplatform.lake.common.FileDates;
 import com.ash.drishtiplatform.lake.load.LakeLoad;
+import com.ash.drishtiplatform.lake.load.Stores;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
@@ -205,18 +206,18 @@ public final class Routes {
         if (!unmatched.equals("fail")) {
             throw new IllegalArgumentException(where + ": dataload.unmatched " + unmatched + ": fail is the only choice (a file is never guessed)");
         }
-        List<Rule> out = new ArrayList<>(d == null ? List.of() : parseRules(d, where, null));
+        List<Rule> out = new ArrayList<>(d == null ? List.of() : parseRules(runtime, d, where, null));
         for (ModuleRules m : packs == null ? List.<ModuleRules>of() : packs.moduleRules()) {      // the modules that are on, after the site's own
             JsonNode md = m.document() == null ? null : m.document().path("dataload");
             if (md != null && !md.isMissingNode() && !md.isNull()) {
-                out.addAll(parseRules(md, "module " + m.module() + ": dataload", m.module()));
+                out.addAll(parseRules(runtime, md, "module " + m.module() + ": dataload", m.module()));
             }
         }
         return new Routes(runtime, List.copyOf(out), unmatched, defaultLake, packs, where);
     }
 
     /** The rules of one {@code dataload:} block; {@code origin} is the module they come from (null: the site's own file). */
-    private static List<Rule> parseRules(JsonNode d, String where, String origin) {
+    private static List<Rule> parseRules(com.ash.drishtiplatform.lake.LakeRuntime runtime, JsonNode d, String where, String origin) {
         List<Rule> out = new ArrayList<>();
         int i = 0;
         for (JsonNode r : d.path("rules")) {
@@ -243,9 +244,9 @@ public final class Routes {
                         + "else the business today; the default) or name (a name without a date is refused)");
             }
             String format = text(r, "format");
-            format = format == null ? "delta" : format.toLowerCase(Locale.ROOT);
-            if (!format.equals("delta") && !format.equals("iceberg")) {
-                throw new IllegalArgumentException(at + ".format " + format + ": delta or iceberg");
+            format = format == null ? Stores.DEFAULT_FORMAT : format.toLowerCase(Locale.ROOT);
+            if (!Stores.knows(runtime, format)) {
+                throw new IllegalArgumentException(at + ".format " + format + ": " + String.join(", ", Stores.names(runtime)));
             }
             String dateFormat = text(r, "date-format");
             dateFormat = dateFormat == null ? "YYYY-MM-DD" : dateFormat.toUpperCase(Locale.ROOT);
@@ -459,7 +460,7 @@ public final class Routes {
         Route route = new Route(pack, kind, n.connector() != null ? n.connector() : rule != null && rule.connector() != null ? rule.connector() : tableConnector,
                 rule == null ? null : rule.table(), rule == null ? null : rule.dateField(), asOf,
                 n.key() != null ? n.key() : rule == null ? null : rule.key(), lake(n, rule),
-                rule == null ? "delta" : rule.format(), by, info.dir(), dateFrom, nameDate, dateBy, mode, null, null, n.mode() != null, lakeBy(n, rule));
+                rule == null ? Stores.DEFAULT_FORMAT : rule.format(), by, info.dir(), dateFrom, nameDate, dateBy, mode, null, null, n.mode() != null, lakeBy(n, rule));
         return anyPack ? route : byConnector(route);
     }
 
@@ -506,7 +507,7 @@ public final class Routes {
         String dateBy = asOf != null ? asOf + " from the .ready file" : nameDate != null ? nameDate + " from the name"
                 : FileDates.businessToday(runtime.options().today()) + (runtime.options().fixedToday() ? " (fixed today (lake.business.today): no date in the name)" : " (today: no date in the name)");
         return new Route(pack, table, null, table, null, asOf, n.key() != null ? n.key() : "id", lake(n, rule),
-                rule == null ? "delta" : rule.format(), "a new table " + table + " (new-table: true)", info.dir(), "auto", nameDate, dateBy,
+                rule == null ? Stores.DEFAULT_FORMAT : rule.format(), "a new table " + table + " (new-table: true)", info.dir(), "auto", nameDate, dateBy,
                 n.mode() != null ? n.mode() : defaultMode, null, domain, n.mode() != null, lakeBy(n, rule));
     }
 

@@ -90,6 +90,21 @@ public final class Stores {
                 com.ash.drishtiplatform.lake.aerospike.AerospikeStore.FORMAT).contains(format.toLowerCase(Locale.ROOT));
     }
 
+    /** Every format the registry knows: the built-in stores and the runtime's, sorted. */
+    public static java.util.List<String> names(LakeRuntime runtime) {
+        java.util.Set<String> out = new java.util.TreeSet<>(java.util.List.of(DeltaStore.FORMAT, IcebergStore.FORMAT, FilesStore.FORMAT,
+                com.ash.drishtiplatform.lake.postgres.PostgresStore.FORMAT, com.ash.drishtiplatform.lake.aerospike.AerospikeStore.FORMAT));
+        if (runtime != null) {
+            out.addAll(runtime.stores().keySet());
+        }
+        return java.util.List.copyOf(out);
+    }
+
+    /** Whether the registry knows {@code format}. */
+    public static boolean knows(LakeRuntime runtime, String format) {
+        return format != null && names(runtime).contains(format.toLowerCase(Locale.ROOT));
+    }
+
     /** The runtime's store of {@code format}, else the built-in one. */
     public static TableStore of(LakeRuntime runtime, String format) {
         return runtime.store(format).orElseGet(() -> builtIn(format));
