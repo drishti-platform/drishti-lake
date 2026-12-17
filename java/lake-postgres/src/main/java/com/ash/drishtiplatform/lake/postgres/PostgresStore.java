@@ -256,6 +256,11 @@ public final class PostgresStore implements TableStore {
     }
 
     @Override
+    public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("database", java.util.Set.of(), false, true);
+    }
+
+    @Override
     public Capabilities capabilities() {
         return CAPABILITIES;
     }

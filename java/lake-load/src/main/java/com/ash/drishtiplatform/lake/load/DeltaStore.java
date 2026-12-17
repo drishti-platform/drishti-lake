@@ -93,6 +93,11 @@ public final class DeltaStore implements TableStore {
     }
 
     @Override
+    public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("", java.util.Set.of(), true, false);
+    }
+
+    @Override
     public Capabilities capabilities() {
         return Capabilities.all();
     }

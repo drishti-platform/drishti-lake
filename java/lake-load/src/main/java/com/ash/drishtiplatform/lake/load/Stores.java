@@ -55,6 +55,22 @@ public final class Stores {
         return UPKEEPS;
     }
 
+    /** The loader options of a format's store (B2): its block and flags; unknown formats: none. */
+    static com.ash.drishtiplatform.lake.spi.StoreOptions options(LakeRuntime runtime, String format) {
+        return runtime == null || runtime.store(format).isEmpty() && !isBuiltIn(format) ? com.ash.drishtiplatform.lake.spi.StoreOptions.none() : of(runtime, format).options();
+    }
+
+    /** Every {@code target.<block>} key of the built-in stores and the runtime's. */
+    static java.util.Set<String> blocks(LakeRuntime runtime) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        for (String f : new String[] {DeltaStore.FORMAT, IcebergStore.FORMAT, FilesStore.FORMAT, com.ash.drishtiplatform.lake.postgres.PostgresStore.FORMAT,
+                com.ash.drishtiplatform.lake.aerospike.AerospikeStore.FORMAT}) {
+            out.add(builtIn(f).options().block());
+        }
+        out.remove("");
+        return out;
+    }
+
     /** The built-in store of {@code format} ({@code delta}, {@code iceberg}, {@code files}, {@code postgres} or {@code aerospike}). */
     public static TableStore builtIn(String format) {
         return switch (format.toLowerCase(Locale.ROOT)) {

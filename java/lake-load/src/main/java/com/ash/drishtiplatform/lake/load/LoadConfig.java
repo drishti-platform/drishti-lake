@@ -81,7 +81,6 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         }
     }
 
-    /** The table and its layout. */
     /** The load mode that replaces, of each date, only the partitions the input brings ({@code WriteSpec#partitionsOnly}). */
     static final String OVERWRITE_PARTITIONS = "overwrite-partitions";
 
@@ -97,10 +96,6 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
                 case "default" -> "the inbox's default-mode";
                 default -> "the load rules' default";
             };
-        }
-
-        boolean isIceberg() {
-            return format.equals("iceberg");
         }
 
         /** The mode as the summary names it: append, overwrite-dates or overwrite-partitions. */
@@ -160,14 +155,16 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
     static final List<String> DEFAULT_SORT = List.of("LEGAL_ENTITY", "DESK", "id");
     private static final Set<String> SECRETS = Set.of("access-key", "secret-key", "s3.access-key", "s3.secret-key", "session-token",
             "s3.session-token", "credential", "token", "password");
+    /** The keys every target has; each store adds its own block ({@link com.ash.drishtiplatform.lake.spi.StoreOptions#block}). */
+    private static final Set<String> TARGET_COMMON = Set.of("format", "path", "lake", "domain", "kind", "table", "storage-options", "mode", "properties", "layout",
+            "batch-id", "default-mode", "contract");
     private static final Map<String, Set<String>> KEYS = Map.of(
             "", Set.of("source", "target", "parallel", "memory", "rejects", "report", "lock", "datasets", "guard"),
             "guard", Set.of("future-days", "zone", "max-drop-share", "force-drop"),
             "source", Set.of("files", "recursive", "storage-options", "format", "id", "date", "as-of", "date-from", "promote", "vectors", "vector", "flatten",
                     "partition-by", "pack", "connector", "latest-by", "dataset", "archive"),
             "source.archive", Set.of("max-mb", "max-ratio", "max-members", "validate"),
-            "target", Set.of("format", "path", "lake", "domain", "kind", "table", "storage-options", "mode", "properties", "iceberg", "database", "layout",
-                    "batch-id", "default-mode", "contract"),
+            "target", TARGET_COMMON,
             "target.layout", Set.of("sort-by", "file-size-mb", "row-group-mb", "compression", "vector-compression", "byte-stream-split",
                     "shard-aligned", "vector-type"),
             "parallel", Set.of("readers", "parsers", "writers", "queue-mb", "split-mb"),
@@ -212,7 +209,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
     }
 
     static LoadConfig of(com.ash.drishtiplatform.lake.LakeRuntime rt, ObjectNode tree) {
-        check("", tree);
+        check(rt, "", tree);
         JsonNode ds = tree.get("datasets");
         if (ds != null && !ds.isNull()) {
             Map<String, LoadConfig> each = datasets(rt, tree, ds);
@@ -353,7 +350,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         if (sharing.size() < 2) {
             return src;
         }
-        boolean byPromoted = !format.equals("delta");       // Iceberg (partitioned by date alone) and files: a promoted column too
+        boolean byPromoted = !Stores.options(rt, format).partitionsByColumns();       // Iceberg (partitioned by date alone) and files: a promoted column too
         List<String> columns = (byPromoted ? java.util.stream.Stream.concat(src.partitionBy().stream(), src.promote().stream()).toList()
                 : src.partitionBy()).stream().map(RowPlan::column).toList();
         Map<String, String> slice = TargetRules.slice(src.set(), columns);
@@ -400,14 +397,14 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         JsonNode mem = tree.path("memory");
         JsonNode rj = tree.path("rejects");
         JsonNode rp = tree.path("report");
-        check("source", s);
-        check("target", t);
-        check("target.layout", l);
-        check("parallel", p);
-        check("memory", mem);
-        check("rejects", rj);
-        check("report", rp);
-        check("source.archive", s.path("archive"));
+        check(rt, "source", s);
+        check(rt, "target", t);
+        check(rt, "target.layout", l);
+        check(rt, "parallel", p);
+        check(rt, "memory", mem);
+        check(rt, "rejects", rj);
+        check(rt, "report", rp);
+        check(rt, "source.archive", s.path("archive"));
         String format = r.text(s, "format", "jsonl").toLowerCase(Locale.ROOT);
         if (!format.equals("jsonl") && !format.equals("ndjson") && !format.equals(LOADER_ROWS)) {
             throw new IllegalArgumentException("source.format " + format + ": the loader reads JSON Lines (jsonl: a document a line), or "
@@ -518,7 +515,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
                 entry != null ? entry.partitionBy() : r.list(s, "partition-by"), latestBy == null ? DEFAULT_LATEST_BY : latestBy.strip(), dateFrom,
                 constants, Map.of(), loaderRowsOf);
 
-        String tf =r.text(t, "format", entry != null ? entry.format() : "delta").toLowerCase(Locale.ROOT);
+        String tf =r.text(t, "format", entry != null ? entry.format() : Stores.DEFAULT_FORMAT).toLowerCase(Locale.ROOT);
         if (entry != null) {
             agree(entry, "format", tf, entry.format());
         }
@@ -550,9 +547,11 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         src = withSlice(rt, src, packDir, r.text(s, "connector", null), r.text(t, "kind", null), r.text(t, "table", null), tf, loadMode);
         Map<String, String> targetStorage =t.has("storage-options") ? storage(r, t.path("storage-options"), "target.storage-options") : sourceStorage;
         // the format's own options: Iceberg's catalog (target.iceberg) or a postgres or aerospike lake's database (target.database), both handed to the store
-        Map<String, String> iceberg = (tf.equals("postgres") || tf.equals("aerospike")) ? r.map(t.path("database"), "target.database") : r.map(t.path("iceberg"), "target.iceberg");
-        iceberg.keySet().stream().filter(k -> SECRETS.contains(k) && !isReference(t.path((tf.equals("postgres") || tf.equals("aerospike")) ? "database" : "iceberg").path(k).asText())).findFirst().ifPresent(k -> {
-            throw new IllegalArgumentException("target." + ((tf.equals("postgres") || tf.equals("aerospike")) ? "database." : "iceberg.") + k + ": a secret is never written in the file; give ${AN_ENVIRONMENT_VARIABLE}");
+        com.ash.drishtiplatform.lake.spi.StoreOptions storeOptions = Stores.options(r.runtime(), tf);
+        String block = storeOptions.block();
+        Map<String, String> iceberg = block.isEmpty() ? Map.of() : r.map(t.path(block), "target." + block);
+        iceberg.keySet().stream().filter(k -> (SECRETS.contains(k) || storeOptions.secrets().contains(k)) && !isReference(t.path(block).path(k).asText())).findFirst().ifPresent(k -> {
+            throw new IllegalArgumentException("target." + block + "." + k + ": a secret is never written in the file; give ${AN_ENVIRONMENT_VARIABLE}");
         });
         if (entry != null) {                                // the lake file's layout where this file gives none; a different value is refused
             ObjectNode lo = l instanceof ObjectNode o ? o : t instanceof ObjectNode to ? to.putObject("layout") : JsonNodeFactory.instance.objectNode();
@@ -592,24 +591,16 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
             }
             Map<String, String> merged = new LinkedHashMap<>(entry.properties());
             String interval = entry.maintenance().get("checkpoint-interval");       // the lake file's maintenance: a Delta table's property
-            if (interval != null && !interval.isBlank() && entry.format().equals("delta")) {
+            if (interval != null && !interval.isBlank() && entry.format().equals(DeltaStore.FORMAT)) {
                 merged.putIfAbsent("delta.checkpointInterval", interval.trim());
             }
             merged.putAll(props);
             props = merged;
-            if ((tf.equals("postgres") || tf.equals("aerospike")) && !lake.database().isEmpty()) {
-                Map<String, String> db = new LinkedHashMap<>(lake.database());
-                db.putAll(iceberg);
-                iceberg = db;
+            if (!block.isEmpty() && !lake.options(block).isEmpty()) {
+                Map<String, String> merged2 = new LinkedHashMap<>(lake.options(block));
+                merged2.putAll(iceberg);
+                iceberg = merged2;
             }
-            if (tf.equals("iceberg") && !lake.catalog().isEmpty()) {
-                Map<String, String> cat = new LinkedHashMap<>(lake.catalog());
-                cat.putAll(iceberg);
-                iceberg = cat;
-            }
-        }
-        if (entry == null && path != null) {
-            refuseUnmanagedRoot(rt, path);
         }
         props = com.ash.drishtiplatform.lake.spi.TableProperties.forStore(tf, props);     // the product's names as the format's own (TableProperties)
         Target tgt = new Target(tf, path, r.text(t, "lake", null), domain, r.text(t, "kind", null), table, targetStorage, props, iceberg, layout,
@@ -832,7 +823,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         return v.startsWith("${") && v.endsWith("}");
     }
 
-    private static void check(String section, JsonNode n) {
+    private static void check(com.ash.drishtiplatform.lake.LakeRuntime runtime, String section, JsonNode n) {
         if (n.isMissingNode() || n.isNull()) {
             return;
         }
@@ -840,10 +831,16 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
             throw new IllegalArgumentException((section.isEmpty() ? "the file" : section) + ": a mapping of keys");
         }
         Set<String> known = KEYS.get(section);
+        if (section.equals("target")) {
+            Set<String> all = new java.util.TreeSet<>(known);
+            all.addAll(Stores.blocks(runtime));
+            known = all;
+        }
+        Set<String> allowed = known;
         n.fieldNames().forEachRemaining(k -> {
-            if (!known.contains(k)) {
+            if (!allowed.contains(k)) {
                 throw new IllegalArgumentException((section.isEmpty() ? "" : section + ".") + k + " is not a key of the loader (" + String.join(", ",
-                        known.stream().sorted().toList()) + "); docs/guides/CLI_REFERENCE.md section 4.13 lists them");
+                        allowed.stream().sorted().toList()) + "); docs/guides/CLI_REFERENCE.md section 4.13 lists them");
             }
         });
     }

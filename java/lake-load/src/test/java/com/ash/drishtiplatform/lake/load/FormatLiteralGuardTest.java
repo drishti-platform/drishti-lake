@@ -31,13 +31,13 @@ import org.junit.jupiter.api.Test;
  * One way per job (i12 W4): a format name belongs to its own store classes ({@code <Format>Store}, {@code <Format>Target},
  * {@code <Format>StoreUpkeep}, {@code <Format>Upkeep}) and to {@link Stores}. Maintenance, retention and undo ask {@link Stores#upkeep}; no other class of
  * the load package may name Delta, Iceberg, PostgreSQL or Aerospike as a string literal. The classes in {@link #LEGACY} still do (the loader's per-format
- * option sets wait for a store seam); the list may only shrink, so a new literal anywhere fails here.
+ * option sets are the stores' own now); the list may only shrink, so a new literal anywhere fails here.
  */
 class FormatLiteralGuardTest {
 
     private static final Pattern LITERAL = Pattern.compile("\"(delta|iceberg|postgres|aerospike)\"");
     private static final Pattern OWN = Pattern.compile("(Delta|Iceberg|Postgres|Aerospike|Files)(Store|Target|StoreUpkeep|Upkeep)\\.java|Stores\\.java");
-    private static final Set<String> LEGACY = Set.of("LakeCheck.java", "LoadConfig.java", "Loader.java");
+    private static final Set<String> LEGACY = Set.of();
 
     @Test
     void noFormatLiteralOutsideTheStoreClasses() throws IOException {

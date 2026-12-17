@@ -227,7 +227,7 @@ public final class LakeLoad {
         }
         LoadReport report = loader.report;
         String error = null;
-        boolean rest = cfg.target().isIceberg() && "rest".equalsIgnoreCase(cfg.target().iceberg().getOrDefault("catalog", ""));
+        boolean rest = "rest".equalsIgnoreCase(cfg.target().iceberg().getOrDefault("catalog", ""));
         boolean local = LocalPaths.isLocal(cfg.lakeRoot()) && !rest;
         Path lake = local ? Path.of(LocalPaths.toLocal(cfg.lakeRoot(), LocalPaths.WINDOWS)) : null;
         String[] dt = cfg.domainAndTable();

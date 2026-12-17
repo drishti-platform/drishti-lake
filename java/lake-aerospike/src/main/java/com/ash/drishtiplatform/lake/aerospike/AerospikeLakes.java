@@ -173,6 +173,11 @@ public final class AerospikeLakes implements TableStore {
     }
 
     @Override
+    public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("database", java.util.Set.of(), false, false);
+    }
+
+    @Override
     public Capabilities capabilities() {
         return AerospikeStore.CAPABILITIES;
     }

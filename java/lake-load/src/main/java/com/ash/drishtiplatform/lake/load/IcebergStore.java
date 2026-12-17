@@ -80,6 +80,11 @@ public final class IcebergStore implements TableStore {
     }
 
     @Override
+    public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("iceberg", java.util.Set.of(), false, false);
+    }
+
+    @Override
     public Capabilities capabilities() {
         return Capabilities.all();
     }

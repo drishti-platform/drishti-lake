@@ -38,6 +38,11 @@ public interface TableStore {
     /** What the store cannot do, with the reasons. */
     Capabilities capabilities();
 
+    /** The store's own loader-file options and loader flags ({@link StoreOptions}); by default none. */
+    default StoreOptions options() {
+        return StoreOptions.none();
+    }
+
     /** Whether the table exists. */
     boolean exists(LakeRuntime runtime, TableRef table) throws IOException;
 
