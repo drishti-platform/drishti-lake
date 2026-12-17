@@ -446,8 +446,8 @@ public final class Lakes {
             secrets(where, "catalog", cat, catalog);
         }
         String ctype = catalog.getOrDefault("type", "none");
-        if (!Set.of("none", "rest", "glue", "s3tables", "hadoop").contains(ctype)) {
-            throw new IllegalArgumentException(where + ": catalog.type " + ctype + ": none (path tables), rest, glue or s3tables");
+        if (!Set.of("none", "rest", "glue", "s3tables", "hadoop", "jdbc").contains(ctype)) {
+            throw new IllegalArgumentException(where + ": catalog.type " + ctype + ": none (path tables), rest, glue, s3tables or jdbc");
         }
         if (format.equals("delta") && !ctype.equals("none")) {
             throw new IllegalArgumentException(where + ": catalog: is Iceberg's; a Delta lake's tables are paths under its root");

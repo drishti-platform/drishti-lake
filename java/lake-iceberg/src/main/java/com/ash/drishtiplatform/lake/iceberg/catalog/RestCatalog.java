@@ -96,11 +96,7 @@ public final class RestCatalog implements Catalog {
         org.apache.iceberg.rest.RESTSessionCatalog c = new org.apache.iceberg.rest.RESTSessionCatalog(
                 config -> org.apache.iceberg.rest.HTTPClient.builder(config).uri(config.get("uri"))
                         .withHeaders(org.apache.iceberg.rest.RESTUtil.configHeaders(config)).build(),
-                (context, tableProps) -> {
-                    DrishtiFileIO f = new DrishtiFileIO(io.runtime());
-                    f.initialize(tableProps);
-                    return f;
-                });
+                (context, tableProps) -> fileIO(io, tableProps));
         try {
             c.initialize(s.getOrDefault("source-name", "drishti"), props);
         } catch (org.apache.iceberg.exceptions.NotAuthorizedException e) {
@@ -112,6 +108,13 @@ public final class RestCatalog implements Catalog {
         }
         String ns = s.getOrDefault("namespace", "").isBlank() ? domain : s.get("namespace");
         return new RestCatalog(c, ns.isBlank() ? Namespace.empty() : Namespace.of(ns.split("\\.")), io, uri, proxy);
+    }
+
+    /** The file access of a table of any catalog of this package: this runtime's, with the table's own settings (the credentials a REST catalog vends). */
+    static org.apache.iceberg.io.FileIO fileIO(FileAccess io, Map<String, String> tableProps) {
+        DrishtiFileIO f = new DrishtiFileIO(io.runtime());
+        f.initialize(tableProps);
+        return f;
     }
 
     public ProxySettings proxy() {

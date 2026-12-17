@@ -196,6 +196,27 @@ class LakesTest {
     }
 
     @Test
+    void aJdbcCatalogLakeHandsItsSettingsToTheConnectorAndKeepsNoPasswordValue() {
+        Lake jdbc = Lakes.parse("lake: main\nformat: iceberg\nroot: /srv/wh\ncatalog: {type: jdbc, url: 'jdbc:postgresql://db:5432/cat', user: lake, password-env: CAT_PASSWORD}\n"
+                + "tables:\n  risk.trade: {}\n", "main", ENV);
+        Map<String, String> s = ConnectorLake.expand("t", "iceberg", List.of("trade"), Map.of("lake", "main"), () -> Lakes.of(jdbc), x -> { });
+        assertEquals("jdbc", s.get("catalog"));
+        assertEquals("jdbc:postgresql://db:5432/cat", s.get("url"));
+        assertEquals("CAT_PASSWORD", s.get("password-env"));      // the NAME of the variable, never a password
+        assertEquals("/srv/wh", s.get("root"));
+        assertEquals("risk", s.get("domain"));
+        IllegalArgumentException delta = assertThrows(IllegalArgumentException.class,
+                () -> Lakes.parse("lake: d\nformat: delta\ncatalog: {type: jdbc, url: 'jdbc:postgresql://db/x'}\n", "d", ENV));
+        assertTrue(delta.getMessage().contains("catalog: is Iceberg's"));
+        IllegalArgumentException secret = assertThrows(IllegalArgumentException.class,
+                () -> Lakes.parse("lake: d\nformat: iceberg\ncatalog: {type: jdbc, url: 'jdbc:postgresql://db/x', password: plain}\n", "d", ENV));
+        assertTrue(secret.getMessage().contains("a secret is never written in a lake file"));
+        IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class,
+                () -> Lakes.parse("lake: d\nformat: iceberg\ncatalog: {type: hive}\n", "d", ENV));
+        assertTrue(unknown.getMessage().contains("rest, glue, s3tables or jdbc"));
+    }
+
+    @Test
     void aChildProcessIsHandedTheSettingsTheLakeFilesUse() throws Exception {
         Path lakes = Files.createDirectories(tmp.resolve("env-lakes"));
         Files.writeString(lakes.resolve("main.yaml"), "lake: main\nroot: ${SITE_LAKE_ROOT:/x}/delta\n");
