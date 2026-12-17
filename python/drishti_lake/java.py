@@ -66,6 +66,23 @@ def run(tool: str, args: list[str], out=None, env=None) -> int:
     return p.returncode
 
 
+LOAD_CLASS = "com.ash.drishtiplatform.lake.load.LakeLoad"
+
+
+def run_load(args: list[str], out=None, env=None) -> int:
+    """Runs the Java loader (``LakeLoad``) with ``args`` as the command line would, its output to ``out``; the exit code (2 without a class path or Java, in words)."""
+    out = out or sys.stdout
+    try:
+        cmd = [java(env), "-cp", classpath(env), LOAD_CLASS] + list(args)
+    except JavaError as e:
+        print(f"lakeload: {e}", file=out)
+        return 2
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, env=env if env is not None else None)
+    out.write(p.stdout.decode("utf-8", errors="replace"))
+    out.flush()
+    return p.returncode
+
+
 def lake_table(lake: str, kind: str, domain: str | None = None, table: str | None = None, lakes_dir: str | None = None, env=None,
                lakes_files: str | None = None) -> dict:
     """A named lake's entry for a kind (``LakesCli table``): its location, format and settings as the Java loader reads them."""

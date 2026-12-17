@@ -229,6 +229,55 @@ class Lake:
         except _flight.Refusal as e:
             raise SourceRefused(e.words, e.code) from None
 
+    def write(self, name: str, data, *, business_date=None, mode=None, load_id=None, batch_id=None) -> dict:
+        """Hands rows to the server's data inbox as the caller; the server's JSON answer (the file received, its rows counted). The Java loader
+        commits it in the inbox's next cycle, into whatever store the lake file names for ``name``: this method never names a store.
+
+        ``data`` is a ``pyarrow.Table``, a ``RecordBatchReader`` or the path of a JSONL file (plain or ``.gz``). It is staged as JSONL.gz under
+        ``TMPDIR`` named ``<name>.<business_date>.jsonl.gz`` (the load name rules: ``filedate``, the one parser; without a date the server
+        takes its business today), uploaded, and the staging file removed. ``mode``, ``load_id`` and ``batch_id`` are not carried by the upload
+        (they belong to a route rule of the inbox): giving one is refused in words, not dropped."""
+        import json
+        import gzip
+        import shutil
+        import tempfile
+
+        from . import filedate
+
+        for k, v in (("mode", mode), ("load_id", load_id), ("batch_id", batch_id)):
+            if v is not None:
+                raise SourceRefused(f"write({k}=...): the upload carries no {k}; set it in the inbox's route rule for {name}")
+        if not name or "/" in name or name.startswith("."):
+            raise SourceRefused(f"write: {name!r} is not a table name")
+        day = _day(business_date)
+        staged = f"{name}.{day}.jsonl.gz" if day else f"{name}.jsonl.gz"
+        parsed = filedate.parse(staged)
+        if parsed.error or (day and parsed.date != date.fromisoformat(day)):
+            raise SourceRefused(f"write: {staged} does not read back as table {name}" + (f" on {day}" if day else "") + f" ({parsed.error or 'the name rules'})")
+        folder = tempfile.mkdtemp(prefix="drishti-lake-write-")
+        path = os.path.join(folder, staged)
+        try:
+            if isinstance(data, (str, os.PathLike)):
+                src = os.fspath(data)
+                if src.endswith(".gz"):
+                    shutil.copyfile(src, path)
+                else:
+                    with open(src, "rb") as f, gzip.open(path, "wb") as g:
+                        shutil.copyfileobj(f, g)
+            else:
+                import pyarrow as pa
+                batches = data.to_batches() if isinstance(data, pa.Table) else data
+                with gzip.open(path, "wt", encoding="utf-8", newline="\n") as g:
+                    for b in batches:
+                        for row in b.to_pylist():
+                            g.write(json.dumps(row, ensure_ascii=False, default=str, separators=(",", ":")) + "\n")
+            try:
+                return self._wire.upload(staged, path)
+            except _flight.Refusal as e:
+                raise SourceRefused(e.words, e.code) from None
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
     def close(self):
         self._wire.close()
 

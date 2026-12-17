@@ -65,6 +65,33 @@ class FlightTransport:
                 raise Refusal(getattr(e, "code", f"HTTP-{e.status}"), getattr(e, "detail", str(e)), status=e.status) from None
             raise
 
+    UPLOAD = "/api/v1/admin/dataload/upload"
+
+    def upload(self, name: str, path: str) -> dict:
+        """POSTs the file at ``path`` as the raw body to the server's data-inbox upload as ``?file=<name>``, as the caller; the server's JSON answer.
+        A refusal raises ``Refusal`` with the server's code and words."""
+        import json
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        size = os.path.getsize(path)
+        with open(path, "rb") as body:
+            req = urllib.request.Request(f"{self.url}{self.UPLOAD}?file={urllib.parse.quote(name, safe='')}", data=body, method="POST")
+            req.add_header("Authorization", f"Bearer {self.token}")
+            req.add_header("Content-Type", "application/octet-stream")
+            req.add_header("Content-Length", str(size))
+            try:
+                with urllib.request.urlopen(req, timeout=600) as r:
+                    text = r.read().decode("utf-8")
+            except urllib.error.HTTPError as e:
+                try:
+                    p = json.loads(e.read().decode("utf-8") or "{}")
+                except ValueError:
+                    p = {}
+                raise Refusal(p.get("code", f"HTTP-{e.code}"), p.get("detail", e.reason), status=e.code) from None
+        return json.loads(text) if text.strip() else {}
+
     def close(self):
         if self._flight is not None and hasattr(self._flight, "close"):
             self._flight.close()

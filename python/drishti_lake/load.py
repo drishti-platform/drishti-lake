@@ -29,7 +29,7 @@ STATE = "_drishti-lake"
 USAGE = ("usage: python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--table T] [--kind K] "
          "[--mode append|replace] [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] "
          "[--future-days N] [--zone Z] [--max-drop-share F] [--force-drop] [--no-lock] "
-         "[--no-run-log] [--dry-run] [--run-id ID] [--json] [-q]")
+         "[--no-run-log] [--dry-run] [--run-id ID] [--json] [-q] [--engine auto|java|python]")
 
 
 class LoadError(Exception):
@@ -50,6 +50,8 @@ def main(argv: list[str], out=None) -> int:
     out = out or sys.stdout
     t0 = time.monotonic()
     cfg_file, sets, json_out, quiet, given_run = None, [], False, False, None
+    engine = (os.environ.get("LAKE_ENGINE") or "auto").strip().lower()
+    passed = list(argv)                                 # what the Java loader is given, unless --engine says otherwise
     flags = {"--summary": "report.summary", "--progress": "report.progress", "--dataset": "source.dataset", "--as-of": "source.as-of",
              "--table": "target.table", "--pack": "source.pack", "--kind": "target.kind", "--mode": "target.mode", "--key": "source.id",
              "--date-from": "source.date-from", "--future-days": "guard.future-days", "--zone": "guard.zone",
@@ -58,6 +60,13 @@ def main(argv: list[str], out=None) -> int:
         i = 0
         while i < len(argv):
             a = argv[i]
+            if a == "--engine":
+                if i + 1 >= len(argv):
+                    raise ValueError("--engine needs a value")
+                engine = argv[i + 1].strip().lower()
+                i += 2
+                passed = [x for j, x in enumerate(argv) if x != "--engine" and not (j > 0 and argv[j - 1] == "--engine")]
+                continue
             if a in ("--config", "--set", "--run-id") or a in flags:
                 if i + 1 >= len(argv):
                     raise ValueError(f"{a} needs a value")
@@ -94,8 +103,22 @@ def main(argv: list[str], out=None) -> int:
     except ValueError as e:
         print(f"lakeload: {e}", file=out)
         return FAILED
+    if engine not in ("auto", "java", "python"):
+        print(f"lakeload: --engine {engine}: auto (the Java loader, except a Delta table by the delta-rs path), java or python (a Delta table only)", file=out)
+        return FAILED
+    if engine == "java":
+        return _java(passed, out)
     try:
         cfg = configs.read(cfg_file, sets)
+    except configs.ConfigError as e:
+        if configs.JAVA in str(e):                      # the table is one the Python path does not write
+            if engine == "python":
+                print(f"lakeload: engine python is the delta-rs path and writes Delta tables only; this load is not one ({e}); "
+                      "use engine java (or auto), the same loader for every store", file=out)
+                return FAILED
+            return _java(passed, out)
+        print(f"lakeload: the configuration: {e}", file=out)
+        return FAILED
     except (OSError, ValueError) as e:
         print(f"lakeload: the configuration: {e}", file=out)
         return FAILED
@@ -158,6 +181,12 @@ def main(argv: list[str], out=None) -> int:
                   f"rejected: {report.rejected:,}", file=out)
         print(report.log_line(), file=out)
     return report.exit_code()
+
+
+def _java(argv: list[str], out) -> int:
+    """The Java loader with the same arguments: the configuration file is the one LoadRequest, whichever store it names."""
+    from . import java
+    return java.run_load(argv, out=out)
 
 
 def take_lock(lake: str, domain: str, table: str):
