@@ -1,0 +1,249 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
+# Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
+"""One source API for Python, the same contract as the Java source plugin (design: one source plugin, section 4).
+
+    lake = connect()                                   # the server-address and token environment variables (or url=, token=)
+    t = lake.table("trade")                            # a symbolic table name, never a path
+    t.latest_date(); t.dates(); t.version(); t.fetch("T-1")
+    t.columns(["TRADE_ID", "DESK"], on=day)            # pyarrow.Table, as the caller (masks, row rules, entitlements applied by the server)
+    t.vectors("PNL", on=day).matrix                    # read-only numpy view over the Arrow buffer (no client-side copy)
+
+Two transports, invisible to the caller: ``flight`` (every read goes through the server's Flight forms as the caller) and ``mapped``
+(a file the host maps for a worker it launched: the vector column is a numpy view over the mapping). the ``SOURCE_PYTHON_TRANSPORT`` environment variable
+(``auto``, ``flight``, ``mapped``) or ``connect(transport=...)`` forces one. Nothing is cached: two ``Lake`` objects share no state, so two
+people in one process never see each other's answers. A refusal is ``SourceRefused`` with the server's code and words. No server, no source
+API: this module never reads a store by itself."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+
+from . import _flight
+
+__all__ = ["connect", "Lake", "Table", "Vectors", "Stamp", "Health", "SourceRefused"]
+
+TRANSPORTS = ("auto", "flight", "mapped")
+
+
+class SourceRefused(RuntimeError):
+    """A call the source refuses, in words; ``code`` is the server's code (``LK-...`` and the like) when it gave one."""
+
+    def __init__(self, words: str, code: str = ""):
+        super().__init__(f"{code}: {words}" if code else words)
+        self.code = code
+        self.words = words
+
+
+@dataclass(frozen=True)
+class Stamp:
+    """The truth about an answer: the data version it is as of, when it was last refreshed (None until the hot memory says), when checked."""
+
+    as_of: str
+    refreshed_at: datetime | None
+    checked_at: datetime
+
+
+@dataclass(frozen=True)
+class Health:
+    state: str                                  # UP, DEGRADED or DOWN
+    reasons: list[str] = field(default_factory=list)
+    checked_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class Vectors:
+    """One vector column of a date: ``ids`` (one per row) and ``matrix``, a read-only C-order numpy view (rows x width) over the Arrow
+    buffer: this object makes no copy, and keeps the table alive while the view is in use."""
+
+    def __init__(self, ids: list[str], table, column: str):
+        import pyarrow as pa
+
+        col = table.column(column)
+        arr = col.chunk(0) if col.num_chunks == 1 else col.combine_chunks()          # one chunk: the buffers themselves, not a copy
+        if not pa.types.is_fixed_size_list(arr.type):
+            raise SourceRefused(f"{column} is not a vector column (fixed-size list of numbers)")
+        if arr.null_count:
+            raise SourceRefused(f"{column} has rows without a vector on this date")
+        width = arr.type.list_size
+        values = arr.flatten()
+        try:
+            flat = values.to_numpy(zero_copy_only=True)
+        except pa.ArrowInvalid:
+            raise SourceRefused(f"{column} cannot be viewed without a copy") from None
+        self.ids = ids
+        self._table = table                      # keeps the buffers (and a mapping) alive
+        self.matrix = flat.reshape(len(arr), width)
+        self.matrix.flags.writeable = False
+
+
+def _day(d) -> str | None:
+    return None if d is None else d.isoformat() if isinstance(d, (date, datetime)) else str(d)
+
+
+def _lines(where) -> list[str] | None:
+    return None if not where else [where] if isinstance(where, str) else list(where)
+
+
+class Table:
+    """One table of the lake. Every method reads as the caller; ``on`` is a business date (None: the latest), ``known_at`` an instant."""
+
+    def __init__(self, lake: "Lake", name: str):
+        self._lake = lake
+        self.name = name
+
+    # ---- metadata (HTTP) ---------------------------------------------------------------------------------------------------
+
+    def _info(self) -> dict:
+        return self._lake._wire.get(f"/data/{self.name}")
+
+    def dates(self) -> list[date]:
+        return sorted(date.fromisoformat(d) for d in self._info().get("dates", []))
+
+    def latest_date(self) -> date | None:
+        ds = self.dates()
+        return ds[-1] if ds else None
+
+    def version(self, on: date | None = None) -> str:
+        """An opaque string that changes when the readable rows of the date change (the table's latest date when ``on`` is None)."""
+        on = on or self.latest_date()
+        if on is None:
+            return ""
+        c = self._lake._wire.get(f"/data/{self.name}/count", date=_day(on))
+        return f"{c.get('total', c.get('rows', 0))}:{c.get('bytes', 0)}"
+
+    def stamp(self, on: date) -> Stamp:
+        return Stamp(self.version(on), None, datetime.now(timezone.utc))
+
+    def fetch(self, id: str, *, on=None, known_at=None) -> dict | None:
+        """The entity's document, or None when the table holds no such id on that date."""
+        try:
+            return self._lake._wire.get(f"/entities/{self.name}/{id}/raw", as_of=_day(on), known_at=_day(known_at))
+        except _flight.Refusal as e:
+            if e.status == 404:
+                return None
+            raise SourceRefused(e.words, e.code) from None
+
+    # ---- bulk reads (the transport decides how the bytes travel) ------------------------------------------------------------
+
+    def _request(self, on, columns=None, where=None, known_at=None, **more) -> dict:
+        req: dict = {"kind": self.name}
+        if on is not None:
+            req["on"] = _day(on)
+        if known_at is not None:
+            req["known_at"] = _day(known_at)
+        if columns is not None:
+            req["columns"] = list(columns)
+        if where:
+            req["where"] = _lines(where)
+        req.update({k: v for k, v in more.items() if v is not None})
+        return req
+
+    def _table(self, request: dict):
+        lake = self._lake
+        if lake._transport != "flight":
+            h = lake._handover(self.name, request) if lake._handover else None
+            if h is not None:
+                return _read_mapped(h, request)
+            if lake._transport == "mapped":
+                raise SourceRefused("transport 'mapped' needs a worker the host launched (it gives the mapped file); this process has none: use "
+                                    "transport 'flight' or 'auto'")
+        return lake._read(request)
+
+    def columns(self, names: list[str], *, on=None, where=None, known_at=None):
+        """The named columns of the date as a ``pyarrow.Table`` (masked columns are left out by the server, never filled in)."""
+        return self._table(self._request(on, names, where, known_at))
+
+    def scan(self, columns, *, on=None, where=None, batch_rows: int = 65536):
+        """The columns as a ``pyarrow.RecordBatchReader`` of at most ``batch_rows`` rows per batch."""
+        import pyarrow as pa
+
+        t = self._table(self._request(on, columns, where, None, batch_rows=batch_rows))
+        return pa.RecordBatchReader.from_batches(t.schema, t.to_batches(max_chunksize=batch_rows))
+
+    def documents(self, *, on=None, where=None, known_at=None):
+        """Every row of the date as a dict, in the server's order."""
+        yield from self._table(self._request(on, None, where, known_at)).to_pylist()
+
+    def vectors(self, column: str, *, on=None, ids=None, known_at=None) -> Vectors:
+        """The vector column of the date (of ``ids`` when given) as ``Vectors``; a masked vector column is refused by name."""
+        key = self._info().get("key")
+        if not key:
+            raise SourceRefused(f"{self.name} has no single key column: its vectors cannot be told apart by id")
+        req = self._request(on, [key, column], None, known_at, vectors=column, ids=None if ids is None else list(ids))
+        t = self._table(req)
+        return Vectors([str(i) for i in t.column(key).to_pylist()], t, column)
+
+
+def _read_mapped(handover: dict, request: dict):
+    """A hot date's file the host mapped for this worker: columns come back as views over the mapping (no copy)."""
+    import pyarrow as pa
+
+    if request.get("where"):
+        raise SourceRefused("a mapped read gives the whole date: filter the rows after reading, or use transport 'flight'")
+    loc = str(handover.get("location", ""))
+    path = loc[len("file://"):] if loc.startswith("file://") else loc
+    table = pa.ipc.open_file(pa.memory_map(path, "r")).read_all()
+    cols = request.get("columns")
+    if cols:
+        missing = [c for c in cols if c not in table.column_names]
+        if missing:
+            raise SourceRefused("the mapped file has no column " + ", ".join(missing))
+        table = table.select(cols)
+    ids = request.get("ids")
+    if ids is not None:
+        key = request["columns"][0]
+        import pyarrow.compute as pc
+
+        table = table.filter(pc.is_in(table.column(key), value_set=pa.array([str(i) for i in ids])))
+    return table
+
+
+class Lake:
+    """A connection to one server as one caller. Holds no data between calls."""
+
+    def __init__(self, url: str, token: str, transport: str, flight_url: str | None, handover=None, wire=None):
+        self.url = url
+        self._transport = transport
+        self._handover = handover
+        self._flight_url = flight_url
+        self._wire = wire or _flight.FlightTransport(url, token, flight_url)
+
+    def tables(self) -> list[str]:
+        """The symbolic table names this caller may read."""
+        return [d["kind"] for d in self._wire.get("/data").get("datasets", [])]
+
+    def table(self, name: str) -> Table:
+        return Table(self, name)
+
+    def health(self) -> Health:
+        now = datetime.now(timezone.utc)
+        try:
+            self._wire.get("/health/live")
+        except _flight.Refusal as e:
+            return Health("DOWN", [e.words or e.code], now)
+        return Health("UP", [], now)
+
+    def _read(self, request: dict):
+        try:
+            return self._wire.read(request)
+        except _flight.Refusal as e:
+            raise SourceRefused(e.words, e.code) from None
+
+    def close(self):
+        self._wire.close()
+
+
+def connect(url: str | None = None, token: str | None = None, *, transport: str | None = None, flight_url: str | None = None,
+            handover=None) -> Lake:
+    """Connect as the caller. ``url``/``token`` beat the ``SERVER_URL``/``TOKEN`` environment variables (prefix ``_flight.ENV``); neither: refused in words. ``handover`` is the
+    worker context's function ``(table, request) -> {"kind": "MAPPED_FILE", "location": path} | None`` (a worker the host launched)."""
+    url = url or os.environ.get(_flight.ENV + "SERVER_URL")
+    if not url:
+        raise SourceRefused(f"give the server's address: connect(url=...) or {_flight.ENV}SERVER_URL")
+    token = token or os.environ.get(_flight.ENV + "TOKEN")
+    if not token:
+        raise SourceRefused(f"give a personal API token: connect(token=...) or {_flight.ENV}TOKEN")
+    transport = transport or os.environ.get(_flight.ENV + "SOURCE_PYTHON_TRANSPORT") or "auto"
+    if transport not in TRANSPORTS:
+        raise SourceRefused(f"transport is one of {', '.join(TRANSPORTS)}, not '{transport}'")
+    return Lake(url.rstrip("/"), token, transport, flight_url or os.environ.get(_flight.ENV + "FLIGHT_URL"), handover)

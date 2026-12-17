@@ -1,0 +1,178 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
+# Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
+"""drishti_lake.source against fakes of the wire (no server): argument precedence, refusals in words, the Flight requests it sends, the vector
+view (read-only, no copy), the mapped transport (zero copy over a memory-mapped Arrow file) and the isolation of two callers."""
+from datetime import date
+
+import pyarrow as pa
+import pytest
+
+from drishti_lake import _flight, source
+from drishti_lake.source import SourceRefused, connect
+
+ENV, CODE = _flight.ENV, _flight.CODE
+
+np = pytest.importorskip("numpy")
+
+
+class FakeFlight:
+    def __init__(self, table):
+        self.table = table
+        self.requests = []
+
+    def read(self, request):
+        self.requests.append(request)
+        return self.table
+
+    def close(self):
+        pass
+
+
+class FakeHttp:
+    def __init__(self, routes):
+        self.routes = routes
+        self.calls = []
+
+    def _get(self, path, as_of=None, known_at=None, **params):
+        self.calls.append((path, as_of, known_at, params))
+        r = self.routes.get(path)
+        if r is None:
+            raise HttpError(404, CODE + "404", "no such thing")
+        return r
+
+
+class HttpError(Exception):
+    def __init__(self, status, code, detail):
+        super().__init__(detail)
+        self.status, self.code, self.detail = status, code, detail
+
+
+def vector_table(n=3, width=4):
+    values = pa.array([float(i) for i in range(n * width)], pa.float64())
+    return pa.table({"ID": [f"T{i}" for i in range(n)], "PNL": pa.FixedSizeListArray.from_arrays(values, width)})
+
+
+def lake_with(table=None, routes=None, token="tok-a", transport="flight", handover=None):
+    flight = FakeFlight(table if table is not None else vector_table())
+    http = FakeHttp(routes or {"/data": {"datasets": [{"kind": "trade"}, {"kind": "curve"}]},
+                               "/data/trade": {"key": "ID", "dates": ["2026-12-02", "2026-12-01"]},
+                               "/data/trade/count": {"total": 3, "bytes": 99},
+                               "/entities/trade/T0/raw": {"id": "T0"}, "/health/live": {"status": "UP"}})
+    wire = _flight.FlightTransport("http://s", token, "grpc+tls://s:1", flight=flight, http=http)
+    return source.Lake("http://s", token, transport, "grpc+tls://s:1", handover, wire), flight, http
+
+
+def test_url_token_and_transport_precedence(monkeypatch):
+    monkeypatch.setenv(ENV + "SERVER_URL", "http://env/")
+    monkeypatch.setenv(ENV + "TOKEN", "env-token")
+    monkeypatch.setenv(ENV + "SOURCE_PYTHON_TRANSPORT", "flight")
+    assert connect().url == "http://env"
+    assert connect("http://arg/", "t", transport="auto")._transport == "auto"
+    assert connect()._transport == "flight"
+    monkeypatch.delenv(ENV + "SERVER_URL")
+    with pytest.raises(SourceRefused, match="server's address"):
+        connect()
+    monkeypatch.delenv(ENV + "TOKEN")
+    with pytest.raises(SourceRefused, match="personal API token"):
+        connect("http://x")
+    with pytest.raises(SourceRefused, match="transport is one of"):
+        connect("http://x", "t", transport="carrier-pigeon")
+
+
+def test_mapped_without_a_host_launched_worker_is_refused_in_words():
+    lake, _, _ = lake_with(transport="mapped")
+    with pytest.raises(SourceRefused, match="worker the host launched"):
+        lake.table("trade").columns(["ID"], on=date(2026, 12, 1))
+
+
+def test_flight_off_is_refused_in_words(monkeypatch):
+    monkeypatch.delenv(ENV + "FLIGHT_URL", raising=False)
+    lake = connect("http://x", "t", transport="flight")
+    with pytest.raises(SourceRefused, match="Flight is off"):
+        lake.table("trade").columns(["ID"])
+
+
+def test_metadata_reads_use_the_http_routes():
+    lake, _, _ = lake_with()
+    t = lake.table("trade")
+    assert lake.tables() == ["trade", "curve"]
+    assert t.dates() == [date(2026, 12, 1), date(2026, 12, 2)] and t.latest_date() == date(2026, 12, 2)
+    assert t.version() == "3:99" and t.stamp(date(2026, 12, 2)).refreshed_at is None
+    assert t.fetch("T0") == {"id": "T0"} and t.fetch("MISSING") is None
+    assert lake.health().state == "UP"
+
+
+def test_columns_scan_and_documents_send_the_contract_fields():
+    table = pa.table({"ID": ["b", "a", "c"], "DESK": ["x", "y", "z"]})
+    lake, flight, _ = lake_with(table)
+    t = lake.table("trade")
+    assert t.columns(["ID", "DESK"], on=date(2026, 12, 1), where="DESK = x", known_at=None).equals(table)
+    assert flight.requests[-1] == {"form": "kind", "request": {"kind": "trade", "on": "2026-12-01", "columns": ["ID", "DESK"], "where": ["DESK = x"]}}
+    batches = list(t.scan(["ID"], on=date(2026, 12, 1), batch_rows=2))
+    assert [b.num_rows for b in batches] == [2, 1] and flight.requests[-1]["request"]["batch_rows"] == 2
+    assert [d["ID"] for d in t.documents(on=date(2026, 12, 1))] == ["b", "a", "c"]          # the server's order, never sorted here
+
+
+def test_vectors_are_a_read_only_view_without_a_copy():
+    lake, flight, _ = lake_with()
+    allocated = pa.total_allocated_bytes()
+    v = lake.table("trade").vectors("PNL", on=date(2026, 12, 1), ids=["T0", "T2"])
+    assert flight.requests[-1]["request"] == {"kind": "trade", "on": "2026-12-01", "columns": ["ID", "PNL"], "vectors": "PNL", "ids": ["T0", "T2"]}
+    assert v.ids == ["T0", "T1", "T2"] and v.matrix.shape == (3, 4)
+    assert not v.matrix.flags.owndata and not v.matrix.flags.writeable
+    assert pa.total_allocated_bytes() == allocated
+    with pytest.raises(ValueError):
+        v.matrix[0, 0] = 1.0
+
+
+def test_a_masked_vector_refusal_keeps_the_servers_code_and_words():
+    class Refusing(FakeFlight):
+        def read(self, request):
+            raise HttpError(0, "", "x") if False else _Refused(CODE + "5602", "PNL is masked for you")
+
+    lake, _, _ = lake_with()
+    lake._wire._flight = Refusing(None)
+    with pytest.raises(SourceRefused, match="PNL is masked") as e:
+        lake.table("trade").vectors("PNL", on=date(2026, 12, 1))
+    assert e.value.code == CODE + "5602"
+
+
+class _Refused(Exception):
+    def __init__(self, code, detail):
+        super().__init__(detail)
+        self.code, self.detail = code, detail
+
+
+def test_mapped_transport_is_zero_copy_over_the_mapping(tmp_path):
+    path = tmp_path / "day.arrow"
+    t = vector_table(5, 8)
+    with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_file(sink, t.schema) as w:
+        w.write_table(t)
+    calls = []
+
+    def handover(table, request):
+        calls.append((table, request))
+        return {"kind": "MAPPED_FILE", "location": path.as_uri()}
+
+    lake, flight, _ = lake_with(transport="auto", handover=handover)
+    allocated = pa.total_allocated_bytes()
+    v = lake.table("trade").vectors("PNL", on=date(2026, 12, 1))
+    assert calls and not flight.requests                              # no Flight call: the mapping answered
+    assert v.matrix.shape == (5, 8) and not v.matrix.flags.owndata and not v.matrix.flags.writeable
+    assert pa.total_allocated_bytes() == allocated                    # nothing was allocated: the bytes are the file's pages
+    buf = v._table.column("PNL").chunk(0).flatten().buffers()[1]
+    assert v.matrix.__array_interface__["data"][0] == buf.address
+    assert np.array_equal(v.matrix, np.arange(40, dtype=float).reshape(5, 8))
+    with pytest.raises(SourceRefused, match="whole date"):
+        lake.table("trade").columns(["ID"], where="ID = T1")
+
+
+def test_two_callers_in_one_process_share_nothing():
+    a, fa, _ = lake_with(token="tok-a")
+    b, fb, _ = lake_with(table=pa.table({"ID": ["only-b"], "PNL": [1.0]}), token="tok-b")
+    assert a._wire is not b._wire and a._wire.token == "tok-a" and b._wire.token == "tok-b"
+    a.table("trade").columns(["ID"])
+    assert fa.requests and not fb.requests
+    assert b.table("trade").columns(["ID"]).column("ID").to_pylist() == ["only-b"]
+    leaks = [n for n, v in vars(source).items() if isinstance(v, (dict, list, set)) and not n.startswith("__")]
+    assert leaks == []
