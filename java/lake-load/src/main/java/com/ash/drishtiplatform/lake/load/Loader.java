@@ -439,6 +439,7 @@ final class Loader {
                 e.setValue(runs);
                 List<WrittenFile> files = dw.write(date, runs, pool, mergeBuffer(runs), report.dropped(date));
                 long c0 = System.nanoTime();
+                LoadFaults.beforeCommit();
                 long version = target.commit(date, files);
                 commit.rows.add(files.stream().mapToLong(WrittenFile::rows).sum());
                 commit.busy(c0);

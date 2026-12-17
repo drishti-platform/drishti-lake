@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# W2: a column a later load brings is added to the table; the dates written before it read null for it, on every store, and a date written by
+# the later load has its value; the stamps of the older dates do not move for the new column alone
+inputs:
+  one/pv.2026-10-27.jsonl: |
+    {"POSITION_ID":"P-1","DESK":"FX","BASE_PV":10}
+    {"POSITION_ID":"P-2","DESK":"FX","BASE_PV":20}
+  two/pv.2026-10-28.jsonl: |
+    {"POSITION_ID":"P-1","DESK":"FX","BASE_PV":11,"RATING":"AA"}
+    {"POSITION_ID":"P-2","DESK":"RATES","BASE_PV":21,"RATING":"BB"}
+configs:
+  one: |
+    source: {files: '${in}/one/*', id: POSITION_ID, promote: [DESK, BASE_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  two: |
+    source: {files: '${in}/two/*', id: POSITION_ID, promote: [DESK, BASE_PV, RATING]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+steps:
+  - load: {config: one, args: [--run-id, c-one]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: two, args: [--run-id, c-two]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', 'DESK:t', 'RATING:t']
+  - store: [read-columns, '${store}', '${lake}', risk, scenario-pv, '2026-10-28', 'DESK:t', 'RATING:t']

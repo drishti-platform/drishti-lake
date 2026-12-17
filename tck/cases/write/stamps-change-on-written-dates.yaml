@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# W2: a date's stamp changes exactly when that date is written: a replace of the middle date moves its stamp and no other; an append to the
+# last date moves that one; a load that rejects every row of a date, and a dry run, move none (read-days says changed or unchanged per date)
+inputs:
+  all/pv.2026-10-27.jsonl: {pv: {n: 12, scenarios: 2, seed: 1}}
+  all/pv.2026-10-28.jsonl: {pv: {n: 12, scenarios: 2, seed: 2, start: '2026-10-28'}}
+  all/pv.2026-10-29.jsonl: {pv: {n: 12, scenarios: 2, seed: 3, start: '2026-10-29'}}
+  mid/pv.2026-10-28.jsonl: {pv: {n: 5, scenarios: 2, seed: 4, start: '2026-10-28'}}
+  last/pv.2026-10-29.jsonl: {pv: {n: 4, scenarios: 2, seed: 5, start: '2026-10-29', first: 700}}
+configs:
+  all: |
+    source: {files: '${in}/all', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  mid: |
+    source: {files: '${in}/mid', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+  last: |
+    source: {files: '${in}/last', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append}
+steps:
+  - load: {config: all, args: [--run-id, s-all]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: mid, args: [--run-id, s-mid]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: last, args: [--run-id, s-last]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: mid, args: [--run-id, s-dry, --dry-run]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]

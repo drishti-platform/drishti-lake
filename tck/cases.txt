@@ -77,3 +77,10 @@ undo/unknown-load-id
 read/day-stamp-stable
 read/day-stamp-changes-only-for-the-changed-date
 read/day-stamp-sees-deleted-rows
+write/crash-between-files-and-commit
+write/modes-same-rows
+write/new-column-older-dates-null
+write/stamps-change-on-written-dates
+write/two-processes-append
+write/two-processes-replace
+write/undo-delete-retention
