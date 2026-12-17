@@ -74,3 +74,6 @@ table/history-protocol-properties
 time-travel/versions-and-earlier-rows
 undo/undo-a-replace-restores-the-date
 undo/unknown-load-id
+read/day-stamp-stable
+read/day-stamp-changes-only-for-the-changed-date
+read/day-stamp-sees-deleted-rows

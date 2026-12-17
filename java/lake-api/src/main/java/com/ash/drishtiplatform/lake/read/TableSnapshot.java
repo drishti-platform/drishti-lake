@@ -78,6 +78,15 @@ public interface TableSnapshot {
     /** One date's files and counts, from the log or manifests alone: no data file is read. */
     Optional<DayFiles> day(LocalDate date);
 
+    /**
+     * A stamp of one date's readable rows: changes if and only if those rows change (a data file added or replaced, a deletion vector or
+     * delete file added). Empty when the date is absent. A store whose files change with every write keeps this default,
+     * {@code day(date).stamp()}: PostgreSQL, Aerospike, files and memory (their segment ids and file sizes move with every write).
+     */
+    default String dayStamp(LocalDate date) {
+        return day(date).map(DayFiles::stamp).orElse("");
+    }
+
     /** The date's ids, sorted, each with its file. */
     IdMap ids(LocalDate date) throws IOException;
 

@@ -61,4 +61,19 @@ public record DayFiles(LocalDate date, List<DataFile> files, long rows, long byt
         }
         return com.ash.drishtiplatform.tools.codec.Hashes.hex(md).substring(0, 16);
     }
+
+    /** {@code base} with some delete markers folded in: {@code base} itself when there are none, else a new 16-hex stamp. */
+    public static String foldStamp(String base, List<String> markers) {
+        if (markers.isEmpty()) {
+            return base;
+        }
+        List<String> sorted = new java.util.ArrayList<>(markers);
+        java.util.Collections.sort(sorted);
+        java.security.MessageDigest md = com.ash.drishtiplatform.tools.codec.Hashes.sha256();
+        com.ash.drishtiplatform.tools.codec.Hashes.update(md, base + "\n");
+        for (String m : sorted) {
+            com.ash.drishtiplatform.tools.codec.Hashes.update(md, m + "\n");
+        }
+        return com.ash.drishtiplatform.tools.codec.Hashes.hex(md).substring(0, 16);
+    }
 }

@@ -47,7 +47,7 @@ public final class ConnectorLake {
     /** The setting the plugin is handed with the lake's name, so what it says when it cannot reach its tables names the lake. */
     public static final String LAKE_NAME = "lake-name";
     /** The plugins whose settings a lake supplies. */
-    public static final Set<String> PLUGINS = Set.of("delta", "iceberg", "postgres", "aerospike");
+    public static final Set<String> PLUGINS = Set.of("delta", "iceberg", "postgres", "aerospike", "lake");
 
     private ConnectorLake() {
     }
@@ -69,7 +69,7 @@ public final class ConnectorLake {
     }
 
     /**
-     * The settings the plugin is given: unchanged for a connector of another plugin; for a Delta or Iceberg connector that names a lake,
+     * The settings the plugin is given: unchanged for a connector of another plugin; for a Delta, Iceberg or lake connector that names a lake,
      * its own reading settings plus what the lake file says of its kinds.
      *
      * @param connector the connector's name (for the messages)
@@ -86,6 +86,9 @@ public final class ConnectorLake {
         }
         String name = settings.get(LAKE);
         if (name == null || name.isBlank()) {
+            if (plugin.equals("lake")) {
+                throw new IllegalArgumentException("connector " + connector + " (plugin lake) names no lake: set lake: <name>");
+            }
             return settings;                                   // the explicit form: root (a path or URI), domain, table.<kind>, layout
         }
         List<String> own = overridden(settings);
@@ -94,7 +97,7 @@ public final class ConnectorLake {
                     + "file's (config/lakes/" + name + ".yaml)");
         }
         Lake lake = lakes.get().get(name.strip());
-        if (!lake.format().equals(plugin) && lake.tables().values().stream().noneMatch(t -> t.format().equals(plugin))) {
+        if (!plugin.equals("lake") && !lake.format().equals(plugin) && lake.tables().values().stream().noneMatch(t -> t.format().equals(plugin))) {
             throw new IllegalArgumentException("connector " + connector + " (plugin " + plugin + ") names lake " + name + ", a " + lake.format()
                     + " lake: use the " + lake.format() + " plugin");
         }
@@ -124,6 +127,9 @@ public final class ConnectorLake {
         out.remove(LAKE);
         out.remove(TABLES);
         out.put(LAKE_NAME, lake.name());
+        if (plugin.equals("lake")) {
+            out.put("format", lake.format());                  // plugin lake: the store is the lake's own format
+        }
         // the plugins read <root>/<domain>/<folder>: a table's location split into those three (its own uri, or the lake's root and path)
         if (!tables.isEmpty()) {
             String[] at = split(lake, tables.get(0));

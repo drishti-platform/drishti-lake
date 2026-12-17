@@ -1166,6 +1166,7 @@ com.ash.drishtiplatform.lake.read.DayFiles :: public long com.ash.drishtiplatfor
 com.ash.drishtiplatform.lake.read.DayFiles :: public long com.ash.drishtiplatform.lake.read.DayFiles.bytesUncounted()
 com.ash.drishtiplatform.lake.read.DayFiles :: public long com.ash.drishtiplatform.lake.read.DayFiles.rows()
 com.ash.drishtiplatform.lake.read.DayFiles :: public static com.ash.drishtiplatform.lake.read.DayFiles com.ash.drishtiplatform.lake.read.DayFiles.of(java.time.LocalDate,java.util.List<com.ash.drishtiplatform.lake.read.DataFile>)
+com.ash.drishtiplatform.lake.read.DayFiles :: public static java.lang.String com.ash.drishtiplatform.lake.read.DayFiles.foldStamp(java.lang.String,java.util.List<java.lang.String>)
 com.ash.drishtiplatform.lake.read.DayFiles :: public static java.lang.String com.ash.drishtiplatform.lake.read.DayFiles.stamp(java.util.List<com.ash.drishtiplatform.lake.read.DataFile>)
 com.ash.drishtiplatform.lake.read.DocumentField :: public boolean com.ash.drishtiplatform.lake.read.DocumentField.date()
 com.ash.drishtiplatform.lake.read.DocumentField :: public boolean com.ash.drishtiplatform.lake.read.DocumentField.id()
@@ -1299,6 +1300,7 @@ com.ash.drishtiplatform.lake.read.TableSnapshot :: public abstract long com.ash.
 com.ash.drishtiplatform.lake.read.TableSnapshot :: public abstract void com.ash.drishtiplatform.lake.read.TableSnapshot.documents(java.time.LocalDate,com.ash.drishtiplatform.lake.read.DocumentSink) throws java.io.IOException
 com.ash.drishtiplatform.lake.read.TableSnapshot :: public abstract void com.ash.drishtiplatform.lake.read.TableSnapshot.scanFile(java.time.LocalDate,int,java.util.List<java.lang.String>,com.ash.drishtiplatform.lake.spi.Expr,com.ash.drishtiplatform.lake.read.RowSink) throws java.io.IOException
 com.ash.drishtiplatform.lake.read.TableSnapshot :: public abstract void com.ash.drishtiplatform.lake.read.TableSnapshot.vectors(com.ash.drishtiplatform.lake.read.VectorRequest,com.ash.drishtiplatform.lake.read.VectorSink) throws java.io.IOException
+com.ash.drishtiplatform.lake.read.TableSnapshot :: public default java.lang.String com.ash.drishtiplatform.lake.read.TableSnapshot.dayStamp(java.time.LocalDate)
 com.ash.drishtiplatform.lake.read.TableSnapshot :: public default java.util.List<com.ash.drishtiplatform.lake.read.DocumentField> com.ash.drishtiplatform.lake.read.TableSnapshot.documentFields()
 com.ash.drishtiplatform.lake.read.TableSnapshot :: public default java.util.Optional<com.ash.drishtiplatform.lake.read.SqlRelation> com.ash.drishtiplatform.lake.read.TableSnapshot.sqlRelation()
 com.ash.drishtiplatform.lake.read.VectorRequest :: public com.ash.drishtiplatform.lake.read.VectorRequest com.ash.drishtiplatform.lake.read.VectorRequest.keep(java.util.function.Predicate<com.ash.drishtiplatform.lake.read.DataFile>)

@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# append, replace-date and delete-dates change the stamp of the date they touch and no other
+inputs:
+  a/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 3, seed: 4}}
+  a/pv.2026-10-28.jsonl: {pv: {n: 11, scenarios: 3, seed: 14, start: '2026-10-28'}}
+  a/pv.2026-10-29.jsonl: {pv: {n: 9, scenarios: 3, seed: 24, start: '2026-10-29'}}
+  again/pv.2026-10-27.jsonl: {pv: {n: 7, scenarios: 3, seed: 5}}
+configs:
+  main: |
+    source: {files: '${in}/a/pv.*.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  again: |
+    source: {files: '${in}/again/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+steps:
+  - load: []
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: again}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - retention: [--lake, '${lake}', --format, '${store}', --table, risk/scenario-pv, --dates, '2026-10-29']
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]

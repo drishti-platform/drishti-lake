@@ -763,11 +763,11 @@ final class ReadVerbs {   // lake-only
         StringBuilder out = new StringBuilder("version-dates " + s.dates().size());   // lake-only
         for (LocalDate d : s.dates()) {   // lake-only
             var day = s.day(d).orElseThrow();   // lake-only
-            now.put(d, day.stamp());   // lake-only
-            String again = snap(lake, table).day(d).orElseThrow().stamp();   // lake-only
+            now.put(d, s.dayStamp(d));   // lake-only
+            String again = snap(lake, table).dayStamp(d);   // lake-only
             out.append("\n").append(d).append(": rows=").append(day.filesUncounted() > 0 ? "unstated" : String.valueOf(day.rows())).append(" deletes=").append(day.deletes())   // lake-only
-                    .append(" files>0=").append(!day.files().isEmpty()).append(" stamp ").append(again.equals(day.stamp()) ? "stable" : "UNSTABLE")   // lake-only
-                    .append(was == null ? "" : was.containsKey(d) && was.get(d).equals(day.stamp()) ? ", unchanged" : ", changed");   // lake-only
+                    .append(" files>0=").append(!day.files().isEmpty()).append(" stamp ").append(again.equals(s.dayStamp(d)) ? "stable" : "UNSTABLE")   // lake-only
+                    .append(was == null ? "" : was.containsKey(d) && was.get(d).equals(s.dayStamp(d)) ? ", unchanged" : ", changed");   // lake-only
         }   // lake-only
         STAMPS.put(key, now);   // lake-only
         return out.toString();   // lake-only

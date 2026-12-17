@@ -3,6 +3,10 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## Unreleased (i12)
+
+- **`TableSnapshot.dayStamp(date)`: a stamp that changes if and only if the date's readable rows change.** `DayFiles.stamp` is built from file paths and sizes, so it did not move when a Delta deletion vector or an Iceberg delete file was added to an existing file; the Delta and Iceberg snapshots now fold those in (a date without them gives exactly `day(date).stamp()`); PostgreSQL, Aerospike, files and memory keep the default. Parity kit: `read/day-stamp-stable`, `read/day-stamp-changes-only-for-the-changed-date`, `read/day-stamp-sees-deleted-rows`; Iceberg: `IcebergDayStampDeletesTest`. `ConnectorLake` accepts the plugin name `lake` (the store is the lake's own format).
+
 ## 0.10.0 (2026-12-15): PostgreSQL and Aerospike stores
 
 - **The guide, the design and the README describe the five stores.** Delta, Iceberg, files, PostgreSQL and Aerospike are listed as one family on one storage scheme (segments and a commit log), the public surface a host may use for them (`SqlRelation`, `lake.postgres.connect.PostgresDatabase`) is named in DESIGN.md, and GUIDE.md says how the `postgres` store differs from reading a Delta lake from PostgreSQL (POSTGRES.md).
