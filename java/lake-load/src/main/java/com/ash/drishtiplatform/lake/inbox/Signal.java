@@ -36,8 +36,15 @@ public interface Signal {
      * @param rejected the rows rejected by the load (null when the load spans several dates: it is not known per date)
      * @param batch the batch ({@code inbox:<run>#<load>}): the same signal sent twice is recorded once
      * @param files the inbox files the load read
+     * @param dayStamp the date's day stamp after the commit, when the load's summary carries one (null otherwise)
      */
-    record Landed(String pack, String kind, LocalDate date, long rows, Long rejected, String batch, List<String> files) {}
+    record Landed(String pack, String kind, LocalDate date, long rows, Long rejected, String batch, List<String> files, String dayStamp) {
+
+        /** A signal without a day stamp. */
+        public Landed(String pack, String kind, LocalDate date, long rows, Long rejected, String batch, List<String> files) {
+            this(pack, kind, date, rows, rejected, batch, files, null);
+        }
+    }
 
     /**
      * Tells the server. An {@link IllegalArgumentException} is a refusal (a pack no longer loaded, a date in the future): recorded and not

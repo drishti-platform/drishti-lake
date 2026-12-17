@@ -223,7 +223,8 @@ public final class Recovery {
         JsonNode dates = summary.path("commit").path("dates");
         int n = dates.size();
         dates.fields().forEachRemaining(e -> out.add(new Signal.Landed(pack, kind, LocalDate.parse(e.getKey()), e.getValue().path("rows").asLong(),
-                n == 1 ? summary.path("rejected").asLong() : null, batch, files)));
+                n == 1 ? summary.path("rejected").asLong() : null, batch, files,
+                e.getValue().hasNonNull("dayStamp") ? e.getValue().get("dayStamp").asText() : null)));
         return out;
     }
 
@@ -234,8 +235,12 @@ public final class Recovery {
         }
         StringBuilder b = new StringBuilder();
         for (Signal.Landed l : signals) {
-            b.append(JSON.writeValueAsString(Map.of("pack", l.pack(), "kind", l.kind(), "date", l.date().toString(), "rows", l.rows(),
-                    "rejected", l.rejected() == null ? -1 : l.rejected(), "batch", l.batch(), "files", l.files()))).append('\n');
+            Map<String, Object> line = new java.util.LinkedHashMap<>(Map.of("pack", l.pack(), "kind", l.kind(), "date", l.date().toString(), "rows", l.rows(),
+                    "rejected", l.rejected() == null ? -1 : l.rejected(), "batch", l.batch(), "files", l.files()));
+            if (l.dayStamp() != null) {
+                line.put("dayStamp", l.dayStamp());
+            }
+            b.append(JSON.writeValueAsString(line)).append('\n');
         }
         try (var ch = java.nio.channels.FileChannel.open(dir.resolve(SIGNALS), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                 StandardOpenOption.APPEND)) {
@@ -270,7 +275,8 @@ public final class Recovery {
             n.path("files").forEach(x -> files.add(x.asText()));
             long rej = n.path("rejected").asLong(-1);
             Signal.Landed l = new Signal.Landed(n.path("pack").asText(), n.path("kind").asText(), LocalDate.parse(n.path("date").asText()),
-                    n.path("rows").asLong(), rej < 0 ? null : rej, n.path("batch").asText(), files);
+                    n.path("rows").asLong(), rej < 0 ? null : rej, n.path("batch").asText(), files,
+                    n.hasNonNull("dayStamp") ? n.get("dayStamp").asText() : null);
             try {
                 signal.landed(l);
                 sent++;
