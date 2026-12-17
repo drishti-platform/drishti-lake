@@ -217,6 +217,19 @@ class LakesTest {
     }
 
     @Test
+    void aLakeConnectorOpensTheStoreOfItsTablesAndNeverTwoStores() {
+        Lake mixed = Lakes.parse("lake: main\nformat: delta\ntables:\n  risk.trade: {format: iceberg}\n  risk.trade_b: {format: iceberg, kind: trade_b}\n"
+                + "  risk.pnl: {}\n", "main", ENV);
+        java.util.function.Supplier<Lakes> lakes = () -> Lakes.of(mixed);
+        assertEquals("iceberg", ConnectorLake.expand("t", "lake", List.of("trade"), Map.of("lake", "main"), lakes, x -> { }).get("format"));
+        assertEquals("delta", ConnectorLake.expand("p", "lake", List.of("pnl"), Map.of("lake", "main"), lakes, x -> { }).get("format"));
+        IllegalArgumentException two = assertThrows(IllegalArgumentException.class,
+                () -> ConnectorLake.expand("both", "lake", List.of("trade", "pnl"), Map.of("lake", "main"), lakes, x -> { }));
+        assertTrue(two.getMessage().contains("reads tables of two stores (delta: pnl; iceberg: trade)") && two.getMessage().contains("one connector per store"),
+                two.getMessage());
+    }
+
+    @Test
     void aChildProcessIsHandedTheSettingsTheLakeFilesUse() throws Exception {
         Path lakes = Files.createDirectories(tmp.resolve("env-lakes"));
         Files.writeString(lakes.resolve("main.yaml"), "lake: main\nroot: ${SITE_LAKE_ROOT:/x}/delta\n");

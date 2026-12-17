@@ -60,6 +60,23 @@ public final class ConnectorLake {
                 || k.startsWith("pool.") || k.startsWith("s3.") && !k.startsWith("s3.cache");
     }
 
+    /**
+     * The store a connector reads: the common format of its tables (a table may say a format other than its lake's). Tables of two stores in
+     * one connector are refused in words: one connector per store.
+     */
+    static String storeOf(String connector, Lake lake, List<LakeTable> tables) {
+        java.util.Map<String, List<String>> byFormat = new java.util.TreeMap<>();
+        for (LakeTable t : tables) {
+            byFormat.computeIfAbsent(t.format(), f -> new ArrayList<>()).add(t.kind());
+        }
+        if (byFormat.size() > 1) {
+            throw new IllegalArgumentException("connector " + connector + " reads tables of two stores (" + byFormat.entrySet().stream()
+                    .map(e -> e.getKey() + ": " + String.join(", ", e.getValue())).collect(java.util.stream.Collectors.joining("; "))
+                    + "): one connector per store");
+        }
+        return byFormat.isEmpty() ? lake.format() : byFormat.keySet().iterator().next();
+    }
+
     /** The keys a connector that names a lake gives itself, over the lake file's (empty: none); the explicit value wins. */
     public static List<String> overridden(Map<String, String> settings) {
         if (settings == null || settings.get(LAKE) == null || settings.get(LAKE).isBlank()) {
@@ -128,7 +145,7 @@ public final class ConnectorLake {
         out.remove(TABLES);
         out.put(LAKE_NAME, lake.name());
         if (plugin.equals("lake")) {
-            out.put("format", lake.format());                  // plugin lake: the store is the lake's own format
+            out.put("format", storeOf(connector, lake, tables));   // plugin lake: the store is the one the connector's tables are in
         }
         // the plugins read <root>/<domain>/<folder>: a table's location split into those three (its own uri, or the lake's root and path)
         if (!tables.isEmpty()) {
