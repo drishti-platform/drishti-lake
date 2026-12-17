@@ -106,15 +106,12 @@ final class DefaultLakeLoads implements LakeLoads {
         String table = domain + "/" + kind;
         String path = s.path("table").asText();
         long rejected = s.path("rejected").asLong();
-        List<LocalDate> written = new ArrayList<>();
-        dates.fieldNames().forEachRemaining(n -> written.add(LocalDate.parse(n)));
-        Map<LocalDate, String> stamps = dryRun || written.isEmpty() ? Map.of() : stamps(format, path, domain, kind, written);
         Iterator<Map.Entry<String, JsonNode>> it = dates.fields();
         while (it.hasNext()) {
             Map.Entry<String, JsonNode> e = it.next();
             LocalDate d = LocalDate.parse(e.getKey());
             JsonNode c = e.getValue();
-            String stamp = c.has("skipped") ? "" : stamps.getOrDefault(d, "");
+            String stamp = c.path("dayStamp").asText("");   // the loader's summary carries it (computed by stamps(), here, once)
             out.add(new LoadSummary.Commit(table, format, d, c.path("rows").asLong(), out.isEmpty() ? rejected : 0, c.path("version").asLong(),
                     c.path("nativeVersion").asLong(), stamp, c.has("skipped") ? c.get("skipped").asText() : null));
         }
@@ -122,7 +119,7 @@ final class DefaultLakeLoads implements LakeLoads {
     }
 
     /** The day stamps of the written dates as the table is after the commit; empty when the store cannot be opened from the summary's path (never a wrong stamp). */
-    private Map<LocalDate, String> stamps(String format, String path, String domain, String kind, List<LocalDate> dates) {
+    static Map<LocalDate, String> stamps(LakeRuntime runtime, String format, String path, String domain, String kind, List<LocalDate> dates) {
         String suffix = "/" + domain + "/" + kind;
         if (!path.endsWith(suffix)) {
             return Map.of();

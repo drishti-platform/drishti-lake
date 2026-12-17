@@ -77,6 +77,15 @@ class LakeLoadsTest {
         }
     }
 
+    @Test
+    void theLoaderSummaryItselfCarriesTheDayStampOfEachWrittenDate() throws Exception {
+        Path lake = tmp.resolve("lake-stamp");
+        Path in = PvData.byDate(tmp.resolve("in-stamp"), PvData.lines(400, 40, 2, 1));
+        LoadSummary s = load("delta", lake, in, null);
+        assertThat(s.commits()).hasSize(2).allSatisfy(c ->
+                assertThat(c.dayStamp()).as("the stamp of " + c.date()).isEqualTo(stamp("delta", lake, c.date())));
+    }
+
     private static String stamp(String format, Path lake, LocalDate date) throws Exception {
         LakeRuntime rt = LakeRuntime.fromProcess();
         try (var l = Stores.of(rt, format).open(rt, com.ash.drishtiplatform.lake.read.LakeAddress.of(lake.toString(), "risk"))) {
