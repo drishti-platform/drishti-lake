@@ -70,6 +70,12 @@ lake-tck org.junit.jupiter:junit-jupiter-api
 lake-tck software.amazon.awssdk:s3
 lake-tck com.adobe.testing:s3mock                   (optional: test support only; the S3 simulator, decided at L9)
 lake-tck org.testcontainers:testcontainers          (optional: test support only; the PostgreSQL and Aerospike servers of the containers part, i11 S0)
+lake-tck org.apache.iceberg:iceberg-core             (test support only: the kit writes the delete files other engines write)
+lake-tck org.apache.iceberg:iceberg-parquet          (test support only: the kit's Iceberg position-delete writer)
+lake-tck org.apache.iceberg:iceberg-data             (test support only: the kit's Iceberg position-delete writer)
+lake-tck org.apache.parquet:parquet-hadoop           (test support only: the writer's Parquet)
+lake-tck org.apache.hadoop:hadoop-client-api         (test support only: iceberg-parquet's configuration type)
+lake-tck org.apache.hadoop:hadoop-client-runtime     (test support only: iceberg-parquet's configuration type)
 lake-config com.ash.drishtiplatform.tools:tools-settings
 lake-delta com.ash.drishtiplatform.tools:tools-net
 lake-iceberg com.ash.drishtiplatform.tools:tools-net

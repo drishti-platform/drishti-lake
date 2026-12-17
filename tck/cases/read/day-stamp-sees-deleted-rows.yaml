@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
 # a row deleted as other writers delete it (a deletion vector on a Delta file, the file itself unchanged) changes its date's stamp and
-# no other's; the files store rewrites the file, so its size moves the stamp anyway (its day also states other rows, hence Delta alone). Iceberg's delete files: IcebergDayStampDeletesTest (lake-iceberg), as the kit has no Iceberg delete-file writer.
-stores: [delta]
+# no other's (Iceberg: a position-delete file in a row-delta commit); the files store rewrites the file, so its size moves the stamp anyway
+# (its day also states other rows, hence Delta and Iceberg only).
+stores: [delta, iceberg]
 not-on:
   mem: the kit writes the deletion vector and the commit on the local disk
   s3: the kit writes the deletion vector and the commit on the local disk

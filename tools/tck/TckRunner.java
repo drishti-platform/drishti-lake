@@ -1078,7 +1078,7 @@ final class ReadVerbs {   // lake-only
 
 /**   // lake-only
  * Deletes one row of a date the way each format's other writers do (docs/GUIDE.md, the read API/deletes): a Delta deletion vector (a Spark-style   // lake-only
- * DELETE: the file kept, its row index in a vector), a files commit without the line. The loader never writes either.   // lake-only
+ * DELETE: the file kept, its row index in a vector), an Iceberg position-delete file (IcebergRowDelete), a files commit without the line. The loader never writes any.   // lake-only
  */   // lake-only
 final class DeleteRow {   // lake-only
     static String run(String[] a) throws java.io.IOException {   // lake-only
@@ -1102,6 +1102,7 @@ final class DeleteRow {   // lake-only
             com.ash.drishtiplatform.lake.files.FilesStore.rewriteDay(TckRunner.RT, root, domain, table, date, keep, "delete");   // lake-only
             return "deleted one row";   // lake-only
         }   // lake-only
+        if (format.equals("iceberg")) return com.ash.drishtiplatform.lake.tck.IcebergRowDelete.delete(root + "/" + domain + "/" + table, date, id);   // lake-only
         if (!format.equals("delta")) throw new UnsupportedOperationException("no row delete for " + format + " in the kit");   // lake-only
         String path = root + "/" + domain + "/" + table;   // lake-only
         Engine engine = com.ash.drishtiplatform.lake.delta.NativeEngine.create(TckRunner.RT);   // lake-only
@@ -1116,12 +1117,12 @@ final class DeleteRow {   // lake-only
                         long at = 0, row = -1;   // lake-only
                         try (var it = engine.getParquetHandler().readParquetFiles(Utils.singletonCloseableIterator(fs),   // lake-only
                                 new io.delta.kernel.types.StructType().add("id", io.delta.kernel.types.StringType.STRING), java.util.Optional.empty())) {   // lake-only
-                            while (it.hasNext() && row < 0) {   // lake-only
+                            while (it.hasNext()) {   // lake-only
                                 var b = it.next().getData();   // lake-only
-                                for (int i = 0; i < b.getSize(); i++, at++) if (id.equals(b.getColumnVector(0).getString(i))) { row = at; break; }   // lake-only
+                                for (int i = 0; i < b.getSize(); i++, at++) if (row < 0 && id.equals(b.getColumnVector(0).getString(i))) row = at;   // lake-only
                             }   // lake-only
                         }   // lake-only
-                        if (row >= 0) return write(Path.of(path), snapshot.getVersion() + 1, fs, date.toString(), (int) row);   // lake-only
+                        if (row >= 0) return write(Path.of(path), snapshot.getVersion() + 1, fs, date.toString(), (int) row, at);   // lake-only
                     }   // lake-only
                 }   // lake-only
             }   // lake-only
@@ -1130,7 +1131,7 @@ final class DeleteRow {   // lake-only
     }   // lake-only
 
     /** The row's deletion vector (a portable roaring bitmap of one array container) and the commit that sets it on the file. */   // lake-only
-    static String write(Path table, long version, io.delta.kernel.utils.FileStatus file, String date, int row) throws Exception {   // lake-only
+    static String write(Path table, long version, io.delta.kernel.utils.FileStatus file, String date, int row, long fileRows) throws Exception {   // lake-only
         java.nio.ByteBuffer bm = java.nio.ByteBuffer.allocate(18).order(java.nio.ByteOrder.LITTLE_ENDIAN);   // lake-only
         bm.putInt(12346).putInt(1).putShort((short) (row >>> 16)).putShort((short) 0).putInt(16).putShort((short) (row & 0xFFFF));   // lake-only
         java.nio.ByteBuffer data = java.nio.ByteBuffer.allocate(16 + bm.capacity()).order(java.nio.ByteOrder.LITTLE_ENDIAN);   // lake-only
@@ -1156,7 +1157,7 @@ final class DeleteRow {   // lake-only
                 "{\"remove\":{\"path\":\"" + rel + "\",\"deletionTimestamp\":" + now + ",\"dataChange\":true,\"extendedFileMetadata\":true,\"partitionValues\":"   // lake-only
                         + pv + ",\"size\":" + file.getSize() + "}}",   // lake-only
                 "{\"add\":{\"path\":\"" + rel + "\",\"partitionValues\":" + pv + ",\"size\":" + file.getSize() + ",\"modificationTime\":" + now   // lake-only
-                        + ",\"dataChange\":true,\"deletionVector\":{\"storageType\":\"u\",\"pathOrInlineDv\":\""   // lake-only
+                        + ",\"stats\":\"{\\\"numRecords\\\":" + fileRows + "}\"" + ",\"dataChange\":true,\"deletionVector\":{\"storageType\":\"u\",\"pathOrInlineDv\":\""   // lake-only
                         + io.delta.kernel.internal.deletionvectors.Base85Codec.encodeUUID(uuid) + "\",\"offset\":1,\"sizeInBytes\":" + bytes.length   // lake-only
                         + ",\"cardinality\":1}}}") + "\n";   // lake-only
         Files.writeString(table.resolve("_delta_log").resolve("%020d.json".formatted(version)), commit, StandardCharsets.UTF_8);   // lake-only

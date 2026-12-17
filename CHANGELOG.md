@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **The parity kit deletes Iceberg rows as Spark does, and reads a table whose partition spec evolved.** `delete-row` writes an Iceberg position-delete file with iceberg-core's own writer and one row-delta commit (`lake-tck` `IcebergRowDelete`, test support only), so `read/deleted-rows-not-read` and `read/day-stamp-sees-deleted-rows` now run on Iceberg and give Delta's answers. The new case `table/iceberg-partition-evolution` (pyiceberg moves a foreign table from identity(desk) to identity(trade_date) after its first append; `tools/ci/foreign_tables.py` `evolve`) reads equal on Delta, Iceberg and files. Not in the kit (no writer in the pinned tools): a format v3 table with deletion vectors, and a commit through a real REST catalog; both stay proven by plugin tests.
+
 - **`TableSnapshot.dayStamp(date)`: a stamp that changes if and only if the date's readable rows change.** `DayFiles.stamp` is built from file paths and sizes, so it did not move when a Delta deletion vector or an Iceberg delete file was added to an existing file; the Delta and Iceberg snapshots now fold those in (a date without them gives exactly `day(date).stamp()`); PostgreSQL, Aerospike, files and memory keep the default. Parity kit: `read/day-stamp-stable`, `read/day-stamp-changes-only-for-the-changed-date`, `read/day-stamp-sees-deleted-rows`; Iceberg: `IcebergDayStampDeletesTest`. `ConnectorLake` accepts the plugin name `lake` (the store is the lake's own format).
 
 ## 0.10.0 (2026-12-15): PostgreSQL and Aerospike stores

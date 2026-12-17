@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# partition evolution in a table another engine wrote (i12 T1): the Iceberg table was partitioned by identity(desk) and moved to the identity
+# partition on trade_date after its first append, so its first file belongs to the old spec and its second to the new one. Read through a
+# shape (date=trade_date) the table gives the same JSON as the same rows in a Delta table partitioned by trade_date and as plain files: the
+# reader plans files of every spec.
+stores: [delta, iceberg, files]
+local-only: true
+tables: []
+foreign:
+  - {domain: mart, spec: tables.json}
+inputs:
+  tables.json: |
+    {"tables": {
+     "trades": {
+      "columns": [["desk", "string"], ["trade_no", "long"], ["trade_date", "date"], ["notional", "double"], ["booked_at", "timestamptz"]],
+      "partition": ["trade_date"],
+      "evolve": {"from": "desk", "after": 1},
+      "appends": [
+       [{"desk": "RATES", "trade_no": 1, "trade_date": "2026-11-19", "notional": 2500000.5, "booked_at": "2026-11-19T14:05:00Z"},
+        {"desk": "FX", "trade_no": 2, "trade_date": "2026-11-19", "notional": 125.25, "booked_at": "2026-11-19T15:00:00Z"}],
+       [{"desk": "RATES", "trade_no": 3, "trade_date": "2026-11-20", "notional": -40000.0, "booked_at": "2026-11-20T09:00:00Z"},
+        {"desk": "FX", "trade_no": 4, "trade_date": "2026-11-19", "notional": 7.5, "booked_at": "2026-11-19T10:30:00Z"}]]}
+    }}
+steps:
+  - store: [read-foreign, '${store}', '${lake}', mart, trades, trade, 'table=trades', 'id=[desk, trade_no]', 'date=trade_date', 'col:notional:n']
