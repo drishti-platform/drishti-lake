@@ -34,7 +34,25 @@ public final class Stores {
     private static final PgLakes POSTGRES = PgLakes.create();
     private static final AerospikeLakes AEROSPIKE = AerospikeLakes.create();
 
+    /** The format of a table that names none. */
+    public static final String DEFAULT_FORMAT = DeltaStore.FORMAT;
+
+    private static final java.util.List<StoreUpkeep> UPKEEPS = java.util.List.of(new PostgresStoreUpkeep(), new AerospikeStoreUpkeep(), new DeltaStoreUpkeep(),
+            new IcebergStoreUpkeep(), new FilesStoreUpkeep());
+
     private Stores() {
+    }
+
+    /** The upkeep of a format (retention, dropped dates, maintenance, undo): one seam, one class per store. */
+    static StoreUpkeep upkeep(String format) {
+        String f = format.toLowerCase(Locale.ROOT);
+        return UPKEEPS.stream().filter(u -> u.format().equals(f)).findFirst().orElseThrow(() -> new IllegalArgumentException("format " + format
+                + " is " + UPKEEPS.stream().map(StoreUpkeep::format).sorted().collect(java.util.stream.Collectors.joining(", ")) + " (no upkeep for it)"));
+    }
+
+    /** The upkeeps in the order a lake root is looked at: database lakes first (they own their root), then the file-based stores. */
+    static java.util.List<StoreUpkeep> upkeeps() {
+        return UPKEEPS;
     }
 
     /** The built-in store of {@code format} ({@code delta}, {@code iceberg}, {@code files}, {@code postgres} or {@code aerospike}). */

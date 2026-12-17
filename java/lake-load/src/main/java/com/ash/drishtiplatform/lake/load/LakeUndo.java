@@ -15,9 +15,9 @@
  */
 package com.ash.drishtiplatform.lake.load;
 
+import com.ash.drishtiplatform.lake.delta.write.TableUpkeep;
 import com.ash.drishtiplatform.lake.delta.write.LakeManifest;
 import com.ash.drishtiplatform.lake.delta.write.LakeWriter;
-import com.ash.drishtiplatform.lake.delta.write.TableUpkeep;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -145,52 +145,40 @@ public final class LakeUndo {
 
     private static List<Tagged> undoTagged(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String id, List<String> only, boolean dryRun) throws IOException {
         List<Tagged> out = new ArrayList<>();
-        if (com.ash.drishtiplatform.lake.postgres.PgLakes.isRoot(root)) {                // a database lake: its tables, through the store
-            for (String name : com.ash.drishtiplatform.lake.postgres.PgLakes.create().tables(runtime, root)) {
-                undoByStore(runtime, root, name, com.ash.drishtiplatform.lake.postgres.PostgresStore.FORMAT, id, only, dryRun, out);
+        for (StoreUpkeep up : Stores.upkeeps()) {                        // a database lake owns its root: only its tables are looked at
+            if (up.exclusiveRoot(runtime, root)) {
+                undoStore(runtime, up, root, id, only, dryRun, out);
+                return out;
             }
-            return out;
         }
-        if (com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.isRoot(root)) {                // an Aerospike lake: its tables, through the store
-            for (String name : com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().tables(runtime, root)) {
-                undoByStore(runtime, root, name, com.ash.drishtiplatform.lake.aerospike.AerospikeStore.FORMAT, id, only, dryRun, out);
+        for (StoreUpkeep up : Stores.upkeeps()) {
+            if (!up.database()) {
+                undoStore(runtime, up, root, id, only, dryRun, out);
             }
-            return out;
-        }
-        for (String name : deltaTables(runtime, root)) {
-            if (!only.isEmpty() && !only.contains(name)) {
-                continue;
-            }
-            undoTable(runtime, LakeRetention.tablePath(root, name), name, id, dryRun).forEach(d -> out.add(new Tagged("delta", d)));
-        }
-        List<String> iceberg;
-        try {
-            iceberg = com.ash.drishtiplatform.lake.iceberg.table.IcebergMaintenance.tables(runtime, root);
-        } catch (IOException | RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException(root + ": " + e.getMessage(), e);
-        }
-        for (String name : iceberg) {                                   // the Iceberg tables, through the store
-            undoByStore(runtime, root, name, "iceberg", id, only, dryRun, out);
-        }
-        for (String name : filesTables(runtime, root)) {                // the files store's tables, through the store
-            undoByStore(runtime, root, name, com.ash.drishtiplatform.lake.files.FilesStore.FORMAT, id, only, dryRun, out);
         }
         return out;
     }
 
-    private static void undoByStore(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String name, String format, String id, List<String> only,
-            boolean dryRun, List<Tagged> out) throws IOException {
-        if (!only.isEmpty() && !only.contains(name)) {
-            return;
+    private static void undoStore(com.ash.drishtiplatform.lake.LakeRuntime runtime, StoreUpkeep up, String root, String id, List<String> only, boolean dryRun,
+            List<Tagged> out) throws IOException {
+        for (String name : up.tables(runtime, root)) {
+            if (only.isEmpty() || only.contains(name)) {
+                up.undo(runtime, root, name, id, dryRun).forEach(d -> out.add(new Tagged(up.format(), d)));
+            }
         }
+    }
+
+    /** One table undone through its store (every store but Delta, whose undo is {@link #undoTable}). */
+    static List<Done> undoThroughStore(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String name, String format, String id, boolean dryRun)
+            throws IOException {
         int slash = name.indexOf('/');
         String at = runtime.supports(root) || !com.ash.drishtiplatform.lake.io.LocalPaths.isLocal(root) ? root : Path.of(root).toAbsolutePath().toString();
         var table = new com.ash.drishtiplatform.lake.spi.TableRef(at, name.substring(0, slash), name.substring(slash + 1));
+        List<Done> out = new ArrayList<>();
         for (com.ash.drishtiplatform.lake.spi.DateChange c : Stores.of(runtime, format).undo(runtime, table, id, dryRun)) {
-            out.add(new Tagged(format, new Done(name, c.date().toString(), c.removed(), c.restored(), c.restored() > 0, c.version())));
+            out.add(new Done(name, c.date().toString(), c.removed(), c.restored(), c.restored() > 0, c.version()));
         }
+        return out;
     }
 
     /** The files store's tables under the lake root ({@code <domain>/_log/<table>/columns.json}), on any storage. */
