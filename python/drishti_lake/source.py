@@ -16,6 +16,7 @@ API: this module never reads a store by itself."""
 from __future__ import annotations
 
 import os
+import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
@@ -173,6 +174,9 @@ class Table:
         return Vectors([str(i) for i in t.column(key).to_pylist()], t, column)
 
 
+_NOT_A_FLIGHT_TICKET = "not a Flight ticket"      # the server's words when it redeems (and so releases) a mapped ticket
+
+
 def _read_mapped(handover: dict, request: dict):
     """A hot date's file the host mapped for this worker: columns come back as views over the mapping (no copy)."""
     import pyarrow as pa
@@ -240,8 +244,12 @@ class Lake:
                 table = _read_mapped(h, request)
                 try:
                     self._wire.read({"ticket": h.get("ticket")})        # redeeming releases the host's hold; a mapped ticket is no Flight ticket
-                except _flight.Refusal:
-                    pass
+                except _flight.Refusal as r:
+                    # The server releases the hold when it redeems a ticket, then answers that a mapped ticket is no Flight ticket: that
+                    # answer is the expected end. Any other refusal (unknown, someone else's, expired) leaves the hold to its expiry.
+                    if _NOT_A_FLIGHT_TICKET not in r.words:
+                        warnings.warn(f"the release of the mapped hand-over of '{name}' was refused ({r.code}: {r.words}); the server keeps "
+                                      f"the hold on the file until the ticket expires (60 s by default)", RuntimeWarning, stacklevel=2)
                 return table
             return self._wire.read({"ticket": h.get("ticket")})
         except _flight.Refusal as e:

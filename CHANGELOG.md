@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **Python source: a refused release of a mapped hand-over is no longer ignored (i12).** The redeem that releases the host's hold on a mapped file answers "not a Flight ticket" when it worked (the server releases first); any other refusal now raises a `RuntimeWarning` naming the kind and saying the server keeps the hold until the ticket expires. Tests: `test_source.py`.
+
 - **Fix (i12): a load by `target.path` inside an unmanaged lake's root is refused again.** The call to `refuseUnmanagedRoot` was dropped by the W1 loader-options refactor (84f5728); restored. Test: `LakeFileLoadTest.anUnmanagedLakeIsNeverLoadedInto`.
 
 - **Python source: the hand-over route for out-of-process clients (i12).** With transport `mapped` and no worker context, `drishti_lake.source` asks `POST /api/v1/sources/{kind}/handover` (`on`, `columns`, `vectors`) as the caller and redeems the single-use ticket once (a mapped file is read as a view; a Flight ticket through Flight); the server's refusal comes back in its words. The worker-context callable stays the in-process route. Tests: `test_source.py`.
