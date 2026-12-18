@@ -145,8 +145,7 @@ class Table:
             if h is not None:
                 return _read_mapped(h, request)
             if lake._transport == "mapped":
-                raise SourceRefused("transport 'mapped' needs a worker the host launched (it gives the mapped file); this process has none: use "
-                                    "transport 'flight' or 'auto'")
+                return lake._read_handed_over(self.name, request)
         return lake._read(request)
 
     def columns(self, names: list[str], *, on=None, where=None, known_at=None):
@@ -226,6 +225,25 @@ class Lake:
     def _read(self, request: dict):
         try:
             return self._wire.read(request)
+        except _flight.Refusal as e:
+            raise SourceRefused(e.words, e.code) from None
+
+    def _read_handed_over(self, name: str, request: dict):
+        """Transport ``mapped`` outside a worker: ask the server's hand-over route (as the caller) for the date, then redeem the one-use
+        ticket. A file the host maps is read as a view; a Flight ticket is redeemed through Flight. The server's refusal comes back in its words."""
+        body = {"on": request.get("on"), "columns": request.get("columns"), "vectors": request.get("vectors")}
+        if request.get("where") or request.get("ids") is not None:
+            raise SourceRefused("a hand-over gives the whole date: filter the rows after reading, or use transport 'flight'")
+        try:
+            h = self._wire.handover(name, {k: v for k, v in body.items() if v is not None})
+            if str(h.get("kind", "")).upper() == "MAPPED_FILE":
+                table = _read_mapped(h, request)
+                try:
+                    self._wire.read({"ticket": h.get("ticket")})        # redeeming releases the host's hold; a mapped ticket is no Flight ticket
+                except _flight.Refusal:
+                    pass
+                return table
+            return self._wire.read({"ticket": h.get("ticket")})
         except _flight.Refusal as e:
             raise SourceRefused(e.words, e.code) from None
 

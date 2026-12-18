@@ -99,6 +99,31 @@ class FlightTransport:
                 raise Refusal(p.get("code", f"HTTP-{e.code}"), p.get("detail", e.reason), status=e.code) from None
         return json.loads(text) if text.strip() else {}
 
+    HANDOVER = "/api/v1/sources/{kind}/handover"
+
+    def handover(self, kind: str, body: dict) -> dict:
+        """POSTs ``body`` (``on``, ``columns``, ``vectors``) to the server's hand-over route as the caller; the server's JSON answer (the
+        ticket is the caller's, single use, short lived). A refusal raises ``Refusal`` with the server's code and words."""
+        import json
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        req = urllib.request.Request(f"{self.url}{self.HANDOVER.format(kind=urllib.parse.quote(kind, safe=''))}",
+                                     data=json.dumps(body).encode("utf-8"), method="POST")
+        req.add_header("Authorization", f"Bearer {self.token}")
+        req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                text = r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            try:
+                p = json.loads(e.read().decode("utf-8") or "{}")
+            except ValueError:
+                p = {}
+            raise Refusal(p.get("code", f"HTTP-{e.code}"), p.get("detail", e.reason), status=e.code) from None
+        return json.loads(text) if text.strip() else {}
+
     def close(self):
         if self._flight is not None and hasattr(self._flight, "close"):
             self._flight.close()

@@ -95,11 +95,49 @@ def test_url_token_and_transport_precedence(monkeypatch):
         connect("http://x", "t", transport="carrier-pigeon")
 
 
-def test_mapped_without_a_host_launched_worker_is_refused_in_words():
-    lake, _, _ = lake_with(transport="mapped")
-    with pytest.raises(SourceRefused, match="worker the host launched"):
-        lake.table("trade").columns(["ID"], on=date(2026, 12, 1))
+def hand_over_by_http(lake, answers):
+    """Replaces the wire's hand-over POST by a fake: records (kind, body); ``answers`` is a dict to return or a Refusal to raise."""
+    calls = []
 
+    def post(kind, body):
+        calls.append((kind, body))
+        if isinstance(answers, Exception):
+            raise answers
+        return answers
+    lake._wire.handover = post
+    return calls
+
+
+def test_mapped_outside_a_worker_asks_the_handover_route_and_redeems_the_ticket_once():
+    lake, flight, _ = lake_with(transport="mapped")
+    calls = hand_over_by_http(lake, {"kind": "FLIGHT", "location": "grpc://s:1", "ticket": "tk-1"})
+    t = lake.table("trade").columns(["ID"], on=date(2026, 12, 1))
+    assert calls == [("trade", {"on": "2026-12-01", "columns": ["ID"]})]
+    assert flight.requests == [{"form": "kind", "request": {"ticket": "tk-1"}}]                      # redeemed once, through Flight, as the caller
+    assert t.column_names == ["ID", "PNL"]
+
+
+def test_mapped_outside_a_worker_sends_the_vector_column_and_reads_a_mapped_file(tmp_path):
+    path = tmp_path / "day.arrow"
+    t = vector_table(3, 4)
+    with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_file(sink, t.schema) as w:
+        w.write_table(t)
+    lake, flight, _ = lake_with(transport="mapped")
+    calls = hand_over_by_http(lake, {"kind": "MAPPED_FILE", "location": path.as_uri(), "ticket": "tk-2"})
+    v = lake.table("trade").vectors("PNL", on=date(2026, 12, 1))
+    assert calls == [("trade", {"on": "2026-12-01", "columns": ["ID", "PNL"], "vectors": "PNL"})]
+    assert v.matrix.shape == (3, 4) and not v.matrix.flags.owndata
+    assert flight.requests == [{"form": "kind", "request": {"ticket": "tk-2"}}]                      # the redeem releases the host's hold
+
+
+def test_a_handover_refusal_is_surfaced_in_the_servers_words():
+    lake, flight, _ = lake_with(transport="mapped")
+    hand_over_by_http(lake, _flight.Refusal(CODE + "400", "no source of 'trade' hands over here"))
+    with pytest.raises(SourceRefused, match="hands over here") as e:
+        lake.table("trade").columns(["ID"], on=date(2026, 12, 1))
+    assert e.value.code == CODE + "400" and not flight.requests
+    with pytest.raises(SourceRefused, match="whole date"):
+        lake.table("trade").columns(["ID"], on=date(2026, 12, 1), where="ID = T1")
 
 def test_flight_off_is_refused_in_words(monkeypatch):
     import sys
