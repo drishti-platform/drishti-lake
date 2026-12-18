@@ -13,6 +13,12 @@ def connection(url, token, flight_url):
     return drishti_client.connection(url, token, flight_url)
 
 
+def earlier_prefix():
+    """The prefix of table properties written before Drishti Lake (the host's word, read from the host's client)."""
+    import drishti_client                                          # the only import of the HTTP client
+    return drishti_client.EARLIER_TABLE_PREFIX
+
+
 class FlightTransport:
     """Reads as the token's owner through the Flight ``kind`` form (columns, vectors, scans) and the HTTP reads (tables, dates, one entity)."""
 

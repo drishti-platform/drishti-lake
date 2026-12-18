@@ -96,7 +96,7 @@ def test_the_row_rule_order_and_words():
 
 def test_no_host_word_in_the_package():
     """The package names no host (the Java guard NamesNoHostTest's words), as the moved Java code must not."""
-    host = re.compile(r"DRS-\d|\bdrishti\.[a-z]|DRISHTI_|(?i:\b(endur|calypso|murex|swapone)\b)|Drishti(?! Lake)")
+    host = re.compile(r"DRS-\d|\bdrishti\.|DRISHTI_|(?i:\b(endur|calypso|murex|swapone)\b)|Drishti(?! Lake)")
     joint = re.compile(r"""["']\s*\+\s*["']""")           # a word built from pieces ("DRISH" + "TI_") is the word: the joints are taken out first
     found = [str(p.relative_to(PYTHON)) for p in PYTHON.rglob("*.py") if host.search(joint.sub("", p.read_text(encoding="utf-8")))
              and p.name != "test_load.py"]
