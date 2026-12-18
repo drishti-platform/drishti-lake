@@ -130,16 +130,16 @@ def test_mapped_outside_a_worker_sends_the_vector_column_and_reads_a_mapped_file
     assert flight.requests == [{"form": "kind", "request": {"ticket": "tk-2"}}]                      # the redeem releases the host's hold
 
 
-def _mapped_with_release_answer(tmp_path, words):
+def _mapped_with_release_answer(tmp_path, words, code=CODE + "1", release_code=CODE + "11"):
     path = tmp_path / "day.arrow"
     t = vector_table(3, 4)
     with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_file(sink, t.schema) as w:
         w.write_table(t)
     lake, flight, _ = lake_with(transport="mapped")
-    hand_over_by_http(lake, {"kind": "MAPPED_FILE", "location": path.as_uri(), "ticket": "tk-3"})
+    hand_over_by_http(lake, {"kind": "MAPPED_FILE", "location": path.as_uri(), "ticket": "tk-3", "releaseCode": release_code})
 
     def read(request):
-        raise _flight.Refusal(CODE + "1", words)
+        raise _flight.Refusal(code, words)
     lake._wire.read = read
     return lake
 
@@ -152,9 +152,15 @@ def test_a_refused_release_of_a_mapped_ticket_warns_that_the_hold_stays_until_ex
 
 
 def test_the_expected_answer_to_redeeming_a_mapped_ticket_is_not_a_warning(tmp_path, recwarn):
-    lake = _mapped_with_release_answer(tmp_path, "this hand-over ticket is not a Flight ticket")
+    lake = _mapped_with_release_answer(tmp_path, "any words at all", code=CODE + "11")
     lake.table("trade").vectors("PNL", on=date(2026, 12, 1))
     assert not [x for x in recwarn if issubclass(x.category, RuntimeWarning)]
+
+
+def test_the_servers_words_without_its_code_are_not_the_expected_end(tmp_path, recwarn):
+    lake = _mapped_with_release_answer(tmp_path, "this hand-over ticket is not a Flight ticket")
+    lake.table("trade").vectors("PNL", on=date(2026, 12, 1))
+    assert len([x for x in recwarn if issubclass(x.category, RuntimeWarning)]) == 1
 
 
 def test_a_handover_refusal_is_surfaced_in_the_servers_words():

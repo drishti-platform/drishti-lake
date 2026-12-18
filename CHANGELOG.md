@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **The release of a mapped hand-over is matched by code (i12 S7).** The client compares the refusal's code with the `releaseCode` the hand-over named, no longer the server's words.
+
 - **Python source: a refused release of a mapped hand-over is no longer ignored (i12).** The redeem that releases the host's hold on a mapped file answers "not a Flight ticket" when it worked (the server releases first); any other refusal now raises a `RuntimeWarning` naming the kind and saying the server keeps the hold until the ticket expires. Tests: `test_source.py`.
 
 - **Fix (i12): a load by `target.path` inside an unmanaged lake's root is refused again.** The call to `refuseUnmanagedRoot` was dropped by the W1 loader-options refactor (84f5728); restored. Test: `LakeFileLoadTest.anUnmanagedLakeIsNeverLoadedInto`.
