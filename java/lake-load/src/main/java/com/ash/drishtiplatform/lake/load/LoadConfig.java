@@ -601,6 +601,9 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
                 iceberg = merged2;
             }
         }
+        if (entry == null && path != null) {
+            refuseUnmanagedRoot(rt, path);
+        }
         props = com.ash.drishtiplatform.lake.spi.TableProperties.forStore(tf, props);     // the product's names as the format's own (TableProperties)
         Target tgt = new Target(tf, path, r.text(t, "lake", null), domain, r.text(t, "kind", null), table, targetStorage, props, iceberg, layout,
                 loadMode, batchId, modeFrom, contract(r.text(t, "contract", null)), partitionsOnly);

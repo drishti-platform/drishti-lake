@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **Fix (i12): a load by `target.path` inside an unmanaged lake's root is refused again.** The call to `refuseUnmanagedRoot` was dropped by the W1 loader-options refactor (84f5728); restored. Test: `LakeFileLoadTest.anUnmanagedLakeIsNeverLoadedInto`.
+
 - **Python source: the hand-over route for out-of-process clients (i12).** With transport `mapped` and no worker context, `drishti_lake.source` asks `POST /api/v1/sources/{kind}/handover` (`on`, `columns`, `vectors`) as the caller and redeems the single-use ticket once (a mapped file is read as a view; a Flight ticket through Flight); the server's refusal comes back in its words. The worker-context callable stays the in-process route. Tests: `test_source.py`.
 
 - **One load-mode word list (i12, queue ruling 2).** The mode is `replace-date`; `LoadModes.canonical(word)` (lake-load) is the one place that resolves it, called by `LoadConfig`, `ReadyNote` (so the Upload form and the `.ready` file), `DataLoadSettings` (`default-mode`), `ReadyChecks` and the route report (`Cycle`). `replace` and `overwrite-dates` are old words: accepted with one WARN line ("old word for replace-date; refused from i14"), refused from i14 (retire list); an unknown word is refused naming `append`, `replace-date` and `overwrite-partitions`. The Python loader mirrors it (`config.canonical_mode`), held equal by the case `load/old-mode-words`. Help, docs, the Upload form, samples and generated `.ready` files write `replace-date` only; `ReadyRule.Input.mode()` is now `append`/`replace-date`/`overwrite-partitions` (Banking's `VarReadyRule` follows). Tests: `LoadModesTest`.
