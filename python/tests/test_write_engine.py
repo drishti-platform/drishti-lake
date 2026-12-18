@@ -96,3 +96,22 @@ def test_engine_java_runs_even_a_delta_table_in_java(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(java, "run_load", lambda args, out=None, env=None: seen.append(args) or 0)
     assert load.main(["--config", _cfg(tmp_path, "delta"), "--engine", "java"], out=io.StringIO()) == 0 and len(seen) == 1
+
+
+def test_auto_on_a_delta_table_runs_the_java_loader(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(java, "run_load", lambda args, out=None, env=None: seen.append(args) or 0)
+    cfg = _cfg(tmp_path, "delta")
+    assert load.main(["--config", cfg, "-q"], out=io.StringIO()) == 0
+    assert load.main(["--config", cfg, "--engine", "auto", "-q"], out=io.StringIO()) == 0
+    assert seen == [["--config", cfg, "-q"]] * 2
+
+
+def test_no_jar_is_refused_in_words_naming_engine_python_and_never_falls_back(tmp_path, monkeypatch):
+    def no_jar(env=None):
+        raise java.JavaError("no class path: set LAKE_CLASSPATH")
+    monkeypatch.setattr(java, "classpath", no_jar)
+    monkeypatch.setattr(java.subprocess, "run", lambda *a, **k: pytest.fail("must not start a process"))
+    out = io.StringIO()
+    assert load.main(["--config", _cfg(tmp_path, "delta"), "-q"], out=out) == 2
+    assert "--engine python" in out.getvalue() and "LAKE_CLASSPATH" in out.getvalue()

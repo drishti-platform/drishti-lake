@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **`load --engine auto` is the Java loader for every store, Delta included.** delta-rs runs only on an explicit `--engine python` (Delta only); no jar is refused in words naming `--engine python`, never a silent fallback.
+
 - **W1 (i12): upkeep behind one seam.** `StoreUpkeep` (one class per store: Delta, Iceberg, Files, PostgreSQL, Aerospike) answers row retention, dropped dates, relayout/compact/checkpoint/vacuum, table discovery and undo; `LakeMaintain`, `LakeRetention` and `LakeUndo` ask `Stores.upkeep(format)` and name no format. `FormatLiteralGuardTest` keeps format literals out of every other load class (LakeCheck, LoadConfig, Loader remain on a shrink-only list until the options seam).
 
 - **`TableSnapshot.dayStamp(date)`: a stamp that changes if and only if the date's readable rows change.** `DayFiles.stamp` is built from file paths and sizes, so it did not move when a Delta deletion vector or an Iceberg delete file was added to an existing file; the Delta and Iceberg snapshots now fold those in (a date without them gives exactly `day(date).stamp()`); PostgreSQL, Aerospike, files and memory keep the default. Parity kit: `read/day-stamp-stable`, `read/day-stamp-changes-only-for-the-changed-date`, `read/day-stamp-sees-deleted-rows`; Iceberg: `IcebergDayStampDeletesTest`. `ConnectorLake` accepts the plugin name `lake` (the store is the lake's own format).

@@ -1,10 +1,12 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """The Python path of a load (LK-7: one Java loader, one Python path; both under the parity kit): the Java loader's command line, its
-configuration file, its rules and its summary, writing Delta tables through delta-rs.
+configuration file, its rules and its summary, writing Delta tables through delta-rs. It runs only on ``--engine python`` (or LAKE_ENGINE=python):
+``auto`` and ``java`` hand the load to the Java loader, for every store.
 
     python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--key FIELD] [--mode append|replace]
         [--date-from auto|name] [--summary FILE] [--no-lock] [--no-run-log] [--dry-run] [--plan] [--run-id ID] [--json] [-q]
+        [--engine auto|java|python]
 
 What it does, in the Java loader's order: the configuration read and checked; the input resolved (``inputs``); each file's business date
 decided (``filedate``: given, the ``.ready`` file, the name, a tar's folder, the rows' own date, the business today; none after today);
@@ -104,9 +106,9 @@ def main(argv: list[str], out=None) -> int:
         print(f"lakeload: {e}", file=out)
         return FAILED
     if engine not in ("auto", "java", "python"):
-        print(f"lakeload: --engine {engine}: auto (the Java loader, except a Delta table by the delta-rs path), java or python (a Delta table only)", file=out)
+        print(f"lakeload: --engine {engine}: auto or java (the Java loader, every store) or python (the delta-rs path, a Delta table only)", file=out)
         return FAILED
-    if engine == "java":
+    if engine in ("auto", "java"):
         return _java(passed, out)
     try:
         cfg = configs.read(cfg_file, sets)
@@ -116,7 +118,6 @@ def main(argv: list[str], out=None) -> int:
                 print(f"lakeload: engine python is the delta-rs path and writes Delta tables only; this load is not one ({e}); "
                       "use engine java (or auto), the same loader for every store", file=out)
                 return FAILED
-            return _java(passed, out)
         print(f"lakeload: the configuration: {e}", file=out)
         return FAILED
     except (OSError, ValueError) as e:
@@ -184,7 +185,8 @@ def main(argv: list[str], out=None) -> int:
 
 
 def _java(argv: list[str], out) -> int:
-    """The Java loader with the same arguments: the configuration file is the one LoadRequest, whichever store it names."""
+    """The Java loader with the same arguments: the configuration file is the one LoadRequest, whichever store it names. No fallback: without
+    its class path or Java the load is refused in words (``java.run_load``), which name ``--engine python``, the one explicit Python path."""
     from . import java
     return java.run_load(argv, out=out)
 

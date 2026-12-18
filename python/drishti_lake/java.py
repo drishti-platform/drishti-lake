@@ -75,7 +75,8 @@ def run_load(args: list[str], out=None, env=None) -> int:
     try:
         cmd = [java(env), "-cp", classpath(env), LOAD_CLASS] + list(args)
     except JavaError as e:
-        print(f"lakeload: {e}", file=out)
+        print(f"lakeload: {e}; the Java loader is the default for every store; a Delta table can be written without it by --engine python "
+              "(the delta-rs path)", file=out)
         return 2
     p = subprocess.run(cmd, stdout=subprocess.PIPE, env=env if env is not None else None)
     out.write(p.stdout.decode("utf-8", errors="replace"))

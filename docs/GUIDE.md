@@ -417,7 +417,7 @@ java -cp "$CP" com.ash.drishtiplatform.lake.load.LakeRetention --lake /work/lake
 ```
 
 The same lines, with `--format iceberg` or `files` on a lake loaded with that `target.format`, give the same answer. The same load runs from Python with
-`python -m drishti_lake load --config load.yaml` for Delta ([PYTHON.md](#the-python-package-drishti_lake)).
+`python -m drishti_lake load --config load.yaml` ([PYTHON.md](#the-python-package-drishti_lake)): `--engine auto` (the default, or `LAKE_ENGINE`) and `java` hand every store, Delta included, to the Java loader; without its jar the load is refused in words. `--engine python` is the one explicit Python path (delta-rs, a Delta table only).
 
 ## The read API
 
@@ -596,7 +596,7 @@ python -m drishti_lake --help
 ```text
 python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--table T] [--kind K] [--mode append|replace]
         [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] [--future-days N] [--zone Z] [--max-drop-share F]
-        [--force-drop] [--no-lock] [--no-run-log] [--dry-run] [--run-id ID] [--json] [-q]
+        [--force-drop] [--no-lock] [--no-run-log] [--dry-run] [--run-id ID] [--json] [-q] [--engine auto|java|python]
 python -m drishti_lake contracts check|pages ...            (the Data contracts section)
 python -m drishti_lake undo|retention|check|maintain|lakes ...    the Java tools, below
 ```
