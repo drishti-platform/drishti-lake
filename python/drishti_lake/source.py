@@ -9,7 +9,7 @@
     t.vectors("PNL", on=day).matrix                    # read-only numpy view over the Arrow buffer (no client-side copy)
 
 Two transports, invisible to the caller: ``flight`` (every read goes through the server's Flight forms as the caller) and ``mapped``
-(a file the host maps for a worker it launched: the vector column is a numpy view over the mapping). the ``SOURCE_PYTHON_TRANSPORT`` environment variable
+(a file the host maps for a worker it launched: the vector column is a numpy view over the mapping). the ``LAKE_SOURCE_TRANSPORT`` environment variable
 (``auto``, ``flight``, ``mapped``) or ``connect(transport=...)`` forces one. Nothing is cached: two ``Lake`` objects share no state, so two
 people in one process never see each other's answers. A refusal is ``SourceRefused`` with the server's code and words. No server, no source
 API: this module never reads a store by itself."""
