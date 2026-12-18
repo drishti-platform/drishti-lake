@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **Capability gap rows are frozen per release (i12 B2 ruling).** `tck/capabilities-released.txt` names the capabilities and gap rows of the last tag (v0.10.0; written only by the release step, `tools/release/capabilities_released.py`); `StoreCapabilitiesTest` fails on a new row for a listed capability. Each row in `tck/capabilities.yaml` says `rows: same` or `rows: differ` (a `differ` row needs `closes:` or `nature: true`); the header and the test's text now say what the list does (it no longer claims to only shrink before v1.0.0).
+
 - **The release of a mapped hand-over is matched by code (i12 S7).** The client compares the refusal's code with the `releaseCode` the hand-over named, no longer the server's words.
 
 - **Python source: a refused release of a mapped hand-over is no longer ignored (i12).** The redeem that releases the host's hold on a mapped file answers "not a Flight ticket" when it worked (the server releases first); any other refusal now raises a `RuntimeWarning` naming the kind and saying the server keeps the hold until the ticket expires. Tests: `test_source.py`.
