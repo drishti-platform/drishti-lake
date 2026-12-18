@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **One load-mode word list (i12, queue ruling 2).** The mode is `replace-date`; `LoadModes.canonical(word)` (lake-load) is the one place that resolves it, called by `LoadConfig`, `ReadyNote` (so the Upload form and the `.ready` file), `DataLoadSettings` (`default-mode`), `ReadyChecks` and the route report (`Cycle`). `replace` and `overwrite-dates` are old words: accepted with one WARN line ("old word for replace-date; refused from i14"), refused from i14 (retire list); an unknown word is refused naming `append`, `replace-date` and `overwrite-partitions`. The Python loader mirrors it (`config.canonical_mode`), held equal by the case `load/old-mode-words`. Help, docs, the Upload form, samples and generated `.ready` files write `replace-date` only; `ReadyRule.Input.mode()` is now `append`/`replace-date`/`overwrite-partitions` (Banking's `VarReadyRule` follows). Tests: `LoadModesTest`.
+
 - **`load --engine auto` is the Java loader for every store, Delta included.** delta-rs runs only on an explicit `--engine python` (Delta only); no jar is refused in words naming `--engine python`, never a silent fallback.
 
 - **W1 (i12): upkeep behind one seam.** `StoreUpkeep` (one class per store: Delta, Iceberg, Files, PostgreSQL, Aerospike) answers row retention, dropped dates, relayout/compact/checkpoint/vacuum, table discovery and undo; `LakeMaintain`, `LakeRetention` and `LakeUndo` ask `Stores.upkeep(format)` and name no format. `FormatLiteralGuardTest` keeps format literals out of every other load class (LakeCheck, LoadConfig, Loader remain on a shrink-only list until the options seam).

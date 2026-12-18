@@ -4,7 +4,7 @@
 configuration file, its rules and its summary, writing Delta tables through delta-rs. It runs only on ``--engine python`` (or LAKE_ENGINE=python):
 ``auto`` and ``java`` hand the load to the Java loader, for every store.
 
-    python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--key FIELD] [--mode append|replace]
+    python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--key FIELD] [--mode append|replace-date|overwrite-partitions]
         [--date-from auto|name] [--summary FILE] [--no-lock] [--no-run-log] [--dry-run] [--plan] [--run-id ID] [--json] [-q]
         [--engine auto|java|python]
 
@@ -29,7 +29,7 @@ from . import archives, delta, filedate, inputs, rowrule
 OK, FAILED, PARTIAL, LOCKED = 0, 1, 2, 3
 STATE = "_drishti-lake"
 USAGE = ("usage: python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--table T] [--kind K] "
-         "[--mode append|replace] [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] "
+         "[--mode append|replace-date|overwrite-partitions] [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] "
          "[--future-days N] [--zone Z] [--max-drop-share F] [--force-drop] [--no-lock] "
          "[--no-run-log] [--dry-run] [--run-id ID] [--json] [-q] [--engine auto|java|python]")
 

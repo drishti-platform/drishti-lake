@@ -157,7 +157,7 @@ public final class LakeLoad {
                     case "-q", "--quiet" -> quiet = true;
                     case "-h", "--help" -> {
                         out.println("usage: LakeLoad --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--table T] [--pack DIR] "
-                                + "[--kind K] [--mode append|replace] [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] "
+                                + "[--kind K] [--mode append|replace-date|overwrite-partitions] [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] "
                                 + "[--future-days N] [--zone Z] [--max-drop-share F] [--force-drop] [--no-lock] [--no-run-log] [--dry-run] [--dataset NAME] [--json] [-q]   (docs/guides/CLI_REFERENCE.md section 4.13, "
                                 + "docs/guides/DATA_LAKE_GUIDE.md)");
                         return OK;

@@ -108,7 +108,7 @@ class ReadyDeskTest {
 
     @Test
     void everyKeyWrittenIsReadBackTheSame() {
-        ReadyNote n = new ReadyNote("demo-pack", "trade", "trade-lake", "trade_endur", LocalDate.parse("2026-11-02"), "replace", "a".repeat(64), 12L, true, "TRADE ID",
+        ReadyNote n = new ReadyNote("demo-pack", "trade", "trade-lake", "trade_endur", LocalDate.parse("2026-11-02"), "replace-date", "a".repeat(64), 12L, true, "TRADE ID",
                 Map.of("x_1", "demo-pack"), true, "risklake");
         assertThat(ReadyNote.parse(ReadyWriter.text(n))).isEqualTo(n);
         assertThat(ReadyWriter.text(ReadyNote.EMPTY)).isEmpty();
@@ -209,9 +209,9 @@ class ReadyDeskTest {
 
     @Test
     void aModuleRuleRefusalBlocksThePush() throws Exception {
-        desk = desk(new ReadyDesk.Settings(1.0, 0.0, 100, 24), List.of(in -> List.of(ReadyCheck.refused("DRS-5210: ENDUR already sent TRADE grain", "Use replace.").offering("mode", "replace"))));
+        desk = desk(new ReadyDesk.Settings(1.0, 0.0, 100, 24), List.of(in -> List.of(ReadyCheck.refused("DRS-5210: ENDUR already sent TRADE grain", "Use replace.").offering("mode", "replace-date"))));
         String id = upload("trade.2026-11-02.jsonl", row("A1", "X", "ENDUR"));
-        assertThat(checks(desk.check(form(id, "append"), ME))).anyMatch(c -> c.text().contains("DRS-5210") && "replace".equals(c.value()));
+        assertThat(checks(desk.check(form(id, "append"), ME))).anyMatch(c -> c.text().contains("DRS-5210") && "replace-date".equals(c.value()));
         assertThatThrownBy(() -> desk.push(form(id, "append"), ME)).isInstanceOf(LakeException.class).hasMessageContaining("DRS-5210");
     }
 
@@ -282,16 +282,16 @@ class ReadyDeskTest {
         });
 
         String second = upload("trade.2026-11-02.part2.jsonl", row("B1", "X", "CALYPSO"));
-        List<ReadyCheck> cs = checks(desk.check(form(second, "replace"), ME));
+        List<ReadyCheck> cs = checks(desk.check(form(second, "replace-date"), ME));
         assertThat(cs).as(cs.toString()).anyMatch(ReadyCheck::tick);
         ReadyCheck replace = cs.stream().filter(ReadyCheck::tick).findFirst().orElseThrow();
         assertThat(replace.text()).contains("already holds 2 rows", "ENDUR 2", "Replace removes", "not in this file's sample");
         assertThat(replace.fix()).contains("one tar", "append");
         assertThat(replace.field()).isEqualTo("mode");
         assertThat(replace.value()).isEqualTo("append");
-        assertThatThrownBy(() -> desk.push(form(second, "replace"), ME)).isInstanceOf(LakeException.class).hasMessageContaining("tick");
+        assertThatThrownBy(() -> desk.push(form(second, "replace-date"), ME)).isInstanceOf(LakeException.class).hasMessageContaining("tick");
         assertThat(checks(desk.check(form(second, "append"), ME))).noneMatch(ReadyCheck::tick);
-        assertThat(desk.push(ticked(form(second, "replace")), ME).file()).isEqualTo("trade.2026-11-02.part2.jsonl");
+        assertThat(desk.push(ticked(form(second, "replace-date")), ME).file()).isEqualTo("trade.2026-11-02.part2.jsonl");
     }
 
     @Test

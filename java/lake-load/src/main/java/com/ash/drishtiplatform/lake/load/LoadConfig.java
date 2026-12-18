@@ -523,18 +523,17 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
             throw new IllegalArgumentException("target.format " + tf + ": delta, iceberg, files, postgres, aerospike or a format whose store the runtime registers");
         }
         // the load mode (docs/guides/DATA_LAKE_GUIDE.md section 5): target.mode (--mode, a .ready file's mode:), else the lake file's
-        // entry (the table's default), else target.default-mode (the data inbox's default-mode), else append; replace (overwrite-dates)
+        // entry (the table's default), else target.default-mode (the data inbox's default-mode), else append; replace-date
         // replaces each business date
         String given = r.text(t, "mode", null);
         String fallback = r.text(t, "default-mode", null);
         String modeFrom = given != null ? "given" : entry != null ? "lake" : fallback != null ? "default" : "rules";
         String mode = (given != null ? given : entry != null ? (entry.appends() ? "append" : "replace-date") : fallback != null ? fallback : "append")
                 .toLowerCase(Locale.ROOT);
-        mode = mode.equals("overwrite-dates") || mode.equals("replace") ? "replace-date" : mode;
-        if (!mode.equals("replace-date") && !mode.equals("append") && !mode.equals(OVERWRITE_PARTITIONS)) {
-            throw new IllegalArgumentException("target.mode " + mode + ": append (the default: each business date's rows are added, one commit "
-                    + "per date), replace-date (each business date of the input replaced by one commit; also replace, overwrite-dates) or "
-                    + "overwrite-partitions (of each date, only the partitions the input brings replaced)");
+        try {
+            mode = LoadModes.canonical(mode, given != null || fallback != null);   // the lake file's own entry word is read quietly
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("target." + e.getMessage().replaceFirst("^load mode ", "mode "));
         }
         boolean partitionsOnly = mode.equals(OVERWRITE_PARTITIONS);
         String loadMode = mode.equals("append") ? LakeTable.APPEND : LakeTable.REPLACE;

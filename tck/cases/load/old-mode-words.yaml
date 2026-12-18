@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# target.mode: replace and overwrite-dates are old words for replace-date (accepted with one WARN, refused from i14): each load of a
+# date replaces it exactly as replace-date does, in Java and in Python alike (the one loader contract: the two rows must be equal)
+inputs:
+  pv.2026-10-27.jsonl: {pv: {n: 30, scenarios: 3, seed: 1}}
+  again/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 3, seed: 99}}
+  third/pv.2026-10-27.jsonl: {pv: {n: 10, scenarios: 3, seed: 7}}
+configs:
+  main: |
+    source: {files: '${in}/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  old-replace: |
+    source: {files: '${in}/again/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace}
+  old-overwrite-dates: |
+    source: {files: '${in}/third/pv.2026-10-27.jsonl', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: overwrite-dates}
+steps:
+  - load: []
+  - load: {config: old-replace}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: old-overwrite-dates}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]

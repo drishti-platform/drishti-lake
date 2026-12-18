@@ -750,7 +750,7 @@ public final class Cycle {
         java.util.Set<String> from = new java.util.LinkedHashSet<>();
         for (JsonNode s : summaries) {
             if (s != null && s.hasNonNull("mode")) {
-                modes.add("append".equals(s.path("mode").asText()) ? "append" : "replace");
+                modes.add("append".equals(com.ash.drishtiplatform.lake.load.LoadModes.canonical(s.path("mode").asText(), false)) ? "append" : "replace-date");
                 if (s.hasNonNull("modeFrom")) {
                     from.add(s.path("modeFrom").asText());
                 }

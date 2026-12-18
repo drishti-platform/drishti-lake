@@ -166,14 +166,14 @@ class RoutesTest {
         Path m = tmp.resolve("a.jsonl.ready");
         Files.writeString(m, "");
         assertThat(ReadyNote.read(m)).isEqualTo(ReadyNote.EMPTY);
-        Files.writeString(m, "pack: demo-pack\nkind: trade\nbusiness-date: 2026-11-02\nrows: 12\nsha256: " + "AB".repeat(32) + "\nmode: replace\n"
+        Files.writeString(m, "pack: demo-pack\nkind: trade\nbusiness-date: 2026-11-02\nrows: 12\nsha256: " + "AB".repeat(32) + "\nmode: replace-date\n"
                 + "table: Trades\nconnector: c\nnew-table: true\nkey: TRADE_ID\nfolders: {Trades: core}\nhold: true\n");
         ReadyNote n = ReadyNote.read(m);
         assertThat(n.pack()).isEqualTo("demo-pack");
         assertThat(n.businessDate()).isEqualTo(LocalDate.parse("2026-11-02"));
         assertThat(n.rows()).isEqualTo(12);
         assertThat(n.sha256()).isEqualTo("ab".repeat(32));
-        assertThat(List.of(n.table(), n.connector(), n.key(), n.mode())).containsExactly("trades", "c", "TRADE_ID", "replace");
+        assertThat(List.of(n.table(), n.connector(), n.key(), n.mode())).containsExactly("trades", "c", "TRADE_ID", "replace-date");
         assertThat(n.newTable()).isTrue();
         assertThat(n.hold()).isTrue();
         assertThat(n.folders()).containsEntry("trades", "core");
@@ -184,7 +184,7 @@ class RoutesTest {
         Files.writeString(m, "mode: append\n");
         assertThat(ReadyNote.read(m).mode()).isEqualTo("append");
         Files.writeString(m, "mode: merge\n");
-        assertThatThrownBy(() -> ReadyNote.read(m)).hasMessageContaining("append (the default");
+        assertThatThrownBy(() -> ReadyNote.read(m)).hasMessageContaining("merge").hasMessageContaining("replace-date").hasMessageContaining("overwrite-partitions");
         Files.writeString(m, "date-field: COB\n");
         assertThatThrownBy(() -> ReadyNote.read(m)).hasMessageContaining("key date-field");
         Files.writeString(m, "sha256: abc\n");

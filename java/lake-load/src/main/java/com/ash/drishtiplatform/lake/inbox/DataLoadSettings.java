@@ -59,10 +59,10 @@ public record DataLoadSettings(Boolean owner, String dir, Duration interval, Int
         lake = blank(lake) ? "demo" : lake.trim();         // a lake of config/lakes/ (a folder is the old form, read with one warning)
         rulesFile = blank(rulesFile) ? runtime.roots().config("dataload.yaml") : rulesFile.trim();
         nice = nice == null || nice;
-        defaultMode = blank(defaultMode) ? "append" : defaultMode.trim().toLowerCase(java.util.Locale.ROOT);
-        if (!defaultMode.equals("append") && !defaultMode.equals("replace")) {
-            throw new IllegalArgumentException("drishti.dataload.default-mode " + defaultMode + ": append (the rows are added) or replace (each business "
-                    + "date of a file replaced)");
+        try {
+            defaultMode = blank(defaultMode) ? "append" : com.ash.drishtiplatform.lake.load.LoadModes.canonical(defaultMode);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("drishti.dataload.default-mode " + e.getMessage().replaceFirst("^load mode ", ""));
         }
         newTables = newTables != null && newTables;
     }

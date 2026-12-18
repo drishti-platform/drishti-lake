@@ -23,6 +23,7 @@ load/lake-folder-refused
 load/loader-rows
 load/loader-rows-stored-vectors
 load/new-promoted-column
+load/old-mode-words
 load/overwrite-partitions
 load/rerun-replaces-the-date
 load/database-block-login-only

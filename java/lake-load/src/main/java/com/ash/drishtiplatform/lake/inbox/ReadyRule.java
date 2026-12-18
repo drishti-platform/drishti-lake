@@ -41,7 +41,7 @@ public interface ReadyRule {
      *
      * @param kind the kind the rows load as
      * @param date the business date
-     * @param mode {@code replace} or {@code append}: the mode the load runs in
+     * @param mode {@code replace-date} or {@code append}: the mode the load runs in
      * @param sample the first rows of the file
      * @param facts what the lake already holds
      */
