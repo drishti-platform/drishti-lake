@@ -284,15 +284,14 @@ class Lake:
 
 def connect(url: str | None = None, token: str | None = None, *, transport: str | None = None, flight_url: str | None = None,
             handover=None) -> Lake:
-    """Connect as the caller. ``url``/``token`` beat the ``SERVER_URL``/``TOKEN`` environment variables (prefix ``_flight.ENV``); neither: refused in words. ``handover`` is the
-    worker context's function ``(table, request) -> {"kind": "MAPPED_FILE", "location": path} | None`` (a worker the host launched)."""
-    url = url or os.environ.get(_flight.ENV + "SERVER_URL")
-    if not url:
-        raise SourceRefused(f"give the server's address: connect(url=...) or {_flight.ENV}SERVER_URL")
-    token = token or os.environ.get(_flight.ENV + "TOKEN")
-    if not token:
-        raise SourceRefused(f"give a personal API token: connect(token=...) or {_flight.ENV}TOKEN")
-    transport = transport or os.environ.get(_flight.ENV + "SOURCE_PYTHON_TRANSPORT") or "auto"
+    """Connect as the caller. ``url``/``token``/``flight_url`` beat the host client's own settings (it is their one reader: ``_flight.connection``); a missing one is refused
+    in the client's words. ``transport`` beats ``LAKE_SOURCE_TRANSPORT``. ``handover`` is the worker context's function
+    ``(table, request) -> {"kind": "MAPPED_FILE", "location": path} | None`` (a worker the host launched)."""
+    try:
+        url, token, flight_url = _flight.connection(url, token, flight_url)
+    except ValueError as e:
+        raise SourceRefused(str(e)) from None
+    transport = transport or os.environ.get("LAKE_SOURCE_TRANSPORT") or "auto"
     if transport not in TRANSPORTS:
         raise SourceRefused(f"transport is one of {', '.join(TRANSPORTS)}, not '{transport}'")
-    return Lake(url.rstrip("/"), token, transport, flight_url or os.environ.get(_flight.ENV + "FLIGHT_URL"), handover)
+    return Lake(url, token, transport, flight_url, handover)

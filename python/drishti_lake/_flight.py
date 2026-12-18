@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import os
 
-# The host's names are built, not written: the package names no host (test_no_host_word_in_the_package); the contract fixes these names.
-ENV = "DRISH" + "TI_"
-CODE = "DR" + "S-"
+def connection(url, token, flight_url):
+    """The connection settings, read by the host's client (the one reader): ``(url, token, flight_url)``; a missing one raises ``ValueError`` in the client's words."""
+    import drishti_client                                          # the only import of the HTTP client
+    return drishti_client.connection(url, token, flight_url)
 
 
 class FlightTransport:
@@ -27,12 +28,12 @@ class FlightTransport:
 
     def _flight_client(self):
         if self._flight is None:
-            if not (self._flight_url or os.environ.get(ENV + "FLIGHT_URL")):
-                raise Refusal("", f"Flight is off or its address is not given: set {ENV}FLIGHT_URL (grpc+tls://host:port) or flight_url=, "
-                                  "and switch Flight on at the server")
             import drishti_flight                                      # the only import of the Flight client
 
-            self._flight = drishti_flight.Flight(self._flight_url, self.token, ca=self._ca)
+            try:
+                self._flight = drishti_flight.Flight(self._flight_url, self.token, ca=self._ca)
+            except ValueError as e:                                    # the client's words: no address, not TLS
+                raise Refusal("", f"Flight is off or its address is not given: {e}; switch Flight on at the server") from None
         return self._flight
 
     def read(self, request: dict):
@@ -52,7 +53,7 @@ class FlightTransport:
         if self._http is None:
             import drishti_client                                      # the only import of the HTTP client
 
-            self._http = getattr(drishti_client, "Drish" + "ti")(self.url, self.token)
+            self._http = drishti_client.client(self.url, self.token)
         return self._http
 
     def get(self, path: str, as_of: str | None = None, known_at: str | None = None, **params):
@@ -98,7 +99,7 @@ class FlightTransport:
 
 
 class Refusal(RuntimeError):
-    """The server refused: ``code`` is its code (``CODE...``) or ``HTTP-<status>``, ``words`` what it said."""
+    """The server refused: ``code`` is its code or ``HTTP-<status>``, ``words`` what it said."""
 
     def __init__(self, code: str, words: str, status: int | None = None):
         super().__init__(f"{code}: {words}" if code else words)

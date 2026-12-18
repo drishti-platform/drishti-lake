@@ -16,7 +16,7 @@ def test_the_products_names_become_deltas():
 
 
 @pytest.mark.parametrize("given, words", [
-    ({"dri" + "shti.append-only": "true"}, "the product's properties are lake.*"),
+    ({props.EARLIER + "append-only": "true"}, "the product's properties are lake.*"),
     ({"lake.append-only": "yes"}, "true or false, not yes"),
     ({"delta.deletedFileRetentionDuration": "7 days"}, "interval N days"),
     ({"lake.retention-hours": "24", "history.expire.max-snapshot-age-ms": "3600000"}, "name one property with different values"),

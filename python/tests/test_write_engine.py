@@ -65,7 +65,7 @@ def test_what_the_upload_does_not_carry_is_refused_in_words(kw):
 def test_a_refusal_of_the_server_is_raised_in_its_words():
     from drishti_lake import _flight
     lk, w = lake()
-    w.upload = lambda n, p: (_ for _ in ()).throw(_flight.Refusal(_flight.CODE + "403", "needs the admin scope", 403))
+    w.upload = lambda n, p: (_ for _ in ()).throw(_flight.Refusal("X-403", "needs the admin scope", 403))
     with pytest.raises(SourceRefused, match="admin scope"):
         lk.write("trade", pa.table({"id": ["a"]}))
 

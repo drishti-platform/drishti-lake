@@ -10,7 +10,7 @@ import pytest
 from drishti_lake import _flight, source
 from drishti_lake.source import SourceRefused, connect
 
-ENV, CODE = _flight.ENV, _flight.CODE
+CODE = "X-"                                  # any server code: the package names none
 
 np = pytest.importorskip("numpy")
 
@@ -62,17 +62,33 @@ def lake_with(table=None, routes=None, token="tok-a", transport="flight", handov
     return source.Lake("http://s", token, transport, "grpc+tls://s:1", handover, wire), flight, http
 
 
+def fake_client(monkeypatch, env=None):
+    """A stand-in for the host's client (the one reader of the connection settings): url/token given beat ``env``; missing: its words."""
+    import sys
+    import types
+    env = env if env is not None else {}
+
+    def connection(url=None, token=None, flight_url=None):
+        url, token = url or env.get("url"), token or env.get("token")
+        if not url:
+            raise ValueError("give the server's address")
+        if not token:
+            raise ValueError("give a personal API token")
+        return url.rstrip("/"), token, flight_url or env.get("flight")
+    monkeypatch.setitem(sys.modules, "drishti_client", types.SimpleNamespace(connection=connection, client=lambda u, t: None))
+    return env
+
+
 def test_url_token_and_transport_precedence(monkeypatch):
-    monkeypatch.setenv(ENV + "SERVER_URL", "http://env/")
-    monkeypatch.setenv(ENV + "TOKEN", "env-token")
-    monkeypatch.setenv(ENV + "SOURCE_PYTHON_TRANSPORT", "flight")
+    env = fake_client(monkeypatch, {"url": "http://env/", "token": "env-token"})
+    monkeypatch.setenv("LAKE_SOURCE_TRANSPORT", "flight")
     assert connect().url == "http://env"
     assert connect("http://arg/", "t", transport="auto")._transport == "auto"
     assert connect()._transport == "flight"
-    monkeypatch.delenv(ENV + "SERVER_URL")
+    del env["url"]
     with pytest.raises(SourceRefused, match="server's address"):
         connect()
-    monkeypatch.delenv(ENV + "TOKEN")
+    del env["token"]
     with pytest.raises(SourceRefused, match="personal API token"):
         connect("http://x")
     with pytest.raises(SourceRefused, match="transport is one of"):
@@ -86,7 +102,13 @@ def test_mapped_without_a_host_launched_worker_is_refused_in_words():
 
 
 def test_flight_off_is_refused_in_words(monkeypatch):
-    monkeypatch.delenv(ENV + "FLIGHT_URL", raising=False)
+    import sys
+    import types
+    fake_client(monkeypatch)
+
+    def no_address(url, token, ca=None):
+        raise ValueError("give the Flight address")
+    monkeypatch.setitem(sys.modules, "drishti_flight", types.SimpleNamespace(Flight=no_address))
     lake = connect("http://x", "t", transport="flight")
     with pytest.raises(SourceRefused, match="Flight is off"):
         lake.table("trade").columns(["ID"])
