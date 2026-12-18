@@ -81,6 +81,17 @@ def _day(d) -> str | None:
     return None if d is None else d.isoformat() if isinstance(d, (date, datetime)) else str(d)
 
 
+def _instant(k) -> str | None:
+    """``known_at`` as the ISO-8601 instant the server reads (UTC, ``Z``); a date alone says no time of day and is refused in words."""
+    if k is None:
+        return None
+    if isinstance(k, datetime):
+        return (k if k.tzinfo else k.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f").rstrip("0").rstrip(".") + "Z"
+    if isinstance(k, date):
+        raise SourceRefused(f"known_at {k.isoformat()} is a date: give an instant (a datetime, or text like 2026-12-01T00:00:00Z)")
+    return str(k)
+
+
 def _lines(where) -> list[str] | None:
     return None if not where else [where] if isinstance(where, str) else list(where)
 
@@ -118,7 +129,7 @@ class Table:
     def fetch(self, id: str, *, on=None, known_at=None) -> dict | None:
         """The entity's document, or None when the table holds no such id on that date."""
         try:
-            return self._lake._wire.get(f"/entities/{self.name}/{id}/raw", as_of=_day(on), known_at=_day(known_at))
+            return self._lake._wire.get(f"/entities/{self.name}/{id}/raw", as_of=_day(on), known_at=_instant(known_at))
         except _flight.Refusal as e:
             if e.status == 404:
                 return None
@@ -131,7 +142,7 @@ class Table:
         if on is not None:
             req["on"] = _day(on)
         if known_at is not None:
-            req["known_at"] = _day(known_at)
+            req["known_at"] = _instant(known_at)
         if columns is not None:
             req["columns"] = list(columns)
         if where:

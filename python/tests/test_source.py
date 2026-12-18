@@ -206,6 +206,24 @@ def test_columns_scan_and_documents_send_the_contract_fields():
     assert [d["ID"] for d in t.documents(on=date(2026, 12, 1))] == ["b", "a", "c"]          # the server's order, never sorted here
 
 
+def test_known_at_is_sent_as_a_utc_instant_and_a_bare_date_is_refused_in_words():
+    from datetime import datetime, timedelta, timezone
+
+    table = pa.table({"ID": ["a"]})
+    lake, flight, _ = lake_with(table)
+    t = lake.table("trade")
+    t.columns(["ID"], on=date(2026, 12, 1), known_at=datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc))
+    assert flight.requests[-1]["request"]["known_at"] == "2026-11-30T12:00:00Z"
+    t.columns(["ID"], on=date(2026, 12, 1), known_at=datetime(2026, 11, 30, 13, 0, 0, 500000, tzinfo=timezone(timedelta(hours=1))))
+    assert flight.requests[-1]["request"]["known_at"] == "2026-11-30T12:00:00.5Z"              # an offset is turned to UTC
+    t.columns(["ID"], on=date(2026, 12, 1), known_at="2026-11-30T12:00:00Z")
+    assert flight.requests[-1]["request"]["known_at"] == "2026-11-30T12:00:00Z"
+    with pytest.raises(SourceRefused, match="is a date: give an instant"):
+        t.columns(["ID"], on=date(2026, 12, 1), known_at=date(2026, 11, 30))
+    t.columns(["ID"], on=date(2026, 12, 1))
+    assert "known_at" not in flight.requests[-1]["request"]
+
+
 def test_vectors_are_a_read_only_view_without_a_copy():
     lake, flight, _ = lake_with()
     allocated = pa.total_allocated_bytes()
