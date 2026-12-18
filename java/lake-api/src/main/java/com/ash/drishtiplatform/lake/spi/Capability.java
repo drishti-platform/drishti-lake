@@ -44,6 +44,10 @@ public enum Capability {
     SCHEMA_EVOLUTION,
     /** Vector columns ({@code list<double>}) and list columns ({@code list<string>}) as typed columns. */
     TYPED_LIST_COLUMNS,
+    /** The table is physically partitioned by columns beside the date ({@code partition-by:}); without it a store partitions by the date alone and the columns are promoted ones. */
+    PARTITION_BY_COLUMNS,
+    /** A NUL character in text is stored as written; without it the loader takes the NUL out of text before the store sees it. */
+    NUL_IN_TEXT,
     /** Promoted columns as typed columns beside the document. */
     PROMOTED_COLUMNS
 }

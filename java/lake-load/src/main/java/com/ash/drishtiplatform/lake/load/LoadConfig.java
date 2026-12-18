@@ -350,7 +350,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         if (sharing.size() < 2) {
             return src;
         }
-        boolean byPromoted = !Stores.options(rt, format).partitionsByColumns();       // Iceberg (partitioned by date alone) and files: a promoted column too
+        boolean byPromoted = !Stores.capabilities(rt, format).supports(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS);       // Iceberg (partitioned by date alone) and files: a promoted column too
         List<String> columns = (byPromoted ? java.util.stream.Stream.concat(src.partitionBy().stream(), src.promote().stream()).toList()
                 : src.partitionBy()).stream().map(RowPlan::column).toList();
         Map<String, String> slice = TargetRules.slice(src.set(), columns);

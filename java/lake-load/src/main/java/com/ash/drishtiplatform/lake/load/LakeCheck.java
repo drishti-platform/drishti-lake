@@ -105,7 +105,7 @@ public final class LakeCheck {
         }
         try {
             Shape s = delta ? deltaShape(runtime, dir) : icebergShape(runtime, dir);
-            List<String> want = Stores.options(runtime, t.format()).partitionsByColumns() ? t.partitionColumns() : List.of(LakeTable.BUSINESS_DATE);
+            List<String> want = Stores.capabilities(runtime, t.format()).supports(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS) ? t.partitionColumns() : List.of(LakeTable.BUSINESS_DATE);
             if (!s.partitions().equals(want)) {
                 out.add(new Finding("error", lake.name(), t.name(), "partitioned by " + s.partitions() + " on disk; the lake file says " + want
                         + " (reported, never rewritten: rebuild the table or correct the lake file)"));

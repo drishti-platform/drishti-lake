@@ -71,7 +71,7 @@ public final class AerospikeStore implements TableStore {
     /** The shortest retention a sweep keeps (see the PostgreSQL store: a running load's unlisted segments must not be taken as abandoned). */
     public static final Duration MIN_RETENTION = Duration.ofHours(24);
     static final String NO_PROTOCOL = "an Aerospike table is plain records and its log in the namespace, with no reader or writer versions";
-    static final Capabilities CAPABILITIES = Capabilities.all();
+    static final Capabilities CAPABILITIES = Capabilities.allBut(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS, "the table is partitioned by the date alone; a promoted column (promote:) serves where Delta partitions by a column");
 
     private final AsConnect connect;
     private final Duration minRetention;
@@ -131,7 +131,7 @@ public final class AerospikeStore implements TableStore {
 
     @Override
     public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
-        return new com.ash.drishtiplatform.lake.spi.StoreOptions("database", java.util.Set.of(), false, false);
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("database", java.util.Set.of());
     }
 
     @Override

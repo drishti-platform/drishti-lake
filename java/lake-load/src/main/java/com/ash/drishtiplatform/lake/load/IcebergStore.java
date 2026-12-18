@@ -81,12 +81,12 @@ public final class IcebergStore implements TableStore {
 
     @Override
     public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
-        return new com.ash.drishtiplatform.lake.spi.StoreOptions("iceberg", java.util.Set.of(), false, false);
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("iceberg", java.util.Set.of());
     }
 
     @Override
     public Capabilities capabilities() {
-        return Capabilities.all();
+        return Capabilities.allBut(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS, "the table is partitioned by the date alone; a promoted column (promote:) serves where Delta partitions by a column");
     }
 
     private static Catalog catalog(LakeRuntime runtime, TableRef t) {

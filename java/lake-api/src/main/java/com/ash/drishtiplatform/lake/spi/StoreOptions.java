@@ -19,21 +19,17 @@ import java.util.Set;
 
 /**
  * What a store says about its loader file (B2): {@code block} is the store's own map under {@code target} ({@code iceberg}, {@code database}; empty: none), {@code secrets}
- * its keys that may never be written in a file (beside the common ones). Two flags are the loader's capabilities of the store: {@code partitionsByColumns}
- * (the table may be partitioned by columns beside the date: Delta) and {@code stripsNul} (the store cannot hold a NUL character in text). No YAML key is renamed.
+ * its keys that may never be written in a file (beside the common ones). What a store can do (partition by columns, hold a NUL)
+ * is {@link TableStore#capabilities()}, not here. No YAML key is renamed.
  */
-public record StoreOptions(String block, Set<String> secrets, boolean partitionsByColumns, boolean stripsNul) {
+public record StoreOptions(String block, Set<String> secrets) {
 
     public StoreOptions {
         block = block == null ? "" : block;
         secrets = secrets == null ? Set.of() : Set.copyOf(secrets);
     }
 
-    public StoreOptions(String block, Set<String> secrets) {
-        this(block, secrets, false, false);
-    }
-
-    /** No block, no secrets, partitioned by the date alone. */
+    /** No block, no secrets. */
     public static StoreOptions none() {
         return new StoreOptions("", Set.of());
     }

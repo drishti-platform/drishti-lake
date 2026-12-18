@@ -67,7 +67,7 @@ public final class FilesStore implements TableStore {
     public static final Columns BASE = Columns.of(List.of(new Column("id", ColumnType.STRING), new Column("business_date", ColumnType.DATE),
             new Column("doc", ColumnType.STRING)));
 
-    private static final Capabilities CAPABILITIES = Capabilities.all();
+    private static final Capabilities CAPABILITIES = Capabilities.allBut(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS, "the table is partitioned by the date alone; a promoted column (promote:) serves where Delta partitions by a column");
 
     private FilesStore() {
     }

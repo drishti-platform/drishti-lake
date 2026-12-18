@@ -60,6 +60,13 @@ public final class Stores {
         return runtime == null || runtime.store(format).isEmpty() && !isBuiltIn(format) ? com.ash.drishtiplatform.lake.spi.StoreOptions.none() : of(runtime, format).options();
     }
 
+    /** The capabilities of a format's store; an unknown format partitions by the date alone and holds a NUL (what it had before the flags moved here). */
+    static com.ash.drishtiplatform.lake.spi.Capabilities capabilities(LakeRuntime runtime, String format) {
+        return runtime == null || runtime.store(format).isEmpty() && !isBuiltIn(format)
+                ? com.ash.drishtiplatform.lake.spi.Capabilities.allBut(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS, "the date alone")
+                : of(runtime, format).capabilities();
+    }
+
     /** Every {@code target.<block>} key of the built-in stores and the runtime's. */
     static java.util.Set<String> blocks(LakeRuntime runtime) {
         java.util.Set<String> out = new java.util.TreeSet<>();

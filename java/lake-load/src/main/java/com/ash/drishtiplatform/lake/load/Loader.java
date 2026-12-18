@@ -87,7 +87,7 @@ final class Loader {
         java.time.LocalDate today = cfg.guard().today(cfg.runtime());
         this.plan = new RowPlan(cfg.source(), cfg.target().layout().sortBy(), today, today.plusDays(cfg.guard().futureDays()));
         this.plan.contract = cfg.target().contract();
-        this.plan.noNul = Stores.options(cfg.runtime(), cfg.target().format()).stripsNul();
+        this.plan.noNul = !Stores.capabilities(cfg.runtime(), cfg.target().format()).supports(com.ash.drishtiplatform.lake.spi.Capability.NUL_IN_TEXT);
         this.report = new LoadReport(cfg, plan);
     }
 

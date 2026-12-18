@@ -4,6 +4,8 @@ class public abstract interface com.ash.drishtiplatform.lake.contract.ContractCh
 class public abstract interface com.ash.drishtiplatform.lake.inbox.LoadRunner
 class public abstract interface com.ash.drishtiplatform.lake.inbox.ReadyRule
 class public abstract interface com.ash.drishtiplatform.lake.inbox.Signal
+class public abstract interface com.ash.drishtiplatform.lake.load.LakeLoads
+class public abstract interface com.ash.drishtiplatform.lake.load.LoadInput
 class public abstract interface com.ash.drishtiplatform.lake.read.DocumentSink
 class public abstract interface com.ash.drishtiplatform.lake.read.IdMap
 class public abstract interface com.ash.drishtiplatform.lake.read.LakeReader implements java.lang.AutoCloseable
@@ -49,6 +51,7 @@ class public final class com.ash.drishtiplatform.lake.inbox.Claims$Lock implemen
 class public final class com.ash.drishtiplatform.lake.inbox.Cycle
 class public final class com.ash.drishtiplatform.lake.inbox.DataInbox
 class public final class com.ash.drishtiplatform.lake.inbox.Inbox
+class public final class com.ash.drishtiplatform.lake.inbox.InboxLoads
 class public final class com.ash.drishtiplatform.lake.inbox.Ledger
 class public final class com.ash.drishtiplatform.lake.inbox.LoaderProcess implements com.ash.drishtiplatform.lake.inbox.LoadRunner
 class public final class com.ash.drishtiplatform.lake.inbox.Outbox
@@ -94,6 +97,8 @@ class public final record com.ash.drishtiplatform.lake.inbox.DataLoadSettings
 class public final record com.ash.drishtiplatform.lake.inbox.ReadyCheck
 class public final record com.ash.drishtiplatform.lake.inbox.ReadyForm
 class public final record com.ash.drishtiplatform.lake.inbox.ReadyNote
+class public final record com.ash.drishtiplatform.lake.load.LoadRequest
+class public final record com.ash.drishtiplatform.lake.load.LoadSummary
 class public final record com.ash.drishtiplatform.lake.memory.MemoryLakeSettings
 class public final record com.ash.drishtiplatform.lake.read.Bounds
 class public final record com.ash.drishtiplatform.lake.read.ColumnAsk
@@ -115,6 +120,7 @@ class public final record com.ash.drishtiplatform.lake.spi.FileEntry
 class public final record com.ash.drishtiplatform.lake.spi.Row
 class public final record com.ash.drishtiplatform.lake.spi.ScanRequest
 class public final record com.ash.drishtiplatform.lake.spi.ScanStats
+class public final record com.ash.drishtiplatform.lake.spi.StoreOptions
 class public final record com.ash.drishtiplatform.lake.spi.TableCommit
 class public final record com.ash.drishtiplatform.lake.spi.TableProtocol
 class public final record com.ash.drishtiplatform.lake.spi.TableRef
@@ -124,6 +130,7 @@ class public static final class com.ash.drishtiplatform.lake.LakeOptions$Builder
 class public static final class com.ash.drishtiplatform.lake.LakeRuntime$Builder
 class public static final class com.ash.drishtiplatform.lake.inbox.Routes$Unrouted extends java.lang.Exception
 class public static final class com.ash.drishtiplatform.lake.spi.TableWriter$LostReplace extends java.lang.IllegalStateException
+class public static final enum com.ash.drishtiplatform.lake.load.LoadSummary$Status
 class public static final enum com.ash.drishtiplatform.lake.memory.Retention$Sink
 class public static final record com.ash.drishtiplatform.lake.config.PackEntry$PackTable
 class public static final record com.ash.drishtiplatform.lake.inbox.Cycle$FileOutcome
@@ -145,6 +152,8 @@ class public static final record com.ash.drishtiplatform.lake.load.FileRows$Coun
 class public static final record com.ash.drishtiplatform.lake.load.LakeCheck$Finding
 class public static final record com.ash.drishtiplatform.lake.load.LakeMaintain$Steps
 class public static final record com.ash.drishtiplatform.lake.load.LakeUndo$Done
+class public static final record com.ash.drishtiplatform.lake.load.LoadInput$Files implements com.ash.drishtiplatform.lake.load.LoadInput
+class public static final record com.ash.drishtiplatform.lake.load.LoadSummary$Commit
 class public static final record com.ash.drishtiplatform.lake.load.RowFeed$Tag
 class public static final record com.ash.drishtiplatform.lake.load.TableDateRows$Counts
 class public static final record com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Compaction
@@ -302,6 +311,7 @@ com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.Strin
 com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.config.Lake.database()
 com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.config.Lake.databasePublic()
 com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.config.Lake.memory()
+com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.config.Lake.options(java.lang.String)
 com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.config.Lake.storage()
 com.ash.drishtiplatform.lake.config.Lake :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.config.Lake.storageRefs()
 com.ash.drishtiplatform.lake.config.Lake :: public java.util.Optional<com.ash.drishtiplatform.lake.config.LakeTable> com.ash.drishtiplatform.lake.config.Lake.entry(java.lang.String)
@@ -568,6 +578,7 @@ com.ash.drishtiplatform.lake.inbox.Inbox$Waiting :: public java.lang.String com.
 com.ash.drishtiplatform.lake.inbox.Inbox$Waiting :: public java.lang.String com.ash.drishtiplatform.lake.inbox.Inbox$Waiting.why()
 com.ash.drishtiplatform.lake.inbox.Inbox$Waiting :: public java.time.Instant com.ash.drishtiplatform.lake.inbox.Inbox$Waiting.modified()
 com.ash.drishtiplatform.lake.inbox.Inbox$Waiting :: public long com.ash.drishtiplatform.lake.inbox.Inbox$Waiting.size()
+com.ash.drishtiplatform.lake.inbox.InboxLoads :: public static void com.ash.drishtiplatform.lake.inbox.InboxLoads.writeConfig(com.ash.drishtiplatform.lake.LakeRuntime,java.nio.file.Path,com.ash.drishtiplatform.lake.inbox.Routes$Route,java.util.List<java.nio.file.Path>,java.nio.file.Path,java.nio.file.Path,double,java.nio.file.Path) throws java.io.IOException
 com.ash.drishtiplatform.lake.inbox.Ledger :: public com.ash.drishtiplatform.lake.inbox.Ledger(java.nio.file.Path,java.time.Clock) throws java.io.IOException
 com.ash.drishtiplatform.lake.inbox.Ledger :: public com.fasterxml.jackson.databind.JsonNode com.ash.drishtiplatform.lake.inbox.Ledger.last(java.lang.String,java.lang.String)
 com.ash.drishtiplatform.lake.inbox.Ledger :: public com.fasterxml.jackson.databind.JsonNode com.ash.drishtiplatform.lake.inbox.Ledger.loaded(java.lang.String)
@@ -585,6 +596,7 @@ com.ash.drishtiplatform.lake.inbox.Ledger :: public static final java.lang.Strin
 com.ash.drishtiplatform.lake.inbox.Ledger :: public static final java.lang.String com.ash.drishtiplatform.lake.inbox.Ledger.ROLLED_BACK
 com.ash.drishtiplatform.lake.inbox.Ledger :: public static java.lang.String com.ash.drishtiplatform.lake.inbox.Ledger.sha256(java.nio.file.Path) throws java.io.IOException
 com.ash.drishtiplatform.lake.inbox.LoadRunner :: public abstract com.ash.drishtiplatform.lake.inbox.LoadRunner$Result com.ash.drishtiplatform.lake.inbox.LoadRunner.run(java.nio.file.Path,java.util.List<java.lang.String>,java.nio.file.Path)
+com.ash.drishtiplatform.lake.inbox.LoadRunner :: public default void com.ash.drishtiplatform.lake.inbox.LoadRunner.stopRunning()
 com.ash.drishtiplatform.lake.inbox.LoadRunner$Result :: public boolean com.ash.drishtiplatform.lake.inbox.LoadRunner$Result.timedOut()
 com.ash.drishtiplatform.lake.inbox.LoadRunner$Result :: public com.ash.drishtiplatform.lake.inbox.LoadRunner$Result(int,boolean,java.lang.String)
 com.ash.drishtiplatform.lake.inbox.LoadRunner$Result :: public final boolean com.ash.drishtiplatform.lake.inbox.LoadRunner$Result.equals(java.lang.Object)
@@ -788,11 +800,13 @@ com.ash.drishtiplatform.lake.inbox.RowForms :: public static java.lang.String co
 com.ash.drishtiplatform.lake.inbox.Signal :: public abstract void com.ash.drishtiplatform.lake.inbox.Signal.landed(com.ash.drishtiplatform.lake.inbox.Signal$Landed)
 com.ash.drishtiplatform.lake.inbox.Signal :: public static final com.ash.drishtiplatform.lake.inbox.Signal com.ash.drishtiplatform.lake.inbox.Signal.NONE
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public com.ash.drishtiplatform.lake.inbox.Signal$Landed(java.lang.String,java.lang.String,java.time.LocalDate,long,java.lang.Long,java.lang.String,java.util.List<java.lang.String>)
+com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public com.ash.drishtiplatform.lake.inbox.Signal$Landed(java.lang.String,java.lang.String,java.time.LocalDate,long,java.lang.Long,java.lang.String,java.util.List<java.lang.String>,java.lang.String)
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public final boolean com.ash.drishtiplatform.lake.inbox.Signal$Landed.equals(java.lang.Object)
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public final int com.ash.drishtiplatform.lake.inbox.Signal$Landed.hashCode()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public final java.lang.String com.ash.drishtiplatform.lake.inbox.Signal$Landed.toString()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.Long com.ash.drishtiplatform.lake.inbox.Signal$Landed.rejected()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.String com.ash.drishtiplatform.lake.inbox.Signal$Landed.batch()
+com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.String com.ash.drishtiplatform.lake.inbox.Signal$Landed.dayStamp()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.String com.ash.drishtiplatform.lake.inbox.Signal$Landed.kind()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.String com.ash.drishtiplatform.lake.inbox.Signal$Landed.pack()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.time.LocalDate com.ash.drishtiplatform.lake.inbox.Signal$Landed.date()
@@ -803,6 +817,7 @@ com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.l
 com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.spi.Capabilities com.ash.drishtiplatform.lake.load.DeltaStore.capabilities()
 com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.spi.Columns com.ash.drishtiplatform.lake.load.DeltaStore.columns(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.spi.RowScan com.ash.drishtiplatform.lake.load.DeltaStore.scan(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef,com.ash.drishtiplatform.lake.spi.ScanRequest) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.spi.StoreOptions com.ash.drishtiplatform.lake.load.DeltaStore.options()
 com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.spi.TableWriter com.ash.drishtiplatform.lake.load.DeltaStore.writer(com.ash.drishtiplatform.lake.spi.WriteSpec) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.DeltaStore :: public java.lang.String com.ash.drishtiplatform.lake.load.DeltaStore.format()
 com.ash.drishtiplatform.lake.load.DeltaStore :: public java.util.List<com.ash.drishtiplatform.lake.spi.DateChange> com.ash.drishtiplatform.lake.load.DeltaStore.deleteDates(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef,java.util.Set<java.time.LocalDate>,boolean) throws java.io.IOException
@@ -828,6 +843,7 @@ com.ash.drishtiplatform.lake.load.IcebergStore :: public com.ash.drishtiplatform
 com.ash.drishtiplatform.lake.load.IcebergStore :: public com.ash.drishtiplatform.lake.spi.Capabilities com.ash.drishtiplatform.lake.load.IcebergStore.capabilities()
 com.ash.drishtiplatform.lake.load.IcebergStore :: public com.ash.drishtiplatform.lake.spi.Columns com.ash.drishtiplatform.lake.load.IcebergStore.columns(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.IcebergStore :: public com.ash.drishtiplatform.lake.spi.RowScan com.ash.drishtiplatform.lake.load.IcebergStore.scan(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef,com.ash.drishtiplatform.lake.spi.ScanRequest) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.IcebergStore :: public com.ash.drishtiplatform.lake.spi.StoreOptions com.ash.drishtiplatform.lake.load.IcebergStore.options()
 com.ash.drishtiplatform.lake.load.IcebergStore :: public com.ash.drishtiplatform.lake.spi.TableWriter com.ash.drishtiplatform.lake.load.IcebergStore.writer(com.ash.drishtiplatform.lake.spi.WriteSpec)
 com.ash.drishtiplatform.lake.load.IcebergStore :: public java.lang.String com.ash.drishtiplatform.lake.load.IcebergStore.format()
 com.ash.drishtiplatform.lake.load.IcebergStore :: public java.util.List<com.ash.drishtiplatform.lake.spi.DateChange> com.ash.drishtiplatform.lake.load.IcebergStore.deleteDates(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef,java.util.Set<java.time.LocalDate>,boolean) throws java.io.IOException
@@ -861,6 +877,8 @@ com.ash.drishtiplatform.lake.load.LakeLoad :: public static int com.ash.drishtip
 com.ash.drishtiplatform.lake.load.LakeLoad :: public static java.lang.String com.ash.drishtiplatform.lake.load.LakeLoad.packDomain(com.ash.drishtiplatform.lake.LakeRuntime,java.nio.file.Path) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.LakeLoad :: public static java.util.Map<java.lang.String, java.util.SortedSet<java.time.LocalDate>> com.ash.drishtiplatform.lake.load.LakeLoad.tarTables(com.ash.drishtiplatform.lake.LakeRuntime,java.lang.String) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.LakeLoad :: public static void com.ash.drishtiplatform.lake.load.LakeLoad.main(java.lang.String[])
+com.ash.drishtiplatform.lake.load.LakeLoads :: public abstract com.ash.drishtiplatform.lake.load.LoadSummary com.ash.drishtiplatform.lake.load.LakeLoads.load(com.ash.drishtiplatform.lake.load.LoadRequest) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.LakeLoads :: public static com.ash.drishtiplatform.lake.load.LakeLoads com.ash.drishtiplatform.lake.load.LakeLoads.create(com.ash.drishtiplatform.lake.LakeRuntime)
 com.ash.drishtiplatform.lake.load.LakeMaintain :: public static int com.ash.drishtiplatform.lake.load.LakeMaintain.run(com.ash.drishtiplatform.lake.LakeRuntime,java.lang.String[],java.io.PrintStream)
 com.ash.drishtiplatform.lake.load.LakeMaintain :: public static int com.ash.drishtiplatform.lake.load.LakeMaintain.run(java.lang.String[],java.io.PrintStream)
 com.ash.drishtiplatform.lake.load.LakeMaintain :: public static java.time.LocalDate com.ash.drishtiplatform.lake.load.LakeMaintain.keepFrom(java.time.LocalDate,int)
@@ -915,6 +933,60 @@ com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public java.lang.String com.a
 com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public long com.ash.drishtiplatform.lake.load.LakeUndo$Done.removed()
 com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public long com.ash.drishtiplatform.lake.load.LakeUndo$Done.restored()
 com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public long com.ash.drishtiplatform.lake.load.LakeUndo$Done.version()
+com.ash.drishtiplatform.lake.load.LoadInput$Files :: public com.ash.drishtiplatform.lake.load.LoadInput$Files(java.util.List<java.lang.String>)
+com.ash.drishtiplatform.lake.load.LoadInput$Files :: public final boolean com.ash.drishtiplatform.lake.load.LoadInput$Files.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.load.LoadInput$Files :: public final int com.ash.drishtiplatform.lake.load.LoadInput$Files.hashCode()
+com.ash.drishtiplatform.lake.load.LoadInput$Files :: public final java.lang.String com.ash.drishtiplatform.lake.load.LoadInput$Files.toString()
+com.ash.drishtiplatform.lake.load.LoadInput$Files :: public java.util.List<java.lang.String> com.ash.drishtiplatform.lake.load.LoadInput$Files.paths()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public boolean com.ash.drishtiplatform.lake.load.LoadRequest.dryRun()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public com.ash.drishtiplatform.lake.load.LoadRequest com.ash.drishtiplatform.lake.load.LoadRequest.withConfig(java.lang.String)
+com.ash.drishtiplatform.lake.load.LoadRequest :: public com.ash.drishtiplatform.lake.load.LoadRequest com.ash.drishtiplatform.lake.load.LoadRequest.withMode(java.lang.String)
+com.ash.drishtiplatform.lake.load.LoadRequest :: public com.ash.drishtiplatform.lake.load.LoadRequest com.ash.drishtiplatform.lake.load.LoadRequest.withSettings(java.util.Map<java.lang.String, java.lang.String>)
+com.ash.drishtiplatform.lake.load.LoadRequest :: public com.ash.drishtiplatform.lake.load.LoadRequest(java.lang.String,java.lang.String,java.util.List<com.ash.drishtiplatform.lake.load.LoadInput>,java.time.LocalDate,java.lang.String,java.lang.String,java.lang.String,java.lang.String,boolean,java.lang.String,java.lang.String,java.util.Map<java.lang.String, java.lang.String>)
+com.ash.drishtiplatform.lake.load.LoadRequest :: public final boolean com.ash.drishtiplatform.lake.load.LoadRequest.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.load.LoadRequest :: public final int com.ash.drishtiplatform.lake.load.LoadRequest.hashCode()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public final java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.toString()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.batchId()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.by()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.config()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.format()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.lake()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.loadId()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.mode()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadRequest.table()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.time.LocalDate com.ash.drishtiplatform.lake.load.LoadRequest.businessDate()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.util.List<com.ash.drishtiplatform.lake.load.LoadInput> com.ash.drishtiplatform.lake.load.LoadRequest.inputs()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.load.LoadRequest.settings()
+com.ash.drishtiplatform.lake.load.LoadRequest :: public static com.ash.drishtiplatform.lake.load.LoadRequest com.ash.drishtiplatform.lake.load.LoadRequest.ofFiles(java.lang.String,java.util.List<java.lang.String>)
+com.ash.drishtiplatform.lake.load.LoadSummary :: public com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary.status()
+com.ash.drishtiplatform.lake.load.LoadSummary :: public com.ash.drishtiplatform.lake.load.LoadSummary(java.lang.String,com.ash.drishtiplatform.lake.load.LoadSummary$Status,java.util.List<com.ash.drishtiplatform.lake.load.LoadSummary$Commit>,java.util.List<java.lang.String>,int)
+com.ash.drishtiplatform.lake.load.LoadSummary :: public final boolean com.ash.drishtiplatform.lake.load.LoadSummary.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.load.LoadSummary :: public final int com.ash.drishtiplatform.lake.load.LoadSummary.hashCode()
+com.ash.drishtiplatform.lake.load.LoadSummary :: public final java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary.toString()
+com.ash.drishtiplatform.lake.load.LoadSummary :: public int com.ash.drishtiplatform.lake.load.LoadSummary.exitCode()
+com.ash.drishtiplatform.lake.load.LoadSummary :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary.loadId()
+com.ash.drishtiplatform.lake.load.LoadSummary :: public java.util.List<com.ash.drishtiplatform.lake.load.LoadSummary$Commit> com.ash.drishtiplatform.lake.load.LoadSummary.commits()
+com.ash.drishtiplatform.lake.load.LoadSummary :: public java.util.List<java.lang.String> com.ash.drishtiplatform.lake.load.LoadSummary.refused()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public com.ash.drishtiplatform.lake.load.LoadSummary$Commit(java.lang.String,java.lang.String,java.time.LocalDate,long,long,long,long,java.lang.String,java.lang.String)
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public final boolean com.ash.drishtiplatform.lake.load.LoadSummary$Commit.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public final int com.ash.drishtiplatform.lake.load.LoadSummary$Commit.hashCode()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public final java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary$Commit.toString()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary$Commit.dayStamp()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary$Commit.format()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary$Commit.skipped()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public java.lang.String com.ash.drishtiplatform.lake.load.LoadSummary$Commit.table()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public java.time.LocalDate com.ash.drishtiplatform.lake.load.LoadSummary$Commit.date()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public long com.ash.drishtiplatform.lake.load.LoadSummary$Commit.nativeVersion()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public long com.ash.drishtiplatform.lake.load.LoadSummary$Commit.rejected()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public long com.ash.drishtiplatform.lake.load.LoadSummary$Commit.rows()
+com.ash.drishtiplatform.lake.load.LoadSummary$Commit :: public long com.ash.drishtiplatform.lake.load.LoadSummary$Commit.version()
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary$Status.of(int)
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary$Status.valueOf(java.lang.String)
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static com.ash.drishtiplatform.lake.load.LoadSummary$Status[] com.ash.drishtiplatform.lake.load.LoadSummary$Status.values()
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static final com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary$Status.FAILED
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static final com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary$Status.LOCKED
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static final com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary$Status.OK
+com.ash.drishtiplatform.lake.load.LoadSummary$Status :: public static final com.ash.drishtiplatform.lake.load.LoadSummary$Status com.ash.drishtiplatform.lake.load.LoadSummary$Status.PARTIAL
 com.ash.drishtiplatform.lake.load.RowFeed :: public com.ash.drishtiplatform.lake.load.RowFeed$Tag com.ash.drishtiplatform.lake.load.RowFeed.tag()
 com.ash.drishtiplatform.lake.load.RowFeed :: public java.lang.String com.ash.drishtiplatform.lake.load.RowFeed.label()
 com.ash.drishtiplatform.lake.load.RowFeed :: public java.lang.String com.ash.drishtiplatform.lake.load.RowFeed.next() throws java.io.IOException
@@ -934,8 +1006,11 @@ com.ash.drishtiplatform.lake.load.RowFeed$Tag :: public java.lang.String com.ash
 com.ash.drishtiplatform.lake.load.RowFeed$Tag :: public java.lang.String com.ash.drishtiplatform.lake.load.RowFeed$Tag.label()
 com.ash.drishtiplatform.lake.load.RowFeed$Tag :: public java.time.LocalDate com.ash.drishtiplatform.lake.load.RowFeed$Tag.date()
 com.ash.drishtiplatform.lake.load.Stores :: public static boolean com.ash.drishtiplatform.lake.load.Stores.isBuiltIn(java.lang.String)
+com.ash.drishtiplatform.lake.load.Stores :: public static boolean com.ash.drishtiplatform.lake.load.Stores.knows(com.ash.drishtiplatform.lake.LakeRuntime,java.lang.String)
 com.ash.drishtiplatform.lake.load.Stores :: public static com.ash.drishtiplatform.lake.spi.TableStore com.ash.drishtiplatform.lake.load.Stores.builtIn(java.lang.String)
 com.ash.drishtiplatform.lake.load.Stores :: public static com.ash.drishtiplatform.lake.spi.TableStore com.ash.drishtiplatform.lake.load.Stores.of(com.ash.drishtiplatform.lake.LakeRuntime,java.lang.String)
+com.ash.drishtiplatform.lake.load.Stores :: public static final java.lang.String com.ash.drishtiplatform.lake.load.Stores.DEFAULT_FORMAT
+com.ash.drishtiplatform.lake.load.Stores :: public static java.util.List<java.lang.String> com.ash.drishtiplatform.lake.load.Stores.names(com.ash.drishtiplatform.lake.LakeRuntime)
 com.ash.drishtiplatform.lake.load.TableDateRows :: public static com.ash.drishtiplatform.lake.load.TableDateRows$Counts com.ash.drishtiplatform.lake.load.TableDateRows.count(com.ash.drishtiplatform.lake.LakeRuntime,java.lang.String,java.lang.String,java.util.List<java.lang.String>) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.TableDateRows$Counts :: public com.ash.drishtiplatform.lake.load.TableDateRows$Counts(long,java.util.List<java.lang.String>,java.util.Map<java.util.List<java.lang.String>, java.lang.Long>)
 com.ash.drishtiplatform.lake.load.TableDateRows$Counts :: public final boolean com.ash.drishtiplatform.lake.load.TableDateRows$Counts.equals(java.lang.Object)
@@ -1344,6 +1419,8 @@ com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drish
 com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.DELETE_DATES
 com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.LOAD_APPEND
 com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.LOAD_REPLACE
+com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.NUL_IN_TEXT
+com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS
 com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.PROMOTED_COLUMNS
 com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.SCAN
 com.ash.drishtiplatform.lake.spi.Capability :: public static final com.ash.drishtiplatform.lake.spi.Capability com.ash.drishtiplatform.lake.spi.Capability.SCHEMA_EVOLUTION
@@ -1555,6 +1632,13 @@ com.ash.drishtiplatform.lake.spi.Storage :: public default void com.ash.drishtip
 com.ash.drishtiplatform.lake.spi.StorageProvider :: public abstract com.ash.drishtiplatform.lake.spi.Storage com.ash.drishtiplatform.lake.spi.StorageProvider.storage(java.lang.String)
 com.ash.drishtiplatform.lake.spi.StorageProvider :: public abstract java.lang.String com.ash.drishtiplatform.lake.spi.StorageProvider.scheme()
 com.ash.drishtiplatform.lake.spi.StorageProvider :: public default boolean com.ash.drishtiplatform.lake.spi.StorageProvider.memoryOnly()
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public com.ash.drishtiplatform.lake.spi.StoreOptions(java.lang.String,java.util.Set<java.lang.String>)
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public final boolean com.ash.drishtiplatform.lake.spi.StoreOptions.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public final int com.ash.drishtiplatform.lake.spi.StoreOptions.hashCode()
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public final java.lang.String com.ash.drishtiplatform.lake.spi.StoreOptions.toString()
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public java.lang.String com.ash.drishtiplatform.lake.spi.StoreOptions.block()
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public java.util.Set<java.lang.String> com.ash.drishtiplatform.lake.spi.StoreOptions.secrets()
+com.ash.drishtiplatform.lake.spi.StoreOptions :: public static com.ash.drishtiplatform.lake.spi.StoreOptions com.ash.drishtiplatform.lake.spi.StoreOptions.none()
 com.ash.drishtiplatform.lake.spi.TableCommit :: public com.ash.drishtiplatform.lake.spi.TableCommit(long,java.time.Instant,java.lang.String,java.util.Map<java.lang.String, java.lang.String>,java.util.Map<java.lang.String, java.lang.String>,java.lang.String)
 com.ash.drishtiplatform.lake.spi.TableCommit :: public com.ash.drishtiplatform.lake.spi.TableVersion com.ash.drishtiplatform.lake.spi.TableCommit.asVersion()
 com.ash.drishtiplatform.lake.spi.TableCommit :: public final boolean com.ash.drishtiplatform.lake.spi.TableCommit.equals(java.lang.Object)
@@ -1614,6 +1698,7 @@ com.ash.drishtiplatform.lake.spi.TableStore :: public abstract java.util.List<co
 com.ash.drishtiplatform.lake.spi.TableStore :: public abstract java.util.List<com.ash.drishtiplatform.lake.spi.DateChange> com.ash.drishtiplatform.lake.spi.TableStore.undo(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef,java.lang.String,boolean) throws java.io.IOException
 com.ash.drishtiplatform.lake.spi.TableStore :: public abstract java.util.List<com.ash.drishtiplatform.lake.spi.TableVersion> com.ash.drishtiplatform.lake.spi.TableStore.versions(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef) throws java.io.IOException
 com.ash.drishtiplatform.lake.spi.TableStore :: public abstract java.util.SortedMap<java.time.LocalDate, java.lang.Long> com.ash.drishtiplatform.lake.spi.TableStore.dates(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef) throws java.io.IOException
+com.ash.drishtiplatform.lake.spi.TableStore :: public default com.ash.drishtiplatform.lake.spi.StoreOptions com.ash.drishtiplatform.lake.spi.TableStore.options()
 com.ash.drishtiplatform.lake.spi.TableStore :: public default java.util.List<com.ash.drishtiplatform.lake.spi.TableCommit> com.ash.drishtiplatform.lake.spi.TableStore.history(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef,int) throws java.io.IOException
 com.ash.drishtiplatform.lake.spi.TableStore :: public default java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.spi.TableStore.properties(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef) throws java.io.IOException
 com.ash.drishtiplatform.lake.spi.TableStore :: public default java.util.Optional<com.ash.drishtiplatform.lake.spi.TableProtocol> com.ash.drishtiplatform.lake.spi.TableStore.protocol(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef) throws java.io.IOException

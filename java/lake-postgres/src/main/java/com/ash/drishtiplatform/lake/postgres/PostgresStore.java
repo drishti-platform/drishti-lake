@@ -81,7 +81,8 @@ public final class PostgresStore implements TableStore {
     /** Why a PostgreSQL table has no protocol. */
     static final String NO_PROTOCOL = "a PostgreSQL table is plain rows and its log in the database, with no reader or writer versions";
 
-    static final Capabilities CAPABILITIES = Capabilities.all();
+    static final Capabilities CAPABILITIES = Capabilities.allBut(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS, "the table is partitioned by the date alone; a promoted column (promote:) serves where Delta partitions by a column",
+            com.ash.drishtiplatform.lake.spi.Capability.NUL_IN_TEXT, "a PostgreSQL text value cannot hold a NUL character");
 
     private final PgConnect connect;
     private PgConnect readers;
@@ -257,7 +258,7 @@ public final class PostgresStore implements TableStore {
 
     @Override
     public com.ash.drishtiplatform.lake.spi.StoreOptions options() {
-        return new com.ash.drishtiplatform.lake.spi.StoreOptions("database", java.util.Set.of(), false, true);
+        return new com.ash.drishtiplatform.lake.spi.StoreOptions("database", java.util.Set.of());
     }
 
     @Override
