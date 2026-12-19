@@ -40,7 +40,7 @@ size guards, Parquet files and their JSON Lines twins), `layout`, `load` (modes,
 ## Run it
 
 ```text
-python3 tools/tck/tck.py --out results.jsonl                                  # every case, every row (builds the loader first; JDK 21)
+python3 tools/tck/tck.py --out results.jsonl                                  # every case, every row (builds the loader first; JDK 25)
 python3 tools/tck/tck.py --out r.jsonl --only load/two-dates --storages local --loaders java     # one case, three stores
 python3 tools/ci/check.py                                                    # the whole check, below
 ```

@@ -50,7 +50,7 @@ gates and the comparison with the reference results): `python3 tools/ci/check.py
 
 ## IntelliJ IDEA
 
-Open `java/pom.xml` as a project; project SDK JDK 21; **Settings, Build Tools, Maven, Runner, JRE: Use Project JDK**. Run configurations are in
+Open `java/pom.xml` as a project; project SDK JDK 25; **Settings, Build Tools, Maven, Runner, JRE: Use Project JDK**. Run configurations are in
 `run-configs/` at the repository root, folders **IntelliJ-lake-...** and **PyCharm-lake-...** (open the repository root as the project and link `java/pom.xml` in the Maven tool window):
 
 | Configuration | Runs |
@@ -72,7 +72,7 @@ use a Python 3.13 interpreter (3.11 is the minimum) with the package's dependenc
 ## VS Code
 
 **File, Open Workspace from File**, choose `drishti-lake.code-workspace` (a visible file at the repository root; no hidden folder). Recommended
-extensions: Extension Pack for Java, Python. Edit the JDK path in `java.configuration.runtimes` (Windows `C:\jdk-21`). **Terminal, Run Task**
+extensions: Extension Pack for Java, Python. Edit the JDK path in `java.configuration.runtimes` (Windows `C:\jdk-25`). **Terminal, Run Task**
 has the Maven tasks, the TCK and the check; **Run and Debug** has the two Java programs (`LakeLoad`, `LakeCheck`) and the TCK.
 
 ## Windows and company networks: `PKIX path building failed`

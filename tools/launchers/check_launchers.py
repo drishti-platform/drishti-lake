@@ -113,8 +113,8 @@ def check():
     for n in sorted(names):
         if n not in labels | launches:
             errs.append(f"{ws.name}: the launcher '{n}' has no VS Code task or launch of that name")
-    if (ROOT / "java" / "pom.xml").is_file() and "JavaSE-21" not in text:
-        errs.append(f"{ws.name}: JavaSE-21 is not configured (JDK 21)")
+    if (ROOT / "java" / "pom.xml").is_file() and "JavaSE-25" not in text:
+        errs.append(f"{ws.name}: JavaSE-25 is not configured (JDK 25)")
     rd = (ROOT / "README.md").read_text(encoding="utf-8")
     if "Build and run in the IDE" not in rd or "run-configs/" not in rd:
         errs.append("README.md: the section 'Build and run in the IDE' naming run-configs/ is missing")

@@ -85,7 +85,7 @@ Never `install` from a working tree into `~/.m2`.
 ## Build and run in the IDE
 
 Every launcher is checked in under `run-configs/` at the repository root (`*.run.xml`, named `Lake: <verb> <what>`). Open the **repository root** in
-IntelliJ IDEA or PyCharm (in IntelliJ link `java/pom.xml`; `python/` is the Python package); both read the same files. JDK 21 is the project SDK.
+IntelliJ IDEA or PyCharm (in IntelliJ link `java/pom.xml`; `python/` is the Python package); both read the same files. JDK 25 is the project SDK.
 
 | IDE | Opens | Launcher groups |
 |---|---|---|

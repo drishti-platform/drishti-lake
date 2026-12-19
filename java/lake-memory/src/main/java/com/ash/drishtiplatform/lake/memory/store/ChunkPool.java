@@ -15,32 +15,49 @@
  */
 package com.ash.drishtiplatform.lake.memory.store;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-import java.lang.reflect.Field;
+import com.ash.drishtiplatform.lake.memory.internal.JvmOptions;
+import java.lang.foreign.Arena;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
+import java.lang.ref.Cleaner;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * A memory store's chunks, off the Java heap, on Java 21: direct {@link ByteBuffer}s
- * of one size, allocated on demand up to a hard cap and <b>reused</b>. A file's chunks come back to the free list the moment the file is
- * deleted or evicted, so the cap is exact and never waits for a garbage collection; chunks beyond what is needed (the cap lowered, or
- * {@link #trim(long)} after an idle spell) are released at once with {@code sun.misc.Unsafe.invokeCleaner} ({@code jdk.unsupported}),
- * not left to the collector. No preview feature and nothing of Java 25.
+ * A memory store's chunks, off the Java heap: direct {@link ByteBuffer}s of one size, each the view of a native segment in its own
+ * shared {@link Arena}, allocated on demand up to a hard cap and <b>reused</b>. A file's chunks come back to the free list the moment the
+ * file is deleted or evicted, so the cap is exact and never waits for a garbage collection; chunks beyond what is needed (the cap lowered,
+ * or {@link #trim(long)} after an idle spell) are released at once by closing their arena, not left to the collector. A chunk that is
+ * never given back (a pool dropped while files still hold it) is freed by the collector, as a direct buffer would be.
+ *
+ * <p>The chunks count against the JVM's direct-memory limit ({@code -XX:MaxDirectMemorySize}, else the heap's maximum) beside the JVM's
+ * own direct buffers, as {@code ByteBuffer.allocateDirect} chunks did: a chunk that would pass the limit is refused and
+ * {@link #directLimitProblem()} says why (native segments are not counted by the JVM itself, so the pools count them here).
  *
  * <p>Thread-safe; every method is short and holds one lock.
  */
 public final class ChunkPool {
 
-    /** {@code Unsafe.invokeCleaner(ByteBuffer)}, or null when this JVM does not offer it (the buffer is then left to the collector). */
-    private static final MethodHandle CLEANER = cleaner();
+    /** Frees a chunk the pool never released once its buffer is unreachable (the collector's way, as for a direct buffer). */
+    private static final Cleaner COLLECTOR = Cleaner.create();
+
+    /** The chunks of every pool in this JVM, in bytes: what they take of the direct-memory limit. */
+    private static final AtomicLong ALL_CHUNK_BYTES = new AtomicLong();
+
+    /** The JVM's direct buffers (its own count; the chunks are not in it). */
+    private static final BufferPoolMXBean DIRECT = directPool();
 
     private final String name;
     private final int chunkBytes;
     private final ReentrantLock lock = new ReentrantLock();
     private final ArrayDeque<ByteBuffer> free = new ArrayDeque<>();
+    /** Each allocated chunk's release: closes its arena once (by the pool, or by the collector when the pool never does). */
+    private final Map<ByteBuffer, Cleaner.Cleanable> releases = new IdentityHashMap<>();
+    private final long directLimitBytes;
     private long capBytes;
     private long allocatedBytes;
     private long inUseBytes;
@@ -53,12 +70,18 @@ public final class ChunkPool {
      * @param chunkBytes the size of every chunk (1 MB by default)
      */
     public ChunkPool(String name, long capBytes, int chunkBytes) {
+        this(name, capBytes, chunkBytes, JvmOptions.directLimitBytes());
+    }
+
+    /** As above, with the direct-memory limit given (tests). */
+    ChunkPool(String name, long capBytes, int chunkBytes, long directLimitBytes) {
         if (chunkBytes < 4096) {
             throw new IllegalArgumentException("memory store " + name + ": chunk-kb must be at least 4");
         }
         this.name = name;
         this.chunkBytes = chunkBytes;
         this.capBytes = Math.max(0, capBytes);
+        this.directLimitBytes = directLimitBytes;
     }
 
     /** The size of a chunk in bytes. */
@@ -75,9 +98,8 @@ public final class ChunkPool {
                 if (allocatedBytes + chunkBytes > capBytes) {
                     return null;
                 }
-                try {
-                    b = ByteBuffer.allocateDirect(chunkBytes);
-                } catch (OutOfMemoryError e) {
+                b = allocate();
+                if (b == null) {
                     // -XX:MaxDirectMemorySize below the stores' caps: Health turns red on this (the launchers add the caps to it)
                     directLimit = "the JVM's direct-memory limit was reached at " + (allocatedBytes >> 20) + " MB of memory store " + name
                             + " (raise -XX:MaxDirectMemorySize by the stores' max-mb)";
@@ -138,39 +160,69 @@ public final class ChunkPool {
         }
     }
 
+    /**
+     * A new chunk in its own shared arena (zeroed, big-endian, as {@code ByteBuffer.allocateDirect} gives), or null when it would pass the
+     * JVM's direct-memory limit. Must hold the lock.
+     */
+    private ByteBuffer allocate() {
+        long used = ALL_CHUNK_BYTES.addAndGet(chunkBytes);
+        if (used + jvmDirectBytes() > directLimitBytes) {
+            ALL_CHUNK_BYTES.addAndGet(-chunkBytes);
+            return null;
+        }
+        Arena arena = Arena.ofShared();
+        ByteBuffer b;
+        try {
+            b = arena.allocate(chunkBytes).asByteBuffer();
+        } catch (OutOfMemoryError e) {
+            arena.close();
+            ALL_CHUNK_BYTES.addAndGet(-chunkBytes);
+            return null;
+        }
+        releases.put(b, COLLECTOR.register(b, new Free(arena, chunkBytes)));
+        return b;
+    }
+
+    /** Closes a chunk's arena (its memory goes back at once) and uncounts it; runs once, by the pool or by the collector. */
+    private record Free(Arena arena, long bytes) implements Runnable {
+        @Override
+        public void run() {
+            arena.close();
+            ALL_CHUNK_BYTES.addAndGet(-bytes);
+        }
+    }
+
     /** Must hold the lock. */
     private void release(ByteBuffer b) {
         allocatedBytes -= chunkBytes;
         releasedBytes += chunkBytes;
-        free(b);
-    }
-
-    /** Frees a direct buffer's memory now (no collection needed); a JVM without the cleaner leaves it to the collector. */
-    static void free(ByteBuffer b) {
-        if (CLEANER != null && b.isDirect()) {
-            try {
-                CLEANER.invokeExact(b);
-            } catch (Throwable t) {
-                // a slice or a duplicate cannot be cleaned: the collector frees it with its parent
-            }
+        Cleaner.Cleanable c = releases.remove(b);
+        if (c != null) {
+            c.clean();
         }
     }
 
-    private static MethodHandle cleaner() {
-        try {
-            Class<?> unsafe = Class.forName("sun.misc.Unsafe");
-            Field f = unsafe.getDeclaredField("theUnsafe");
-            f.setAccessible(true);
-            Object u = f.get(null);
-            return MethodHandles.lookup().findVirtual(unsafe, "invokeCleaner", MethodType.methodType(void.class, ByteBuffer.class)).bindTo(u);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    /** Whether chunks are freed explicitly here (false only on a JVM without {@code jdk.unsupported}). */
+    /** Whether chunks are freed explicitly here, not left to the collector: always (their arenas are closed). */
     public static boolean explicitRelease() {
-        return CLEANER != null;
+        return true;
+    }
+
+    /** The JVM's direct buffers in use, in bytes (0 when the JVM does not say). */
+    private static long jvmDirectBytes() {
+        return DIRECT == null ? 0 : Math.max(0, DIRECT.getMemoryUsed());
+    }
+
+    private static BufferPoolMXBean directPool() {
+        try {
+            for (BufferPoolMXBean p : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
+                if ("direct".equals(p.getName())) {
+                    return p;
+                }
+            }
+        } catch (RuntimeException e) {
+            // no management: only the chunks count
+        }
+        return null;
     }
 
     /** The hard cap. */

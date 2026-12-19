@@ -6,7 +6,7 @@ commit (the reference class path make_reference.py --keep built) must give the s
 
     python3 tools/split/lake_models.py --ref-classpath SCRATCH/ref-classpath.txt DIR [DIR ...]
 
-Exit 0 when equal. JDK 21 (LAKE_JAVA_HOME)."""
+Exit 0 when equal. JDK 25 (LAKE_JAVA_HOME)."""
 import argparse, os, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -16,7 +16,7 @@ from make_reference import to_host  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools" / "tck"))
 from tck import product_classpath  # noqa: E402
 
-JAVA = Path(os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")) / "bin" / "java"
+JAVA = Path(os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-25-openjdk-amd64")) / "bin" / "java"
 
 
 def RENAMED(line):

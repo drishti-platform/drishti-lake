@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
 from l3_rename_packages import PACKAGES  # noqa: E402  (host package -> this repository's)
 
-JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")
+JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-25-openjdk-amd64")
 MODULE = "lake/drishti-lakeload"
 
 
