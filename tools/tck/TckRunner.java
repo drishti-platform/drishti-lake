@@ -1233,11 +1233,11 @@ final class Held {   // lake-only
                 while (!Files.exists(marker) && proc.isAlive() && System.nanoTime() < end) {   // lake-only
                     Thread.sleep(50);   // lake-only
                 }   // lake-only
-                out.put("held", Files.exists(marker));                           // false: it ended (or failed) before its commit   // lake-only
-                if (!Files.exists(marker)) {   // lake-only
-                    out.put("exit", proc.isAlive() ? -1 : proc.exitValue());   // lake-only
-                    out.put("said", Files.readString(dir.resolve("said.log"), StandardCharsets.UTF_8).lines().reduce((x, y) -> y).orElse(""));   // lake-only
+                if (!Files.exists(marker)) {             // it ended (or failed) before its commit: the case tests nothing, so it fails   // lake-only
+                    String said = Files.readString(dir.resolve("said.log"), StandardCharsets.UTF_8).lines().reduce((x, y) -> y).orElse("");   // lake-only
+                    throw new IllegalStateException("hold-load: the load ended before its commit (exit " + (proc.isAlive() ? -1 : proc.exitValue()) + "): " + said);   // lake-only
                 }   // lake-only
+                out.put("held", true);   // lake-only
             }   // lake-only
             case "release-load" -> {   // lake-only
                 Files.writeString(Path.of(marker + ".go"), "go");   // lake-only
