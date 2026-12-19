@@ -140,7 +140,7 @@
           <groups>${lake.test.groups}</groups>
           <!-- the test JVMs' temp folder is the module's target/tmp, never the system /tmp -->
           <tempDir>tmp</tempDir>
-          <argLine>@{argLine} -Djava.io.tmpdir=${project.build.directory}/tmp</argLine>
+          <argLine>@{argLine} --enable-native-access=ALL-UNNAMED -Djava.io.tmpdir=${project.build.directory}/tmp</argLine>
           <systemPropertyVariables>
             <jdk.http.auth.tunneling.disabledSchemes></jdk.http.auth.tunneling.disabledSchemes>
             <!-- the product's own roots (LakeOptions); every root is absolute (explicit paths) -->
