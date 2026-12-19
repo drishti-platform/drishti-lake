@@ -81,48 +81,11 @@ The top keys are `lake`, `format`, `root`, `storage`, `catalog`, `defaults`, `ta
 `vector-compression`), `retention` (a period, or the row map above), `maintenance`, `time-travel`, `properties`, `uri`, `contract`; an unknown key is refused. `LakesCli dump --dir D` prints every lake
 of a folder as the code reads it, and `LakeCheck` checks the files against the tables on disk.
 
-A **postgres lake** is a database schema instead of a folder: `format: postgres` and a `database:` block, no `root`, `storage` or `catalog`.
+A lake can also be a PostgreSQL schema (`format: postgres` with a `database:` block) or an Aerospike namespace (`format: aerospike`), with no `root`, `storage` or `catalog`. Their lake files, credentials, loading, consistency, maintenance and troubleshooting are an operator's matter and live in the Drishti guides ([PostgreSQL](https://github.com/drishti-platform/drishti/blob/main/docs/guides/stores/postgresql.md), [Aerospike](https://github.com/drishti-platform/drishti/blob/main/docs/guides/stores/aerospike.md); all stores: [STORAGE.md](https://github.com/drishti-platform/drishti/blob/main/docs/guides/STORAGE.md)). What follows is the layout the library keeps.
 
-```yaml
-lake: risk-pg
-format: postgres
-database:
-  url: jdbc:postgresql://db.internal:5432/risk   # jdbc:postgresql://host:port/database; TLS options go in tls.*, not in the url
-  schema: lake_risk            # required, never guessed: lower-case letters, digits, underscores
-  user: lake
-  password-env: LAKE_PG_PASSWORD   # the NAME of an environment variable; or password: ${VARIABLE} / file:...; a literal is refused
-  tls: {enabled: true, ca-file: /etc/pki/db-ca.pem}   # the shared tls.* keys; the driver gets the module's trust and client certificate
-  pool: {size: 16, timeout-seconds: 60}                # at most that many connections at once; a wait longer than the timeout fails
-tables:
-  risk.trade: {promote: [DESK, NOTIONAL], partition-by: [DESK]}
-```
-
-An **aerospike lake** is a namespace of an Aerospike server (Community Edition is enough: nothing here needs an Enterprise feature): `format: aerospike` and a `database:` block, no `root`, `storage` or `catalog`.
-
-```yaml
-lake: risk-as
-format: aerospike
-database:
-  hosts: as1.internal:3000, as2.internal:3000    # required: host:port, comma separated
-  namespace: risk                                # required: the namespace the sets live in
-  user: lake
-  password-env: LAKE_AS_PASSWORD                 # the NAME of an environment variable; a literal password is refused
-  tls: {enabled: true, ca-file: /etc/pki/db-ca.pem}
-  tls-name: as.internal                          # the name in the server certificate
-  max-row-bytes: 900000                          # a row larger than this is refused in words, never truncated
-  read-timeout-ms: 10000                         # total time of a read, a write and a batch (a get or write of many rows): 100 to 3600000
-  write-timeout-ms: 30000
-  batch-timeout-ms: 60000
-  accept-ap-risk: false                          # true accepts a cluster of several nodes that is not strongly consistent (see Consistency below)
-tables:
-  risk.trade: {promote: [DESK, NOTIONAL]}
-```
+A load without a lake file names such a table itself: `target.path` is `<root>/<domain>/<table>` (root `postgresql://host:port/database/schema` or `aerospike://host:port/namespace`), and `target.database` gives the connection, or only its login and TLS keys; without it the runtime's settings `postgres.*` (`user`, `password-env`, `tls.*`, `pool.*`) and `aerospike.*` (`user`, `password-env`, `tls.*`, `accept-ap-risk`) complete the root. `AerospikeStore.dropTable` truncates a table's set; `dropLake` truncates the whole lake with its log, checkpoints and registry.
 
 A table is a **set** `<domain>__<table>` with **one record per row** (key `<segment>|<row>`; the bins `c0`, `c2`... are the columns by position, text, double or list, and the position is the column's place in the table's column list, so a new promoted column is appended and no record is rewritten). A table has no child table and no sub-record: the row is the record. Beside the tables the namespace holds the sets `_lake_log` (the commit log; version *n* is the record `<table>|v<n>`, written create-only, so two writers racing for a version cannot both win), `_lake_segments` (every segment, registered before its first row), `_lake_checkpoints` and the directory records `<segment>|#<n>` (the ids of a segment, about 8,000 to a record, written before the rows they list). No record expires (every write sets expiration -1, whatever the namespace's default-ttl). A log entry larger than 400 KB (a checkpoint of thousands of segments) is kept in continuation records written before its head record; one needing more than 40 of them (16 MB) is refused in words before anything is written. The columns are bins by position: a load that adds columns to an existing table reserves them in the log before its first row, so two loads adding different columns get different positions, and a load that finds another one placed other columns first in a new table fails before listing anything and is run again. A load writes rows in batches of 500, then the log entry that makes them visible; a failed or lost load leaves rows no log entry lists, and the sweep removes them. Deletes are plain deletes, not durable ones: a record that comes back belongs to a segment no log entry lists and is swept again. An aerospike lake is read by the reader API like the others: a version is a snapshot of the table's log, and a reader reads exactly the segments that version lists, the ids from the directory records, the rows by their keys in batches of at most 500 (never by a scan of the set, which also holds uncommitted and dead rows), so a read holds no date in memory beyond its answer. An id loaded more than once reads from the newest load's copies, an id repeated inside one load as often as it was written, and a record missing from a listed segment is an error, never a shorter date. A filter is tested on every row it reads (a row is a record fetched by its key). Readers share one client of their own per store, so a long read does not wait for a load's connections.
-
-**Consistency of an aerospike lake.** A lake commits by writing the next log entry with a create-only write; exactly one of two writers racing for a version wins only where the namespace keeps one copy of the truth. When the store connects it counts the cluster's nodes and reads the namespace's `strong-consistency` setting: a **single node** is accepted, and so is a namespace of an Enterprise cluster with `strong-consistency true`. A cluster of **several nodes in the default (available, AP) mode** is refused, in words, because in a network split the two halves can each accept a commit to the same table, and when the split heals the cluster keeps only one of the two commits (an acknowledged commit is lost). Run the lake on a single node or on a strongly consistent namespace, or accept the risk with `accept-ap-risk: true` in the lake file's `database:` block (the refusal names this key). A namespace whose setting cannot be read is not taken as strongly consistent.
-
-**Loading into an aerospike lake.** The loader writes an aerospike table like any other (`target.format: aerospike`, or a lake file's `format: aerospike`): `target.path` is `<root>/<domain>/<table>` with the lake's root `aerospike://host:port/namespace`, and `target.database` (the lake file's `database:` block, or only the login and tls keys, whose `hosts` and `namespace` then come from the root) gives the connection; without it the settings `aerospike.user`, `aerospike.password-env`, `aerospike.tls.*` and `aerospike.accept-ap-risk` of the runtime complete the root. One store, with its clients, serves each cluster. The Python path writes Delta tables only and refuses an aerospike target in words. `lake undo`, `lake delete`, `lake retention` and `lake maintain` work as on a postgres lake (`--relayout`, `--compact`, `--checkpoint`, `--vacuum-hours` at least 24 hours). A record never expires: row retention (`retention:` in the lake file, `lake retention`) is the one way a row leaves a table, by writing its date again without the row. A table is removed with `AerospikeStore.dropTable`, which truncates its set (a truncate is durable, so no row returns after a cold restart); `dropLake` truncates the whole lake, including the log, the checkpoints and the registry, which a table-by-table removal can only delete record by record. The sweep lists the registry with a filter the server applies, so it reads its own table's entries only.
 
 A table is one table `<domain>__<table>` in the schema (lower-case letters, digits, underscores and hyphens, at most 53 characters; every name is quoted; a name that does not fit is refused, never changed), partitioned by
 `business_date` with one partition per day, with typed columns: `id`, `business_date`, `doc`, the partition and promoted columns (`text`,
@@ -133,14 +96,6 @@ lists: a load that stops leaves nothing visible, and its rows are removed by the
 least 24 hours, so a load never loses its running segments. Atomic commits, replace and append, a batch committed once, undo, delete of dates,
 time travel, compact, sort and the sweep are the segment log's, the same for every database store. A table of `lake.append-only` refuses a
 replace, a delete of dates and an undo. A new table is loaded; nothing is migrated from another layout.
-
-**Loading into a postgres lake.** The loader writes a postgres table like any other (`target.format: postgres`, or a lake file's `format: postgres`): `target.path`
-is `<root>/<domain>/<table>` with the lake's root `postgresql://host:port/database/schema`, and `target.database` (the lake file's `database:` block when a lake
-file names the table, or only the login and tls keys: `user`, `password-env`, `tls.*`, `pool.*`, whose `url` and `schema` then come from the root) gives the connection; without it the settings `postgres.user`, `postgres.password-env`, `postgres.tls.*` and `postgres.pool.*` of the runtime
-complete the root. A text value with a 0x00 byte (which PostgreSQL cannot store) is a counted reject of its row, with its reason in the summary; the other rows load. The
-Python path writes Delta tables only and refuses a postgres target in words. `lake undo`, `lake delete`, `lake retention` and `lake maintain` work on a postgres lake as on
-the others: `--relayout` writes a date again as readers see it (the newest load's copies, sorted by id, one segment a partition), `--compact` packs small segments, and
-`--vacuum-hours` is the sweep (at least 24 hours); `--checkpoint` writes a checkpoint entry into the table's log (the table as it stands, with the time of its first entry): a process opening the table reads the log from it, so opening a table does not slow down as its log grows; history, time travel from before it and the sweep read the older entries when they are asked for, and the table's identity is the same.
 
 **Reading a postgres lake.** The read API (`LakeReader`, the same as for Delta and Iceberg) answers from the table's log: a snapshot takes the log
 at a version first and then reads only the segments that version lists (`business_date` and `_segment`), so rows of a load that has not committed

@@ -91,6 +91,9 @@ public final class TckRunner {
     public static void main(String[] args) throws Exception {
         String s3 = System.getProperty("tck.s3", "");   // lake-only: the matrix's S3 row: S3Mock in this JVM (lake-tck), its folder
         if (!s3.isEmpty()) startS3(Path.of(s3));   // lake-only
+        if (!System.getProperty("tck.rest", "").isEmpty()) {   // lake-only: the matrix's REST catalog row: an Iceberg REST catalog in this JVM (lake-tck), on that port
+            Class.forName("com.ash.drishtiplatform.lake.tck.RestCatalogServer").getMethod("start", int.class).invoke(null, Integer.parseInt(System.getProperty("tck.rest")));   // lake-only
+        }   // lake-only
         List<String> out = new ArrayList<>();
         for (String line : Files.readAllLines(Path.of(args[0]), StandardCharsets.UTF_8)) {
             if (!line.isBlank()) {
@@ -221,7 +224,7 @@ public final class TckRunner {
             for (JsonNode d : job.path("dumps")) {
                 if (d.path("format").asText().equals("files") || isDatabase(d.path("format").asText())) { tables.set(d.path("name").asText(), JSON.valueToTree(files(d))); continue; }   // lake-only
                 Map<String, Map<String, Object>> rows = d.path("format").asText().equals("delta") ? delta(d.path("path").asText())
-                        : iceberg(d.path("root").asText(), d.path("domain").asText(), d.path("table").asText());
+                        : iceberg(d.path("root").asText(), d.path("domain").asText(), d.path("table").asText(), d.get("catalog"));   // lake-only: catalog
                 tables.set(d.path("name").asText(), JSON.valueToTree(rows));
             }
             r.put("status", "ok");
@@ -366,10 +369,11 @@ public final class TckRunner {
         return v.getString(r);
     }
 
-    static Map<String, Map<String, Object>> iceberg(String root, String domain, String table) throws Exception {
+    static Map<String, Map<String, Object>> iceberg(String root, String domain, String table, JsonNode catalog) throws Exception {
         Map<String, String> s = new HashMap<>();
         s.put("root", root);
         s.put("domain", domain);
+        if (catalog != null) catalog.fields().forEachRemaining(e -> s.put(e.getKey(), e.getValue().asText()));   // lake-only: the catalog rows (~rest, ~jdbc): the catalog the case's loads went through
         Map<String, Map<String, Object>> out = new TreeMap<>();
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try (Catalog c = Catalogs.open(RT, s)) {
@@ -474,7 +478,7 @@ public final class TckRunner {
             } else if (format.equals("delta")) {   // lake-only
                 rows = delta(root + "/" + domain + "/" + table);   // lake-only
             } else {   // lake-only
-                rows = iceberg(root, domain, table);   // lake-only
+                rows = iceberg(root, domain, table, null);   // lake-only
             }   // lake-only
         } catch (java.io.IOException | RuntimeException e) {   // lake-only
             throw e;   // lake-only

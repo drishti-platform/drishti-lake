@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
 # Every parity case (tools/ci/coverage.py): cases are only added, never removed or renamed.
+catalog/commit-through-catalog
 concurrent/one-date-four-appends
 concurrent/one-date-four-replaces
 concurrent/two-writers-two-dates
@@ -76,6 +77,7 @@ retention/max-rows
 retention/ttl-keeps-commit-order
 table/history-protocol-properties
 table/iceberg-partition-evolution
+table/iceberg-format-v3-refused
 time-travel/versions-and-earlier-rows
 undo/undo-a-replace-restores-the-date
 undo/unknown-load-id

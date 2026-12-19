@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# a format-version 3 Iceberg table (i12 T1): Drishti Lake reads format versions 1 and 2 and says so by name for a table of version 3: the
+# read is refused in words naming the column's type and the format version (not an empty answer, not a crash): the table's schema has a variant column.
+stores: [iceberg]
+local-only: true
+tables: []
+foreign:
+  - {domain: mart, spec: tables.json}
+inputs:
+  tables.json: |
+    {"tables": {
+     "trades": {
+      "format-version": 3, "v3-types": {"payload": "variant"},
+      "columns": [["desk", "string"], ["trade_no", "long"], ["trade_date", "date"], ["notional", "double"], ["payload", "string"]],
+      "partition": ["trade_date"],
+      "appends": [[{"desk": "RATES", "trade_no": 1, "trade_date": "2026-11-19", "notional": 2500000.5, "payload": "x"}]]}
+    }}
+steps:
+  - store: [read-foreign, '${store}', '${lake}', mart, trades, trade, 'table=trades', 'id=[desk, trade_no]', 'date=trade_date', 'col:notional:n']

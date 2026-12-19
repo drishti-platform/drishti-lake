@@ -11,7 +11,7 @@ SPEC: {"tables": {name: {"columns": [[name, type], ...], "partition": [column], 
 {"list": type}. Rows are JSON objects (dates and instants as ISO text). Each append is one commit (delta-rs, pyiceberg) or, for files,
 one file per date of the partition column (<table>.<date>.part-<n>.jsonl; an unpartitioned append: <table>.part-<n>.jsonl, no date in
 the name). Iceberg only: "evolve": {"from": column, "after": n} starts the table partitioned by the identity of column and moves it to the identity partition of
-"partition" after n appends (partition evolution: the first files keep the old spec); "format-version": 3 creates a v3 table. The delete removes the rows whose column equals the value (delta-rs and pyiceberg delete; files: the lines rewritten).
+"partition" after n appends (partition evolution: the first files keep the old spec); "format-version": 3 creates a v3 table (written as v2, its last metadata file then states version 3: pyiceberg cannot write v3; "v3-types": {column: type} names columns of a type only version 3 has, written as that type in the schema). The delete removes the rows whose column equals the value (delta-rs and pyiceberg delete; files: the lines rewritten).
 Prints one JSON object. Ends with os._exit: delta-rs's runtime can hold the interpreter open at exit."""
 import datetime
 import json
@@ -70,7 +70,8 @@ def iceberg(lake, domain, name, spec, catalogs):
     cat = SqlCatalog("tck", uri=f"sqlite:///{db}", warehouse=f"file://{catalogs}")
     if (domain,) not in cat.list_namespaces():
         cat.create_namespace(domain)
-    props = {"format-version": str(spec["format-version"])} if spec.get("format-version") else {}
+    v3 = spec.get("format-version") == 3                 # pyiceberg cannot write v3: the table is written as v2 and its last metadata file says 3 (below)
+    props = {"format-version": str(spec["format-version"])} if spec.get("format-version") and not v3 else {}
     t = cat.create_table(f"{domain}.{name}", schema=arrow_table(spec, []).schema, location=f"file://{os.path.join(lake, domain, name)}", properties=props)
     evolve = spec.get("evolve")                       # {"from": column, "after": n}: Iceberg starts as identity(column) and moves to the identity partition after n appends
     if evolve:
@@ -92,7 +93,22 @@ def iceberg(lake, domain, name, spec, catalogs):
     if d:
         t = cat.load_table(f"{domain}.{name}")
         t.delete(EqualTo(d["column"], d["equals"]))
-    return cat.load_table(f"{domain}.{name}").current_snapshot().snapshot_id
+    snapshot = cat.load_table(f"{domain}.{name}").current_snapshot().snapshot_id
+    if v3:
+        meta = os.path.join(lake, domain, name, "metadata")
+        last = os.path.join(meta, sorted(f for f in os.listdir(meta) if f.endswith(".metadata.json"))[-1])
+        with open(last, encoding="utf-8") as f:
+            doc = json.load(f)
+        doc["format-version"] = 3
+        doc.setdefault("next-row-id", 0)
+        for column, kind in (spec.get("v3-types") or {}).items():       # {"column": "variant"}: the column's type is one only version 3 has
+            for sch in doc.get("schemas", []):
+                for fld in sch["fields"]:
+                    if fld["name"] == column:
+                        fld["type"] = kind
+        with open(last, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+    return snapshot
 
 
 def files(lake, domain, name, spec):
