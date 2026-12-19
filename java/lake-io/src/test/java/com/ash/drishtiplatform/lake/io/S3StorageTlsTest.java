@@ -105,7 +105,10 @@ class S3StorageTlsTest {
     @Test
     void theHostNameIsCheckedUnlessTurnedOff() throws Exception {
         Map<String, String> tls = new LinkedHashMap<>(pki.clientSettings());
-        assertThatThrownBy(() -> length(settings("127.0.0.2", tls))).isInstanceOf(Exception.class);
+        // the default checks the name: the certificate names localhost, not 127.0.0.2 (JSSE's endpoint check refuses it)
+        assertThatThrownBy(() -> length(settings("127.0.0.2", tls))).hasStackTraceContaining("No subject alternative names matching IP address 127.0.0.2");
+        tls.put("tls.verify-hostname", "true");
+        assertThatThrownBy(() -> length(settings("127.0.0.2", tls))).hasStackTraceContaining("No subject alternative names matching IP address 127.0.0.2");
         tls.put("tls.verify-hostname", "false");
         assertThat(length(settings("127.0.0.2", tls))).isEqualTo(11);
     }
