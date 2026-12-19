@@ -769,15 +769,27 @@ public final class Lakes {
     static final class Values {
         private final String where;
         private final Function<String, String> env;
+        /** A host's file (a connector file): the host's own setting names are its business, not refused as in a lake file. */
+        private final boolean hostFile;
 
         Values(String where, Function<String, String> env) {
+            this(where, env, false);
+        }
+
+        private Values(String where, Function<String, String> env, boolean hostFile) {
             this.where = where;
             this.env = env == null ? k -> null : env;
+            this.hostFile = hostFile;
+        }
+
+        /** A reader of a host's file: a connector file names the host's settings ({@code ${drishti.data.dir}}) and only its lake is read from it. */
+        static Values ofHostFile(String where, Function<String, String> env) {
+            return new Values(where, env, true);
         }
 
         /** The same reader, also answering {@code name} (an anchor such as {@code ${lake.root}} in a table's {@code uri:}). */
         Values anchored(String name, String value) {
-            return new Values(where, k -> name.equals(k) ? value : env.apply(k));
+            return new Values(where, k -> name.equals(k) ? value : env.apply(k), hostFile);
         }
 
         String resolve(String key, String raw) {
@@ -787,6 +799,9 @@ public final class Lakes {
             try {   // the one resolver (com.ash.drishtiplatform.tools.settings.Placeholders), through this reader's view
                 return com.ash.drishtiplatform.tools.settings.Placeholders.require(raw, this::lookup);
             } catch (IllegalArgumentException e) {
+                if (hostFile) {
+                    return raw;       // the host resolves its own references (its settings, its environment); a check keeps the text as written
+                }
                 throw new IllegalArgumentException(where + ": " + key + ": " + e.getMessage() + " (or give the reference a default: ${name:default})", e);
             }
         }
@@ -796,7 +811,7 @@ public final class Lakes {
          * ({@code LAKE_DATA_DIR}). A reference with the host's prefix ({@code drishti.data.dir}) is refused, naming the product's.
          */
         String lookup(String name) {
-            if (com.ash.drishtiplatform.lake.PersistedNames.earlier(name)) {
+            if (!hostFile && com.ash.drishtiplatform.lake.PersistedNames.earlier(name)) {
                 throw new IllegalArgumentException("${" + name + "} is a host's setting: a lake file names Drishti Lake's ${"
                         + com.ash.drishtiplatform.lake.PersistedNames.product(name) + "}");
             }
