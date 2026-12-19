@@ -29,3 +29,8 @@ The earlier single-run reading (Iceberg vectors 211 vs 181 ms) was the machine's
 `ref` with the same allocation per row. Iceberg `columns` allocates 1.4% more per row than `ref`, and so does `internal` (1,173): the
 difference is in this build's table code, not the API; open, to look at with the Delta re-run. Delta and the files store's vector
 reads: to be measured on a quiet machine.
+
+## The Parquet read study
+
+Where the time of a Parquet read goes and which Java read-path changes are worth keeping is measured by `tools/bench/lake_reads.py` over the `lake-io` study (`StudyRun`, tag `load`). `python3 tools/bench/lake_reads.py run --dataset NAME=PATH ...` runs it on a quiet machine (load average 4 or below) and writes the report text; `report LINES.jsonl` writes it again from the lines. Phases: log replay, footer, read (column chunks fetched and decompressed), decode (pages to typed values), convert (values built into rows); medians of the runs, with heap and resident memory. The Iceberg log replay is a floor (the Avro manifests are not read). A native decoder is worth building only when decode is at least 30 % of the load time on every dataset; a Java candidate is kept when it gains at least 10 % on the pooled time and no dataset is more than 5 % slower.
+

@@ -54,8 +54,8 @@
     <s3mock.version>4.12.4</s3mock.version>
     <testcontainers.version>2.0.5</testcontainers.version>
     <lake.test.forks>4</lake.test.forks>
-    <!-- the default run selects no container test (not selected is not skipped); -Pcontainers selects only them (Q6) -->
-    <lake.test.excluded>containers</lake.test.excluded>
+    <!-- the default run selects no container test and no "load" study (not selected is not skipped); -Pcontainers selects only them (Q6) -->
+    <lake.test.excluded>containers,load</lake.test.excluded>
     <lake.test.groups></lake.test.groups>
     <argLine></argLine>
   </properties>
