@@ -15,6 +15,7 @@
  */
 package com.ash.drishtiplatform.lake.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -492,5 +493,22 @@ class LakesTest {
                 e.getMessage());
         assertThrows(IllegalArgumentException.class, () -> Lakes.read(List.of(site, t.resolve("missing.yaml")), ENV));
         assertEquals(List.of(Path.of("/a/b.yaml"), Path.of("/c")), Lakes.parseList(" /a/b.yaml, ,/c ", Path::of));
+    }
+
+    // a connector file is the host's: `lake demo` writes the lake's root through the host's own setting, and `lake check` must read it without refusing the host's names
+    @Test
+    void aConnectorNamingTheHostsSettingIsRead() throws Exception {
+        Files.writeString(tmp.resolve("trade-endur.yaml"), "plugin: delta\nsettings:\n  root: ${DRISHTI_DELTA_ROOT:${lake.data.dir:${drishti.data.dir}}/delta/demo}\n"
+                + "  lake: demo\n");
+        var c = LakesCli.connectors(tmp);
+        assertThat(c).containsKey("trade-endur");
+        assertThat(c.get("trade-endur").getKey()).isEqualTo("delta");
+        assertThat(c.get("trade-endur").getValue()).containsEntry("lake", "demo").containsKey("root");
+    }
+
+    @Test
+    void aLakeFileStillRefusesTheHostsName() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Lakes.parse("lake: x\nroot: '${drishti.data.dir}/x'\ntables: {}\n", "x", k -> null))
+                .hasMessageContaining("is a host's setting");
     }
 }
