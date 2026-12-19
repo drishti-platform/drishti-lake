@@ -129,9 +129,13 @@ def main(argv=None):
         scratch.mkdir(parents=True, exist_ok=True)               # after the build: its clean removes java/target
         one, two = scratch / "tck-1.jsonl", scratch / "tck-2.jsonl"
         tck = [sys.executable, str(ROOT / "tools" / "tck" / "tck.py")]
-        ok &= step("parity kit, run 1", tck + ["--out", str(one)], env=env)
-        ok &= step("parity kit, run 2", tck + ["--out", str(two)], env=env)
-        if ok:
+        # the kit's own steps (stability, coverage, reference) follow the kit's runs, not an earlier step: a red there (the Python tests,
+        # the interop check) still fails the check, and the kit's evidence is still shown
+        ran = step("parity kit, run 1", tck + ["--out", str(one)], env=env)
+        ran &= step("parity kit, run 2", tck + ["--out", str(two)], env=env)
+        ok &= ran
+        kit = ran
+        if kit:
             stable = one.read_bytes() == two.read_bytes()
             print("== parity kit stable over two runs: " + ("yes" if stable else "NO"))
             if not stable:
@@ -141,16 +145,17 @@ def main(argv=None):
                 shutil.copy2(one, keep / one.name)
                 shutil.copy2(two, keep / two.name)
                 print(f"== the two result files are kept in {keep}")
-            ok &= stable
-        if ok:
-            ok &= step("coverage (only shrinks) and additive (cases only added) gates",
-                       [sys.executable, str(ROOT / "tools" / "ci" / "coverage.py"), str(one)])
-        if ok and Path(a.reference).exists():
-            ok &= step("equal to the reference (" + Path(a.reference).name + ")",
-                       [sys.executable, str(ROOT / "tools" / "split" / "compare_results.py"), a.reference, str(one)])
+            kit &= stable
+        if kit:
+            kit &= step("coverage (only shrinks) and additive (cases only added) gates",
+                        [sys.executable, str(ROOT / "tools" / "ci" / "coverage.py"), str(one)])
+        if kit and Path(a.reference).exists():
+            kit &= step("equal to the reference (" + Path(a.reference).name + ")",
+                        [sys.executable, str(ROOT / "tools" / "split" / "compare_results.py"), a.reference, str(one)])
         elif not Path(a.reference).exists():
             print(f"== no reference at {a.reference}: tools/split/make_reference.py writes it")
-            ok = False
+            kit = False
+        ok &= kit
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     print("== " + ("all green" if ok else "NOT green"))
