@@ -358,7 +358,7 @@ final class DeltaTarget implements TableWriter {
     @Override
     public boolean appended(LocalDate date) {
         return spec.appends() && spec.batchId() != null && before != null
-                && before.getLatestTransactionVersion(engine, appId(date)).isPresent();
+                && ((SnapshotImpl) before).getLatestTransactionVersion(engine, appId(date)).isPresent();
     }
 
     /** The application id of a batch's append of a date ({@code drishti-batch:<batch>:<date>}), version 1 once committed. */
