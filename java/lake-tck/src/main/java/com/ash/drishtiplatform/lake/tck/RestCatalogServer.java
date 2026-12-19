@@ -35,6 +35,7 @@ import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.inmemory.InMemoryCatalog;
 import org.apache.iceberg.rest.CatalogHandlers;
 import org.apache.iceberg.rest.RESTSerializers;
+import org.apache.iceberg.rest.RESTCatalogProperties;
 import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -115,7 +116,7 @@ public final class RestCatalogServer implements AutoCloseable {
                 if (parts.length < 2 || !parts[1].equals("namespaces")) {
                     throw new NoSuchTableException("no route %s", path);
                 }
-                Namespace ns = parts.length > 2 ? RESTUtil.decodeNamespace(parts[2]) : Namespace.empty();
+                Namespace ns = parts.length > 2 ? RESTUtil.decodeNamespace(parts[2], RESTCatalogProperties.NAMESPACE_SEPARATOR_DEFAULT) : Namespace.empty();
                 if (parts.length == 2 && method.equals("POST")) {
                     body = JSON.writeValueAsString(CatalogHandlers.createNamespace(c, JSON.readValue(in, CreateNamespaceRequest.class)));
                 } else if (parts.length == 3 && method.equals("HEAD")) {
@@ -137,7 +138,7 @@ public final class RestCatalogServer implements AutoCloseable {
                     } else if (method.equals("POST")) {
                         body = JSON.writeValueAsString(CatalogHandlers.updateTable(c, id, JSON.readValue(in, UpdateTableRequest.class)));
                     } else {
-                        body = JSON.writeValueAsString(CatalogHandlers.loadTable(c, id));
+                        body = JSON.writeValueAsString(CatalogHandlers.loadTable(c, id, RESTCatalogProperties.SnapshotMode.ALL));
                     }
                 } else {
                     throw new NoSuchTableException("no route %s %s", method, path);
