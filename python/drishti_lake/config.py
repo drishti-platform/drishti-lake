@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -82,6 +83,21 @@ class LoadConfig:
     properties: dict = field(default_factory=dict)   # target.properties, Delta's names (props.for_delta): set on a new table
     max_drop_share: float | None = None   # guard.max-drop-share: the drop guard (off when None)
     force_drop: bool = False   # guard.force-drop
+
+
+def canonical_mode(word: str, warn: bool = True) -> str:
+    """The ONE place the load mode words are resolved (Java: LoadModes.canonical, held equal by the loader-contract case load/old-mode-words).
+
+    replace and overwrite-dates are old words for replace-date: accepted with one WARN line, refused from i14."""
+    w = str(word).strip().lower()
+    if w in ("replace", "overwrite-dates"):
+        if warn:
+            print(f"lakeload: WARNING load mode '{w}': old word for replace-date; refused from i14", file=sys.stderr)
+        return "replace-date"
+    if w not in ("replace-date", "append", OVERWRITE_PARTITIONS):
+        raise ConfigError(f"target.mode {w}: append (each business date's rows are added), replace-date (each business date of the input "
+                          "replaced by one commit) or overwrite-partitions (of each date, only the partitions the input brings replaced)")
+    return w
 
 
 def _check(section: str, n):
@@ -234,12 +250,7 @@ def of(tree: dict) -> LoadConfig:
     given, fallback = _text(t, "mode"), _text(t, "default-mode")
     mode_from = "given" if given else "lake" if e else "default" if fallback else "rules"
     lake_mode = None if e is None else "append" if str(e.get("load-mode") or "").lower() == "append" else "replace-date"
-    mode = (given or lake_mode or fallback or "append").lower()
-    mode = "replace-date" if mode in ("overwrite-dates", "replace") else mode
-    if mode not in ("replace-date", "append", OVERWRITE_PARTITIONS):
-        raise ConfigError(f"target.mode {mode}: append (the default: each business date's rows are added, one commit per date), "
-                          "replace-date (each business date of the input replaced by one commit; also replace, overwrite-dates) or "
-                          "overwrite-partitions (of each date, only the partitions the input brings replaced)")
+    mode = canonical_mode((given or lake_mode or fallback or "append"), warn=bool(given or fallback))
     try:
         properties = props.for_delta({k: _env(v) for k, v in (t.get("properties") or {}).items()})
     except ValueError as e:

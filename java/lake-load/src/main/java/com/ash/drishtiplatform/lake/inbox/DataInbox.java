@@ -127,9 +127,7 @@ public final class DataInbox {
         }
         ticker.shutdownNow();
         worker.shutdownNow();
-        if (runner instanceof LoaderProcess p) {
-            p.stopRunning();
-        }
+        runner.stopRunning();
         ticker = null;
         worker = null;
         next = null;

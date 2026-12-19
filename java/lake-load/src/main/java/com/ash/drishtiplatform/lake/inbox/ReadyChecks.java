@@ -348,10 +348,10 @@ public final class ReadyChecks {
     }
 
     private static String mode(Routes.Route r, Located loc) {
-        if (r.modeGiven() || loc.entry() == null) {
-            return r.mode();
+        if (r.modeGiven() || loc.entry() == null || loc.entry().loadMode() == null) {
+            return com.ash.drishtiplatform.lake.load.LoadModes.canonical(r.mode(), false);
         }
-        return loc.entry().loadMode() == null ? r.mode() : loc.entry().loadMode();
+        return com.ash.drishtiplatform.lake.load.LoadModes.canonical(loc.entry().loadMode(), false);
     }
 
     private static String key(Routes.Route r, Located loc) {
@@ -450,7 +450,7 @@ public final class ReadyChecks {
             return;
         }
         if ("iceberg".equalsIgnoreCase(loc.format())) {
-            if ("replace".equals(mode)) {
+            if ("replace-date".equals(mode)) {
                 out.add(ReadyCheck.warning(at + "This Iceberg table's rows for " + date + " are not counted here: replace removes every row of the date, whichever system sent it.",
                         "Use append if other files or systems already sent this date.").ticked());
             }
@@ -472,7 +472,7 @@ public final class ReadyChecks {
         List<String> named = new ArrayList<>();
         bySystem.forEach((s, v) -> named.add((s.isEmpty() ? "(no source system)" : s) + " " + num(v)));
         String held = at + "The table " + loc.label() + " already holds " + num(counts.rows()) + " rows for " + date + " (" + String.join(", ", named) + ").";
-        if ("replace".equals(mode)) {
+        if ("replace-date".equals(mode)) {
             List<String> others = new ArrayList<>();
             bySystem.forEach((s, v) -> {
                 if (!s.isEmpty() && !systems.contains(s)) {

@@ -433,6 +433,18 @@ final class LoadReport {
         if (!commits.isEmpty()) {
             ObjectNode c = s.putObject("commit");
             c.put("commits", commits.size());
+            if (!cfg.report().dryRun()) {
+                List<LocalDate> days = new ArrayList<>();
+                commits.keySet().forEach(n -> days.add(LocalDate.parse(n)));
+                Map<LocalDate, String> stamps = DefaultLakeLoads.stamps(cfg.runtime(), cfg.target().format(), cfg.tablePath(), s.path("domain").asText(),
+                        s.path("kind").asText(), days);
+                commits.forEach((n, node) -> {
+                    String st = stamps.get(LocalDate.parse(n));
+                    if (st != null && !st.isEmpty()) {
+                        node.put("dayStamp", st);
+                    }
+                });
+            }
             c.set("dates", JSON.valueToTree(commits));
             c.put("files", commits.values().stream().mapToLong(n -> n.path("files").asLong()).sum());
         }

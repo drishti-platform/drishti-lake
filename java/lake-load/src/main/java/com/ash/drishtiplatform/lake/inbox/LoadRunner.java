@@ -36,4 +36,7 @@ public interface LoadRunner {
 
     /** Runs the loader on {@code config} with {@code extra} arguments ({@code --dry-run}), its output appended to {@code log}. */
     Result run(Path config, List<String> extra, Path log);
+
+    /** Stops a load that runs now (the server stopping); a runner with nothing running does nothing. */
+    default void stopRunning() {}
 }

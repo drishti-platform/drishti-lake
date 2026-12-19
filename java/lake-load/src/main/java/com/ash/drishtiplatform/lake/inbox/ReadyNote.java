@@ -97,10 +97,10 @@ public record ReadyNote(String pack, String kind, String connector, String table
         }
         String mode = text(n, "mode");
         if (mode != null) {
-            mode = mode.toLowerCase(Locale.ROOT);
-            if (!mode.equals("replace") && !mode.equals("append")) {
-                throw new IllegalArgumentException("the .ready file's mode " + mode + ": append (the default: the rows are added) or replace (each "
-                        + "business date of the file replaced)");
+            try {
+                mode = com.ash.drishtiplatform.lake.load.LoadModes.canonical(mode);
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("the .ready file's " + e.getMessage());
             }
         }
         // the checksum as written: a YAML reader takes 64 digits for a number, so it is read from the text itself

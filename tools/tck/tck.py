@@ -223,12 +223,11 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg
         for store in c.get("stores", ["delta", "iceberg", "files"] + (["postgres"] if pg else []) + (["aerospike"] if asp else [])):
             if stores is not None and store not in stores:
                 continue
-            if store == "postgres" and (pg is None or storage != "local" or loader != "java"):
-                continue                                             # the database row: local storage only (a database is no folder), Java loads
-            if store == "aerospike" and (asp is None or storage != "local" or loader != "java"):
+            if store == "postgres" and (pg is None or storage != "local"):
+                continue                                             # the database row: local storage only (a database is no folder)
+            if store == "aerospike" and (asp is None or storage != "local"):
                 continue                                             # as the postgres row
-            if loader == "python" and store != "delta":
-                continue                                             # the Python path writes Delta tables
+            # the ^python row runs on every store (S9): its loads go to the Java loader but for a Delta table, which the delta-rs path writes
             if storage != "local" and c.get("local-only"):
                 continue                                             # the memory and S3 rows: every store (a local-only case says why)
             if storage in (c.get("not-on") or {}):

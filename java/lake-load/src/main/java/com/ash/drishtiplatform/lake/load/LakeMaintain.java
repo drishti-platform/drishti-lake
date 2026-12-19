@@ -106,7 +106,7 @@ public final class LakeMaintain {
 
     public static int run(com.ash.drishtiplatform.lake.LakeRuntime runtime, String[] args, PrintStream out) {
         String root = null;
-        String format = "delta";
+        String format = Stores.DEFAULT_FORMAT;
         String table = null;
         int keepDays = 0;
         LocalDate asOf = null;
@@ -233,52 +233,19 @@ public final class LakeMaintain {
         if (steps.rows().active()) {
             m.put("rowRetention", LakeRetention.apply(runtime, root, format, table, steps.rows(), now, dryRun).get("dates"));
         }
-        java.nio.file.Path spill = com.ash.drishtiplatform.lake.common.TempFiles.of(runtime).subDir("iceberg-maintain");
+        StoreUpkeep.Session up = Stores.upkeep(format).open(new StoreUpkeep.Ctx(runtime, store, root, domain, kind, path, ref, steps, vacuum, dryRun));
         if (steps.relayout()) {
-            m.put("relayout", switch (format) {
-                case "delta" -> Map.of("dates", DeltaUpkeep.relayout(runtime, store, root, domain, kind, path, steps.fileRows(),
-                        steps.relayoutWanted(), steps.relayoutForce(), dryRun));
-                case "iceberg" -> Map.of("dates", com.ash.drishtiplatform.lake.iceberg.table.IcebergMaintenance.relayoutTable(runtime, root, domain, kind,
-                        steps.fileRows(), steps.relayoutWanted(), steps.relayoutForce(), dryRun, spill));
-                case "postgres" -> Map.of("dates", com.ash.drishtiplatform.lake.postgres.PgLakes.create().relayout(runtime, ref, steps.relayoutWanted(),
-                        steps.relayoutForce(), dryRun));
-                case "aerospike" -> Map.of("dates", com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().relayout(runtime, ref, steps.relayoutWanted(), steps.relayoutForce(), dryRun));
-                default -> Map.of("dates", com.ash.drishtiplatform.lake.files.FilesStore.relayout(runtime, root, domain, kind, steps.relayoutWanted(),
-                        steps.relayoutForce(), dryRun));
-            });
+            m.put("relayout", up.relayout());
         }
-        Map<String, Object> iceberg = format.equals("iceberg") && (steps.compact() || steps.checkpoint() || vacuum != null)
-                ? com.ash.drishtiplatform.lake.iceberg.table.IcebergMaintenance.maintainTable(runtime, root, domain, kind, steps.compact(), steps.checkpoint(), vacuum,
-                        dryRun, spill)
-                : Map.of();
         if (steps.compact()) {
-            m.put("compact", switch (format) {
-                case "delta" -> Map.of("dates", DeltaUpkeep.compact(runtime, store, root, domain, kind, path, steps.targetFileMb() << 20, dryRun));
-                case "iceberg" -> iceberg.get("compact");
-                case "postgres" -> Map.of("dates", com.ash.drishtiplatform.lake.postgres.PgLakes.create().compact(runtime, ref, steps.targetFileMb() << 20, dryRun));
-                case "aerospike" -> Map.of("dates", com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().compact(runtime, ref, steps.targetFileMb() << 20, dryRun));
-                default -> Map.of("dates", List.of(), "note", "a files table holds each date in one file");
-            });
+            m.put("compact", up.compact());
         }
         if (steps.checkpoint()) {
-            m.put("checkpoint", switch (format) {
-                case "delta" -> dryRun ? Map.of("version", "would be written") : Map.of("version", DeltaUpkeep.checkpoint(runtime, path));
-                case "iceberg" -> iceberg.get("checkpoint");
-                case "postgres" -> Map.of("version", dryRun ? "would be written"
-                        : (Object) com.ash.drishtiplatform.lake.postgres.PgLakes.create().checkpoint(runtime, ref));
-                case "aerospike" -> Map.of("version", dryRun ? "would be written" : (Object) com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().checkpoint(runtime, ref));
-                default -> Map.of("note", "a files table's day files are its current state: nothing to replay");
-            });
+            m.put("checkpoint", up.checkpoint());
         }
         if (vacuum != null) {
             long at = Math.max(now.toEpochMilli(), System.currentTimeMillis());   // after the steps before it: their commits are older than the cut
-            m.put("vacuum", switch (format) {
-                case "delta" -> DeltaUpkeep.vacuum(runtime, path, vacuum, at, dryRun);
-                case "iceberg" -> iceberg.get("vacuum");
-                case "postgres" -> com.ash.drishtiplatform.lake.postgres.PgLakes.create().vacuum(runtime, ref, vacuum, dryRun);
-                case "aerospike" -> com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().vacuum(runtime, ref, vacuum, dryRun);
-                default -> com.ash.drishtiplatform.lake.files.FilesStore.vacuum(runtime, root, domain, kind, vacuum, at, dryRun);
-            });
+            m.put("vacuum", up.vacuum(vacuum, at));
         }
         m.put("after", shape(runtime, store, root, domain, kind, store.dates(runtime, ref)));
         return m;

@@ -2,9 +2,20 @@
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """target.properties on the Python path: the product's names as Delta's own, in the Java TableProperties' words (the kit's
 properties/retention-and-append-only case holds the two equal end to end)."""
+import sys
+import types
+
 import pytest
 
 from drishti_lake import props
+
+OLD = "old-host."
+
+
+@pytest.fixture(autouse=True)
+def host_client(monkeypatch):
+    """The host word is the host client's: a stand-in client names an earlier prefix (no host literal in this package)."""
+    monkeypatch.setitem(sys.modules, "drishti_client", types.SimpleNamespace(EARLIER_TABLE_PREFIX=OLD))
 
 
 def test_the_products_names_become_deltas():
@@ -16,7 +27,7 @@ def test_the_products_names_become_deltas():
 
 
 @pytest.mark.parametrize("given, words", [
-    ({"dri" + "shti.append-only": "true"}, "the product's properties are lake.*"),
+    ({OLD + "append-only": "true"}, "the product's properties are lake.*"),
     ({"lake.append-only": "yes"}, "true or false, not yes"),
     ({"delta.deletedFileRetentionDuration": "7 days"}, "interval N days"),
     ({"lake.retention-hours": "24", "history.expire.max-snapshot-age-ms": "3600000"}, "name one property with different values"),

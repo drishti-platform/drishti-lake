@@ -185,7 +185,7 @@ class CycleTest {
         com.fasterxml.jackson.databind.node.ObjectNode route = json.createObjectNode().put("mode", "append");
         com.fasterxml.jackson.databind.node.ObjectNode replaced = json.createObjectNode().put("mode", "overwrite-dates").put("modeFrom", "the lake file's entry");
         assertThat(Cycle.effectiveMode(route.deepCopy(), List.of(replaced)).toString())
-                .isEqualTo("{\"mode\":\"replace\",\"modeFrom\":\"the lake file's entry\"}");
+                .isEqualTo("{\"mode\":\"replace-date\",\"modeFrom\":\"the lake file's entry\"}");
         com.fasterxml.jackson.databind.node.ObjectNode appended = json.createObjectNode().put("mode", "append").put("modeFrom", "given (--mode or the .ready file)");
         assertThat(Cycle.effectiveMode(route.deepCopy(), List.of(replaced, appended)).path("mode").asText()).isEqualTo("per table");
         assertThat(Cycle.effectiveMode(route.deepCopy(), List.of()).path("mode").asText()).as("no summary: the route's").isEqualTo("append");

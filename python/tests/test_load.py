@@ -25,7 +25,7 @@ def run(tmp_path, name, lines, extra="", args=()):
     (d / "c.yaml").write_text(f"source: {{files: '{d}/in/*', id: POSITION_ID, promote: [DESK, BASE_PV, QTY, TAGS], vectors: [SCENARIO_PV], "
                               f"flatten: {{LEG_RATE: 'LEGS[0].RATE'}}{extra}}}\n"
                               f"target: {{format: delta, path: '{d}/lake/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace}}\n")
-    code = load.main(["--config", str(d / "c.yaml"), "--summary", str(d / "s.json"), "-q"] + list(args), out=open(d / "said.txt", "w"))
+    code = load.main(["--config", str(d / "c.yaml"), "--summary", str(d / "s.json"), "-q", "--engine", "python"] + list(args), out=open(d / "said.txt", "w"))
     return code, json.loads((d / "s.json").read_text()), d
 
 
@@ -96,8 +96,9 @@ def test_the_row_rule_order_and_words():
 
 def test_no_host_word_in_the_package():
     """The package names no host (the Java guard NamesNoHostTest's words), as the moved Java code must not."""
-    host = re.compile(r"DRS-\d|\bdrishti\.[a-z]|DRISHTI_|(?i:\b(endur|calypso|murex|swapone)\b)|Drishti(?! Lake)")
-    found = [str(p.relative_to(PYTHON)) for p in PYTHON.rglob("*.py") if host.search(p.read_text(encoding="utf-8"))
+    host = re.compile(r"DRS-\d|\bdrishti\.|DRISHTI_|(?i:\b(endur|calypso|murex|swapone)\b)|Drishti(?! Lake)")
+    joint = re.compile(r"""["']\s*\+\s*["']""")           # a word built from pieces ("DRISH" + "TI_") is the word: the joints are taken out first
+    found = [str(p.relative_to(PYTHON)) for p in PYTHON.rglob("*.py") if host.search(joint.sub("", p.read_text(encoding="utf-8")))
              and p.name != "test_load.py"]
     assert found == []
 

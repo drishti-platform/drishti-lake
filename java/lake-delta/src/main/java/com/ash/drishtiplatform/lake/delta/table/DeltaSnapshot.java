@@ -153,6 +153,24 @@ final class DeltaSnapshot implements TableSnapshot {
         })));
     }
 
+    /** The day's stamp with each file's deletion vector folded in; a date without one gives exactly {@code day(date).stamp()}. */
+    @Override
+    public String dayStamp(LocalDate date) {
+        List<Row> rows = layout.files().get(date);
+        if (rows == null) {
+            return "";
+        }
+        String base = day(date).map(DayFiles::stamp).orElse("");
+        List<String> dvs = new ArrayList<>();
+        for (Row r : rows) {
+            var dv = InternalScanFileUtils.getDeletionVectorDescriptorFromRow(r);
+            if (dv != null) {
+                dvs.add(InternalScanFileUtils.getAddFileStatus(r).getPath() + "#" + dv.getUniqueId() + ":" + dv.getCardinality());
+            }
+        }
+        return DayFiles.foldStamp(base, dvs);
+    }
+
     /** One add action as a data file: logical names for its partition values and statistics. */
     private DataFile dataFile(Row r) {
         var fs = InternalScanFileUtils.getAddFileStatus(r);

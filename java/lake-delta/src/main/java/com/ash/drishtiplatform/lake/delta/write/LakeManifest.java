@@ -76,6 +76,7 @@ public record LakeManifest(String table, List<String> partitionColumns, List<Col
 
     /**
      * {@code replace}: the load is the whole table (every earlier file removed in the same commit; the in-memory lake's replace mode).
+     * FROZEN until i14 (the retire list): no load mode on any store, no new writer of it.
      * {@code rearrange-dates}: as {@code overwrite-dates} with the same rows (compaction, relayout): the removes carry {@code dataChange:
      * false}, as Delta's OPTIMIZE writes them, so an append-only table ({@code delta.appendOnly}) takes it.
      */

@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# W2: a load killed (that exact process) after its data files are written and before its commit leaves the table as it was; the same load run again
+# equals a clean load of the same files into another table (same rows); a reader never saw a half-written date. The held load is a process of its own
+# (hold-load / kill-load of the runner), stopped by LoadFaults right before the commit.
+tables: [risk/scenario-pv, risk/clean]
+inputs:
+  one/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 2, seed: 1}}
+  one/pv.2026-10-28.jsonl: {pv: {n: 20, scenarios: 2, seed: 2, start: '2026-10-28'}}
+  two/pv.2026-10-27.jsonl: {pv: {n: 9, scenarios: 2, seed: 3}}
+configs:
+  one: |
+    source: {files: '${in}/one', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  two: |
+    source: {files: '${in}/two', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+  clean: |
+    source: {files: '${in}/one', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/clean', domain: risk, kind: clean}
+  clean-two: |
+    source: {files: '${in}/two', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/clean', domain: risk, kind: clean, mode: replace-date}
+steps:
+  - load: {config: one, args: [--run-id, k-one]}
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, before]
+  - hold-load: [--config, '${work}/two.yaml', --run-id, k-two]
+  - kill-load: []
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, after-kill]
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: two, args: [--run-id, k-two]}
+  - load: {config: clean, args: [--run-id, k-one]}
+  - load: {config: clean-two, args: [--run-id, k-two]}
+  - store: [same-rows, '${store}', '${lake}', risk, scenario-pv, clean]

@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# W2: two processes append to the same date: both commit and every row lands once (the second process starts while the first waits at its commit;
+# the S3 simulator and the local disk, never the memory store: a process of its own has no access to the runner's memory)
+not-on:
+  mem: a second process cannot reach the memory store of the runner
+inputs:
+  base/pv.2026-10-27.jsonl: {pv: {n: 10, scenarios: 2, seed: 1}}
+  a/pv.2026-10-27.jsonl: {pv: {n: 6, scenarios: 2, seed: 2, first: 100}}
+  b/pv.2026-10-27.jsonl: {pv: {n: 5, scenarios: 2, seed: 3, first: 200}}
+configs:
+  base: |
+    source: {files: '${in}/base', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  a: |
+    source: {files: '${in}/a', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append, batch-id: proc-a}
+  b: |
+    source: {files: '${in}/b', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append, batch-id: proc-b}
+steps:
+  - load: {config: base, args: [--run-id, p-base]}
+  - hold-load: [--config, '${work}/a.yaml', --run-id, p-a, --no-lock]
+  - load: {config: b, args: [--run-id, p-b, --no-lock]}
+  - release-load: []
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, both-landed]

@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# a date's stamp is the same on every read, and stays the same when another date is appended
+inputs:
+  a/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 3, seed: 4}}
+  b/pv.2026-10-28.jsonl: {pv: {n: 11, scenarios: 3, seed: 14, start: '2026-10-28'}}
+configs:
+  main: |
+    source: {files: '${in}/a/pv.*.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  more: |
+    source: {files: '${in}/b/pv.*.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+steps:
+  - load: []
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: more}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]

@@ -86,7 +86,7 @@ public final class TckRunner {
     /** The runtime every step and dump uses: the process's options, and memory storage ({@code mem://}) for the cases' memory row. */   // lake-only
     static final com.ash.drishtiplatform.lake.LakeRuntime RT = com.ash.drishtiplatform.lake.LakeRuntime.builder().options(com.ash.drishtiplatform.lake.LakeOptions.fromProcess()).settings(k -> System.getProperty(k) != null ? System.getProperty(k) : System.getenv(k), () -> java.util.List.of()).storage(MEMORY).build();   // lake-only
 
-    private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+    static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
     public static void main(String[] args) throws Exception {
         String s3 = System.getProperty("tck.s3", "");   // lake-only: the matrix's S3 row: S3Mock in this JVM (lake-tck), its folder
@@ -163,6 +163,7 @@ public final class TckRunner {
         ArrayNode steps = r.putArray("steps");
         LABELS.clear();   // lake-only: a case's labels and held readers are its own
         HELD.clear();   // lake-only
+        Held.clear();   // lake-only
         ReadVerbs.resetStamps();   // lake-only: a case's stamps are its own (one Aerospike namespace serves every case)
         String asRoot = System.getProperty("tck.as.root", "");   // lake-only: the Aerospike row: one namespace for every case, emptied (truncated) before each
         if (!asRoot.isEmpty() && job.path("case").asText().contains("@aerospike")) {   // lake-only
@@ -180,6 +181,10 @@ public final class TckRunner {
                 String group = step.path("op").asText();
                 if (group.equals("settled")) {   // lake-only: writers at once (a load racing maintain); each that failed run again alone until it holds
                     steps.add(settled(step));   // lake-only
+                    continue;   // lake-only
+                }   // lake-only
+                if (group.equals("hold-load") || group.equals("release-load") || group.equals("kill-load")) {   // lake-only: a load in its own process (the write group)
+                    steps.add(Held.step(group, step));   // lake-only
                     continue;   // lake-only
                 }   // lake-only
                 if (group.equals("parallel") || group.equals("race")) {   // writers at once: each started together, listed in order
@@ -507,6 +512,7 @@ public final class TckRunner {
                                 a.length > 5 ? a[5] : null);   // lake-only
                     }   // lake-only
                 }   // lake-only
+                case "same-rows" -> rawDigest(a[1], a[2], a[3], a[4], null).equals(rawDigest(a[1], a[2], a[3], a[5], null)) ? "same rows" : "DIFFERENT rows";   // lake-only: two tables of one lake hold the same rows (a crashed load re-run equals a clean load)
                 case "scan-stats" -> scanStats(store, t, LocalDate.parse(a[5]), a[6], a[7]);   // lake-only: pushdown (docs/GUIDE.md, the read API)
                 case "delete-row" -> DeleteRow.run(a);   // lake-only: a row deleted as other writers do (docs/GUIDE.md, the read API)
                 default -> a[0].startsWith("read-") ? ReadVerbs.run(store, a) : null;   // lake-only: the read API (docs/GUIDE.md, the read API)
@@ -763,11 +769,11 @@ final class ReadVerbs {   // lake-only
         StringBuilder out = new StringBuilder("version-dates " + s.dates().size());   // lake-only
         for (LocalDate d : s.dates()) {   // lake-only
             var day = s.day(d).orElseThrow();   // lake-only
-            now.put(d, day.stamp());   // lake-only
-            String again = snap(lake, table).day(d).orElseThrow().stamp();   // lake-only
+            now.put(d, s.dayStamp(d));   // lake-only
+            String again = snap(lake, table).dayStamp(d);   // lake-only
             out.append("\n").append(d).append(": rows=").append(day.filesUncounted() > 0 ? "unstated" : String.valueOf(day.rows())).append(" deletes=").append(day.deletes())   // lake-only
-                    .append(" files>0=").append(!day.files().isEmpty()).append(" stamp ").append(again.equals(day.stamp()) ? "stable" : "UNSTABLE")   // lake-only
-                    .append(was == null ? "" : was.containsKey(d) && was.get(d).equals(day.stamp()) ? ", unchanged" : ", changed");   // lake-only
+                    .append(" files>0=").append(!day.files().isEmpty()).append(" stamp ").append(again.equals(s.dayStamp(d)) ? "stable" : "UNSTABLE")   // lake-only
+                    .append(was == null ? "" : was.containsKey(d) && was.get(d).equals(s.dayStamp(d)) ? ", unchanged" : ", changed");   // lake-only
         }   // lake-only
         STAMPS.put(key, now);   // lake-only
         return out.toString();   // lake-only
@@ -1164,3 +1170,81 @@ final class DeleteRow {   // lake-only
     }   // lake-only
 }   // lake-only
 
+/**
+ * The write group's second process: {@code hold-load} starts a load in a JVM of its own that stops right before its commit
+ * ({@code -Dlake.fault.before-commit}, the data files written); {@code release-load} lets it commit and records how it ended (exit, whether it
+ * lost its replace to a writer that committed meanwhile); {@code kill-load} kills that exact process (never a name match) and records it: its data
+ * files are left, its commit never made. At most one is held at a time; the steps between are the other writer.
+ */
+final class Held {   // lake-only
+
+        private static Process proc;   // lake-only
+    private static Path marker;   // lake-only
+    private static Path summary;   // lake-only
+
+    private Held() {   // lake-only
+    }   // lake-only
+
+    static void clear() {   // lake-only
+        if (proc != null) {   // lake-only
+            proc.destroyForcibly();   // lake-only
+        }   // lake-only
+        proc = null;   // lake-only
+    }   // lake-only
+
+    static ObjectNode step(String op, JsonNode step) throws Exception {   // lake-only
+        ObjectNode out = TckRunner.JSON.createObjectNode().put("op", op);   // lake-only
+        switch (op) {   // lake-only
+            case "hold-load" -> {   // lake-only
+                List<String> a = new ArrayList<>();   // lake-only
+                step.path("args").forEach(x -> a.add(x.asText()));   // lake-only
+                Path dir = Files.createTempDirectory("tck-held");   // lake-only
+                marker = dir.resolve("before-commit");   // lake-only
+                summary = dir.resolve("summary.json");   // lake-only
+                List<String> cmd = new ArrayList<>();   // lake-only
+                cmd.add(ProcessHandle.current().info().command().orElse("java"));   // lake-only
+                cmd.add("-Xmx768m");   // lake-only
+                for (String k : System.getProperties().stringPropertyNames()) {       // the runtime's settings as this runner has them (business today, S3, databases)   // lake-only
+                    if (k.startsWith("lake.") || k.startsWith("aws.") || k.startsWith("postgres.") || k.startsWith("tck.pg") || k.startsWith("tck.as")   // lake-only
+                            || k.startsWith("aerospike.")) {   // lake-only
+                        cmd.add("-D" + k + "=" + System.getProperty(k));   // lake-only
+                    }   // lake-only
+                }   // lake-only
+                cmd.add("-Dlake.fault.before-commit=" + marker);   // lake-only
+                cmd.addAll(List.of("-cp", System.getProperty("java.class.path"), "com.ash.drishtiplatform.lake.load.LakeLoad"));   // lake-only
+                cmd.addAll(a);   // lake-only
+                cmd.addAll(List.of("--summary", summary.toString(), "-q"));   // lake-only
+                proc = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(dir.resolve("said.log").toFile()).start();   // lake-only
+                long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(120);   // lake-only
+                while (!Files.exists(marker) && proc.isAlive() && System.nanoTime() < end) {   // lake-only
+                    Thread.sleep(50);   // lake-only
+                }   // lake-only
+                out.put("held", Files.exists(marker));                           // false: it ended (or failed) before its commit   // lake-only
+                if (!Files.exists(marker)) {   // lake-only
+                    out.put("exit", proc.isAlive() ? -1 : proc.exitValue());   // lake-only
+                    out.put("said", Files.readString(dir.resolve("said.log"), StandardCharsets.UTF_8).lines().reduce((x, y) -> y).orElse(""));   // lake-only
+                }   // lake-only
+            }   // lake-only
+            case "release-load" -> {   // lake-only
+                Files.writeString(Path.of(marker + ".go"), "go");   // lake-only
+                boolean done = proc.waitFor(120, java.util.concurrent.TimeUnit.SECONDS);   // lake-only
+                out.put("exit", done ? proc.exitValue() : -1);   // lake-only
+                String error = Files.exists(summary) && Files.size(summary) > 0 ? TckRunner.JSON.readTree(summary.toFile()).path("error").asText("") : "";   // lake-only
+                out.put("lostReplace", error.contains("replaced or changed by another load"));   // lake-only
+                if (!error.isEmpty() && !error.contains("replaced or changed by another load")) {   // lake-only
+                    out.put("said", error);   // lake-only
+                }   // lake-only
+                proc = null;   // lake-only
+            }   // lake-only
+            case "kill-load" -> {   // lake-only
+                long pid = proc.pid();   // lake-only
+                proc.destroyForcibly();                                           // this process, by its PID   // lake-only
+                proc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS);   // lake-only
+                out.put("killed", !proc.isAlive() && pid > 0);   // lake-only
+                proc = null;   // lake-only
+            }   // lake-only
+            default -> throw new IllegalArgumentException(op);   // lake-only
+        }   // lake-only
+        return out;   // lake-only
+    }   // lake-only
+}   // lake-only

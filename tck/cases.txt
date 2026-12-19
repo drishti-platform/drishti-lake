@@ -26,6 +26,7 @@ load/lake-folder-refused
 load/loader-rows
 load/loader-rows-stored-vectors
 load/new-promoted-column
+load/old-mode-words
 load/overwrite-partitions
 load/rerun-replaces-the-date
 load/database-block-login-only
@@ -77,3 +78,14 @@ table/history-protocol-properties
 time-travel/versions-and-earlier-rows
 undo/undo-a-replace-restores-the-date
 undo/unknown-load-id
+read/day-stamp-stable
+read/nul-in-text
+read/day-stamp-changes-only-for-the-changed-date
+read/day-stamp-sees-deleted-rows
+write/crash-between-files-and-commit
+write/modes-same-rows
+write/new-column-older-dates-null
+write/stamps-change-on-written-dates
+write/two-processes-append
+write/two-processes-replace
+write/undo-delete-retention

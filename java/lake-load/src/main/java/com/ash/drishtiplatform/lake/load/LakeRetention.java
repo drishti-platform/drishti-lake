@@ -69,7 +69,7 @@ public final class LakeRetention {
 
     public static int run(com.ash.drishtiplatform.lake.LakeRuntime runtime, String[] args, PrintStream out) {
         String root = null;
-        String format = "delta";
+        String format = Stores.DEFAULT_FORMAT;
         String table = null;
         String ttl = null;
         String on = null;
@@ -120,14 +120,7 @@ public final class LakeRetention {
                 && ((Number) apply(runtime, root, format, table, r, now, true).get("dropped")).longValue() > 0) {
             com.ash.drishtiplatform.lake.spi.TableProperties.refuseRewrite(Map.of(com.ash.drishtiplatform.lake.spi.TableProperties.APPEND_ONLY, "true"), table, "row retention");
         }
-        List<Map<String, Object>> dates = switch (format) {
-            case "delta" -> delta(runtime, root, table, r, now, dryRun);
-            case "files" -> files(runtime, root, table, r, now, dryRun);
-            case "iceberg" -> iceberg(runtime, root, table, r, dryRun);
-            case "postgres" -> postgres(runtime, root, table, r, now, dryRun);
-            case "aerospike" -> com.ash.drishtiplatform.lake.aerospike.AerospikeLakes.create().retention(runtime, ref(runtime, root, table), r, now, dryRun);
-            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files, postgres or aerospike");
-        };
+        List<Map<String, Object>> dates = Stores.upkeep(format).retain(runtime, root, table, r, now, dryRun);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("table", table);
         m.put("format", format);
@@ -176,14 +169,7 @@ public final class LakeRetention {
         if (!dryRun && appendOnly(runtime, root, format, table) && !((List<?>) dropDates(runtime, root, format, table, wanted, true).get("dates")).isEmpty()) {
             com.ash.drishtiplatform.lake.spi.TableProperties.refuseRewrite(Map.of(com.ash.drishtiplatform.lake.spi.TableProperties.APPEND_ONLY, "true"), table, "a delete of dates");
         }
-        Map<String, Object> got = switch (format) {
-            case "delta" -> deltaDates(runtime, root, table, wanted, dryRun);
-            case "files" -> filesDates(runtime, root, table, wanted, dryRun);
-            case "iceberg" -> icebergDates(runtime, root, table, wanted, dryRun);
-            case "postgres" -> postgresDates(runtime, root, table, wanted, dryRun);
-            case "aerospike" -> databaseDates(runtime, root, table, "aerospike", "Aerospike", wanted, dryRun);
-            default -> throw new IllegalArgumentException("format " + format + " is delta, iceberg, files, postgres or aerospike");
-        };
+        Map<String, Object> got = Stores.upkeep(format).dropDates(runtime, root, table, wanted, dryRun);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> lines = (List<Map<String, Object>>) got.get("dates");
         Map<String, Object> m = new LinkedHashMap<>();
@@ -297,7 +283,7 @@ public final class LakeRetention {
     /** A PostgreSQL table: the dates' segments taken out of the log in one commit (their rows stay until the sweep). */
     static Map<String, Object> postgresDates(com.ash.drishtiplatform.lake.LakeRuntime runtime, String root, String table, java.util.function.Predicate<String> wanted,
             boolean dryRun) throws IOException {
-        return databaseDates(runtime, root, table, "postgres", "PostgreSQL", wanted, dryRun);
+        return databaseDates(runtime, root, table, com.ash.drishtiplatform.lake.postgres.PostgresStore.FORMAT, "PostgreSQL", wanted, dryRun);
     }
 
     /** A database table (PostgreSQL or Aerospike): the dates' segments taken out of the log in one commit (their rows stay until the sweep). */

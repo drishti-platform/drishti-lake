@@ -35,6 +35,15 @@ def items():
     for section, keys in re.findall(r'"([a-z.\-]*)",\s*Set\.of\(([^)]*)\)', block):
         for k in re.findall(r'"([^"]+)"', keys):
             out.add("config:" + (section + "." if section else "") + k)
+    common = re.search(r'TARGET_COMMON = Set\.of\(([^)]*)\)', cfg)         # target's common keys; each store adds its own block (StoreOptions.block)
+    for k in re.findall(r'"([^"]+)"', common.group(1)):
+        out.add("config:target." + k)
+    for blk in re.findall(r'new (?:com\.ash\.drishtiplatform\.lake\.spi\.)?StoreOptions\("([a-z]+)"', "".join(
+            (JAVA / f).read_text(encoding="utf-8") for f in (
+                "lake-load/src/main/java/com/ash/drishtiplatform/lake/load/IcebergStore.java",
+                "lake-postgres/src/main/java/com/ash/drishtiplatform/lake/postgres/PgLakes.java",
+                "lake-aerospike/src/main/java/com/ash/drishtiplatform/lake/aerospike/AerospikeLakes.java"))):
+        out.add("config:target." + blk)
     for flag in re.findall(r'case "(--[a-z][a-z\-]*)"', src("lake-load/src/main/java/com/ash/drishtiplatform/lake/load/LakeLoad.java")):
         out.add("flag:" + flag)
     ready = src("lake-load/src/main/java/com/ash/drishtiplatform/lake/inbox/ReadyNote.java")

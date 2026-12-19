@@ -97,7 +97,7 @@ public final class LakeCheck {
         }
         boolean delta = Files.isDirectory(dir.resolve("_delta_log"));
         boolean iceberg = Files.isDirectory(dir.resolve("metadata"));
-        String found = delta ? "delta" : iceberg ? "iceberg" : "none";
+        String found = delta ? DeltaStore.FORMAT : iceberg ? IcebergStore.FORMAT : "none";
         if (!found.equals(t.format())) {
             out.add(new Finding("error", lake.name(), t.name(), "the lake file says " + t.format() + "; " + dir + " is " + (found.equals("none")
                     ? "neither a Delta nor an Iceberg table" : "a " + found + " table")));
@@ -105,7 +105,7 @@ public final class LakeCheck {
         }
         try {
             Shape s = delta ? deltaShape(runtime, dir) : icebergShape(runtime, dir);
-            List<String> want = t.format().equals("delta") ? t.partitionColumns() : List.of(LakeTable.BUSINESS_DATE);
+            List<String> want = Stores.capabilities(runtime, t.format()).supports(com.ash.drishtiplatform.lake.spi.Capability.PARTITION_BY_COLUMNS) ? t.partitionColumns() : List.of(LakeTable.BUSINESS_DATE);
             if (!s.partitions().equals(want)) {
                 out.add(new Finding("error", lake.name(), t.name(), "partitioned by " + s.partitions() + " on disk; the lake file says " + want
                         + " (reported, never rewritten: rebuild the table or correct the lake file)"));

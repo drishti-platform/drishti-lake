@@ -37,6 +37,7 @@ def main(argv=None):
     print(f"plan for v{a.version} (the POMs say {current}):")
     for s in ("tools/ci/check.py (build, guards, parity kit equal to the reference)", f"set {a.version} in every POM, commit",
               f"tag v{a.version} (only with the owner's word)", "build from the tag; install the jars to ~/.m2 (R-1)",
+              "tck/capabilities-released.txt from the tagged tree (tools/release/capabilities_released.py), in the release commit",
               "the wheel (L10)", "checksums for the host's pin (LK-15)"):
         print("  - " + s)
     for p in problems:

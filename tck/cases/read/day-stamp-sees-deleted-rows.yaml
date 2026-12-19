@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# a row deleted as other writers delete it (a deletion vector on a Delta file, the file itself unchanged) changes its date's stamp and
+# no other's; the files store rewrites the file, so its size moves the stamp anyway (its day also states other rows, hence Delta alone). Iceberg's delete files: IcebergDayStampDeletesTest (lake-iceberg), as the kit has no Iceberg delete-file writer.
+stores: [delta]
+not-on:
+  mem: the kit writes the deletion vector and the commit on the local disk
+  s3: the kit writes the deletion vector and the commit on the local disk
+inputs:
+  a/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 3, seed: 4}}
+  a/pv.2026-10-28.jsonl: {pv: {n: 11, scenarios: 3, seed: 14, start: '2026-10-28'}}
+configs:
+  main: |
+    source: {files: '${in}/a/pv.*.jsonl', id: POSITION_ID, promote: [DESK], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+steps:
+  - load: []
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - store: [delete-row, '${store}', '${lake}', risk, scenario-pv, '2026-10-27', P-1000007]
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]

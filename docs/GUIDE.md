@@ -197,7 +197,7 @@ The class path is the `lake-load` module's run-time class path (`./mvnw package 
 |---|---|
 | `--config FILE` | the load's YAML (below); `--set key.path=value` overrides any key (the value is read as YAML; repeatable) |
 | `--as-of YYYY-MM-DD` | the business date of every file that does not carry its own |
-| `--table T`, `--kind K`, `--pack DIR`, `--key FIELD`, `--mode append\|replace`, `--date-from auto\|name`, `--dataset NAME` | the keys `target.table`, `target.kind`, `source.pack`, `source.id`, `target.mode`, `source.date-from`, `source.dataset` |
+| `--table T`, `--kind K`, `--pack DIR`, `--key FIELD`, `--mode append\|replace-date\|overwrite-partitions`, `--date-from auto\|name`, `--dataset NAME` | the keys `target.table`, `target.kind`, `source.pack`, `source.id`, `target.mode`, `source.date-from`, `source.dataset` |
 | `--future-days N`, `--zone Z`, `--max-drop-share F`, `--force-drop` | the guards: `guard.future-days`, `guard.zone`, `guard.max-drop-share`, `guard.force-drop` (below) |
 | `--dry-run`, `--plan` | read and check everything, write nothing |
 | `--summary FILE`, `--progress FILE`, `--no-lock`, `--no-run-log`, `--run-id ID`, `--json`, `-q` | reporting and locking |
@@ -277,7 +277,7 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   (`.tar`, `.tar.gz`, `.tgz`) is `<table>/<YYYY-MM-DD>/<file>.jsonl[.gz|.zst]`: every member dated by its folder, each table loaded, and any
   other layout refuses the whole archive listing every problem. Absolute or `..` names, links, devices, encrypted members and nested archives
   are refused; the caps are checked from the listing before a byte is decompressed.
-- **Modes.** `replace` (also `replace-date`, `overwrite-dates`): each business date of the input replaces that date's rows in one commit;
+- **Modes.** `replace-date` (the old words `replace` and `overwrite-dates` are accepted with one WARN per load and refused from i14): each business date of the input replaces that date's rows in one commit;
   `overwrite-partitions`: of each business date only the partitions the input brings (its `partition-by` values after the date, an empty
   value as null) are replaced, in one commit, and the date's other partitions stay (a feed re-sending one legal entity's day, systems that
   each write their own partition of a shared table); without `partition-by` it replaces the date; with the drop guard (`guard.max-drop-share`,
@@ -445,7 +445,7 @@ java -cp "$CP" com.ash.drishtiplatform.lake.load.LakeRetention --lake /work/lake
 ```
 
 The same lines, with `--format iceberg` or `files` on a lake loaded with that `target.format`, give the same answer. The same load runs from Python with
-`python -m drishti_lake load --config load.yaml` for Delta ([PYTHON.md](#the-python-package-drishti_lake)).
+`python -m drishti_lake load --config load.yaml` ([PYTHON.md](#the-python-package-drishti_lake)): `--engine auto` (the default, or `LAKE_ENGINE`) and `java` hand every store, Delta included, to the Java loader; without its jar the load is refused in words. `--engine python` is the one explicit Python path (delta-rs, a Delta table only).
 
 ## Parquet files: convert and write
 
@@ -654,9 +654,9 @@ python -m drishti_lake --help
 ### Commands
 
 ```text
-python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--table T] [--kind K] [--mode append|replace]
+python -m drishti_lake load --config FILE [--set key.path=value ...] [--as-of YYYY-MM-DD] [--table T] [--kind K] [--mode append|replace-date|overwrite-partitions]
         [--key FIELD] [--date-from auto|name] [--plan] [--summary FILE] [--progress FILE] [--future-days N] [--zone Z] [--max-drop-share F]
-        [--force-drop] [--no-lock] [--no-run-log] [--dry-run] [--run-id ID] [--json] [-q]
+        [--force-drop] [--no-lock] [--no-run-log] [--dry-run] [--run-id ID] [--json] [-q] [--engine auto|java|python]
 python -m drishti_lake contracts check|pages ...            (the Data contracts section)
 python -m drishti_lake undo|retention|check|maintain|lakes|parquet ...    the Java tools, below
 ```
@@ -699,7 +699,7 @@ loader: delta table /work/lake/risk/trade
 documents read: 3, rows written: 3, rejected: 0
 ... lake-build ok exit=0 run=<run id> domain=risk kind=trade engine=python mode=append rows=3 rejected=0 dates=1
 
-python -m drishti_lake load --config load.yaml --mode replace -q          # the date is replaced, not doubled
+python -m drishti_lake load --config load.yaml --mode replace-date -q          # the date is replaced, not doubled
 python -c "from deltalake import DeltaTable; t=DeltaTable('/work/lake/risk/trade'); print(t.version(), t.to_pyarrow_table().schema.names)"
 1 ['id', 'doc', 'business_date', 'DESK', 'BOOK', 'NOTIONAL', '_load_id', '_source_file']
 ```

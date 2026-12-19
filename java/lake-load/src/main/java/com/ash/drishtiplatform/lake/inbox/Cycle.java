@@ -43,7 +43,7 @@ import org.slf4j.LoggerFactory;
  * One run of the inbox (DATA_LAKE_GUIDE.md section 3.1): the owner only, not while busy protection says the server is short, under the folder
  * lock; the stopped runs finished ({@link Recovery}); the whole batch of ready, stable files found ({@link Inbox}) and claimed at once into
  * {@code inprocess/<run>/} ({@link Claims}; files that become ready meanwhile wait for the next cycle), duplicates skipped by SHA-256 ({@link Ledger}), routed ({@link Routes}) and loaded, the files of one table in one
- * loader run ({@link LoaderProcess}), one table after another; recorded, moved with their reports ({@link Outbox}) and, last, the server
+ * loader run ({@link LoadRunner}), one table after another; recorded, moved with their reports ({@link Outbox}) and, last, the server
  * told ({@link Signal}). Every step is written to the ledger before it is acted on.
  */
 public final class Cycle {
@@ -615,7 +615,7 @@ public final class Cycle {
         Path summary = dir.resolve(base + ".summary.json");
         Routes.Route r = files.get(0).route();
         String batch = "inbox:" + run + "#" + n;
-        LoaderProcess.writeConfig(settings.runtime(), config, r, files.stream().map(Claimed::file).toList(), summary, dir.resolve(base + ".rejects.jsonl"),
+        InboxLoads.writeConfig(settings.runtime(), config, r, files.stream().map(Claimed::file).toList(), summary, dir.resolve(base + ".rejects.jsonl"),
                 settings.rejectMaxPercent(), null);
         if (what.isEmpty()) {
             Files.writeString(dir.resolve(base + ".route.json"), routeNode(r, batch).toPrettyString());
@@ -750,7 +750,7 @@ public final class Cycle {
         java.util.Set<String> from = new java.util.LinkedHashSet<>();
         for (JsonNode s : summaries) {
             if (s != null && s.hasNonNull("mode")) {
-                modes.add("append".equals(s.path("mode").asText()) ? "append" : "replace");
+                modes.add("append".equals(com.ash.drishtiplatform.lake.load.LoadModes.canonical(s.path("mode").asText(), false)) ? "append" : "replace-date");
                 if (s.hasNonNull("modeFrom")) {
                     from.add(s.path("modeFrom").asText());
                 }

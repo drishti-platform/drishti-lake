@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# W2: after writes of every kind: undo of a replace restores the date and moves its stamp, delete takes out whole dates, retention by dates and by
+# rows leaves what it says; each step's answer and the table after it are the same on every store
+inputs:
+  base/pv.2026-10-27.jsonl: {pv: {n: 10, scenarios: 2, seed: 1}}
+  base/pv.2026-10-28.jsonl: {pv: {n: 10, scenarios: 2, seed: 2, start: '2026-10-28'}}
+  base/pv.2026-10-29.jsonl: {pv: {n: 10, scenarios: 2, seed: 3, start: '2026-10-29'}}
+  base/pv.2026-10-30.jsonl: {pv: {n: 10, scenarios: 2, seed: 4, start: '2026-10-30'}}
+  swap/pv.2026-10-28.jsonl: {pv: {n: 6, scenarios: 2, seed: 9, start: '2026-10-28'}}
+configs:
+  base: |
+    source: {files: '${in}/base', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  swap: |
+    source: {files: '${in}/swap', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+steps:
+  - load: {config: base, args: [--run-id, u-base]}
+  - load: {config: swap, args: [--run-id, u-swap]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - undo: [--lake, '${lake}', --load-id, u-swap.1, --table, risk/scenario-pv]
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, after-undo]
+  - retention: [--lake, '${lake}', --format, '${store}', --table, risk/scenario-pv, --dates, '2026-10-27']
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - retention: [--lake, '${lake}', --format, '${store}', --table, risk/scenario-pv, --max-rows, '12']
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, after-retention]

@@ -11,7 +11,6 @@ import re
 APPEND_ONLY, RETENTION_HOURS = "lake.append-only", "lake.retention-hours"
 DELTA_APPEND_ONLY, DELTA_FILE_RETENTION, DELTA_LOG_RETENTION = "delta.appendOnly", "delta.deletedFileRetentionDuration", "delta.logRetentionDuration"
 ICEBERG_MAX_AGE = "history.expire.max-snapshot-age-ms"
-EARLIER = "dri" + "shti."   # the prefix of tables written before Drishti Lake (the Java PersistedNames): refused
 HOUR_MS = 3_600_000
 _UNITS = {"week": 7 * 24 * HOUR_MS, "day": 24 * HOUR_MS, "hour": HOUR_MS, "minute": 60_000, "second": 1_000}
 
@@ -45,6 +44,15 @@ def _interval(hours):
     return f"interval {hours // 24} days" if hours % 24 == 0 else f"interval {hours} hours"
 
 
+def _earlier(k):
+    """True for a key in the prefix of tables written before Drishti Lake (the Java PersistedNames). The host word lives in the host's
+    client (the wire module reads it); a key of the lake's own, Delta's or Iceberg's namespace never asks."""
+    if k.startswith(("lake.", "delta.", "history.")):
+        return False
+    from . import _flight
+    return k.startswith(_flight.earlier_prefix())
+
+
 def for_delta(given: dict) -> dict:
     """The Delta properties a new table is created with (TableProperties.forStore("delta", ...)); ValueError in the Java words."""
     append = hours = None
@@ -52,8 +60,8 @@ def for_delta(given: dict) -> dict:
     out = {}
     for k, raw in (given or {}).items():
         v = "" if raw is None else (str(raw).lower() if isinstance(raw, bool) else str(raw)).strip()
-        if k.startswith(EARLIER):
-            raise ValueError(f"target.properties.{k}: the product's properties are lake.* ({APPEND_ONLY}, {RETENTION_HOURS}); {EARLIER}* names "
+        if _earlier(k):
+            raise ValueError(f"target.properties.{k}: the product's properties are lake.* ({APPEND_ONLY}, {RETENTION_HOURS}); that prefix names "
                              "tables written before Drishti Lake")
         if k in (APPEND_ONLY, DELTA_APPEND_ONLY):
             b = _bool(k, v)

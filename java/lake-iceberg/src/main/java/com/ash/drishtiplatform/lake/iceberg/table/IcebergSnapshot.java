@@ -151,6 +151,23 @@ final class IcebergSnapshot implements TableSnapshot {
         })));
     }
 
+    /** The day's stamp with each task's delete files (path and size) folded in; no delete files gives exactly {@code day(date).stamp()}. */
+    @Override
+    public String dayStamp(LocalDate date) {
+        KindTable.Day d = layout.days().get(date);
+        if (d == null) {
+            return "";
+        }
+        String base = day(date).map(DayFiles::stamp).orElse("");
+        List<String> dels = new ArrayList<>();
+        for (FileTask t : NativeKindTable.tasks(d)) {
+            for (var f : t.deletes()) {
+                dels.add(t.file().path() + "#" + f.path() + ":" + f.fileSizeInBytes());
+            }
+        }
+        return DayFiles.foldStamp(base, dels);
+    }
+
     /** A manifest entry as a data file (IcebergColumns.dataFile: one rule with the store's scan). */
     private DataFile dataFile(FileTask t) {
         return IcebergColumns.dataFile(schema, columns, t);

@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# W2, the write group: the same files in every mode give the same rows, dates and summaries on every store: a replace of two dates, an
+# append of one batch (twice: the retry is skipped), an append without a batch, a replace of one date, an overwrite of its partitions
+inputs:
+  first/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 2, seed: 1}}
+  first/pv.2026-10-28.jsonl: {pv: {n: 20, scenarios: 2, seed: 2, start: '2026-10-28'}}
+  more/pv.2026-10-28.jsonl: {pv: {n: 10, scenarios: 2, seed: 3, start: '2026-10-28', first: 500}}
+  swap/pv.2026-10-27.jsonl: {pv: {n: 8, scenarios: 2, seed: 4}}
+configs:
+  first: |
+    source: {files: '${in}/first', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  batch: |
+    source: {files: '${in}/more', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append, batch-id: write-batch-1}
+  plain: |
+    source: {files: '${in}/more', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append}
+  swap: |
+    source: {files: '${in}/swap', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+steps:
+  - load: {config: first, args: [--run-id, w-first]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: batch, args: [--run-id, w-batch]}
+  - load: {config: batch, args: [--run-id, w-batch-again]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - load: {config: plain, args: [--run-id, w-plain]}
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, after-append]
+  - load: {config: swap, args: [--run-id, w-swap]}
+  - store: [read-days, '${store}', '${lake}', risk, scenario-pv]
+  - store: [raw-digest, '${store}', '${lake}', risk, scenario-pv, after-swap]

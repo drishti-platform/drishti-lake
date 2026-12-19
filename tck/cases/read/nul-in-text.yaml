@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# Capability NUL_IN_TEXT: a NUL character in a text value is stored as written; a store without it (PostgreSQL) has the loader take the NUL out.
+inputs:
+  scenario-pv.2026-10-27.jsonl: |
+    {"POSITION_ID":"P-1","BUSINESS_DATE":"2026-10-27","DESK":"A\u0000B","BASE_PV":1.5,"SCENARIO_PV":[]}
+    {"POSITION_ID":"P-2","BUSINESS_DATE":"2026-10-27","DESK":"plain","BASE_PV":2.5,"SCENARIO_PV":[]}
+config: |
+  source:
+    files: '${in}/*'
+    id: POSITION_ID
+    promote: [DESK, BASE_PV]
+    vectors: [SCENARIO_PV]
+  target:
+    format: ${store}
+    path: '${lake}/risk/scenario-pv'
+    domain: risk
+    kind: scenario-pv
+steps:
+  - load: []

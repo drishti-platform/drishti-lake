@@ -47,6 +47,15 @@ public record Lake(String name, String format, String root, Map<String, String> 
         Map<String, String> memory, Map<String, LakeTable> tables, Path file, Map<String, String> storageRefs,
         boolean managed, String description, Map<String, String> database) {
 
+    /** The lake file's defaults for a store's own {@code target.<block>} ({@link com.ash.drishtiplatform.lake.spi.StoreOptions#block}): the catalog or the database block. */
+    public Map<String, String> options(String block) {
+        return switch (block) {
+            case "iceberg" -> catalog;
+            case "database" -> database;
+            default -> Map.of();
+        };
+    }
+
     /** A lake that is not in a database. */
     public Lake(String name, String format, String root, Map<String, String> storage, Map<String, String> catalog,
             Map<String, String> memory, Map<String, LakeTable> tables, Path file, Map<String, String> storageRefs,
