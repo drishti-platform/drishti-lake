@@ -31,7 +31,7 @@
          tested with (design section 6). -->
     <delta-kernel.version>4.4.0</delta-kernel.version>
     <iceberg.version>1.10.1</iceberg.version>
-    <parquet.version>1.18.0</parquet.version>
+    <parquet.version>1.18.2</parquet.version>
     <hadoop.version>3.4.3</hadoop.version>
     <awssdk.version>2.61.4</awssdk.version>
     <snappy-java.version>1.1.10.12</snappy-java.version>
