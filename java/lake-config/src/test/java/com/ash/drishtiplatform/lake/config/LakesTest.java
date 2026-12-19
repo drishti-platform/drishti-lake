@@ -117,6 +117,18 @@ class LakesTest {
     }
 
     @Test
+    void aLakesFormatStatedOnceAsAVariableIsInheritedByEveryTableAndAnExplicitPinIsKept() {   // ruling A5: config/lakes/demo.yaml states the format once
+        String file = "lake: x\nformat: ${lake.format:delta}\nroot: /r\ntables:\n  a.b: {}\n  a.c: {format: delta}\n";
+        Lake d = Lakes.parse(file, "x", k -> null);
+        assertEquals("delta", d.format());
+        assertEquals("delta", d.tables().get("a.b").format());
+        Lake i = Lakes.parse(file, "x", k -> "lake.format".equals(k) ? "iceberg" : null);
+        assertEquals("iceberg", i.format());
+        assertEquals("iceberg", i.tables().get("a.b").format());     // inherited: follows the variable
+        assertEquals("delta", i.tables().get("a.c").format());       // its own pin stays: a load that says otherwise is refused by LoadConfig.agree
+    }
+
+    @Test
     void everyRefusalNamesItsKey() {
         assertRefused("lake: main\nroot: /x\ntables:\n  t.k:\n    partition-by: [business_date]\n", "business_date is always the first");
         assertRefused("lake: main\nroot: /x\ntables:\n  t.k:\n    partition-by: [A, B, C, D, E]\n", "at most 4");
