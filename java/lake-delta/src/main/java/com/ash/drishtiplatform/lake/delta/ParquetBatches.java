@@ -145,7 +145,7 @@ final class ParquetBatches implements CloseableIterator<ColumnarBatch> {
                 footer = new ParquetMetadata(footer.getFileMetaData(), List.copyOf(blocks.subList(Math.min(fromGroup, to), to)));
             }
             MessageType fileSchema = footer.getFileMetaData().getSchema();
-            Optional<FilterPredicate> filter = predicate.flatMap(p -> ParquetFilterUtils.toParquetFilter(fileSchema, p));
+            Optional<FilterPredicate> filter = predicate.flatMap(p -> ParquetFilterUtils.toParquetFilter(fileSchema, schema, p));
             // a single entity's read (id = …) also uses the page index, when the file has one: only the page that can hold the id
             // is decompressed, not its whole row group (a file without the index reads the row group, as before)
             pageFiltered = filter.isPresent() && !rowIndex && io.runtime().options().parquetPageIndex();   // lake.parquet.page-index, default true
@@ -155,7 +155,9 @@ final class ParquetBatches implements CloseableIterator<ColumnarBatch> {
             MessageType requested = new BatchReadSupport(batchSize, schema).init(new InitContext(ParquetFooters.PLAIN, Map.of(), fileSchema))
                     .getRequestedSchema();
             reader.setRequestedSchema(requested);
-            collector = new RowRecordCollector(batchSize, schema, fileSchema);
+            // Kernel 4.5's own reader builds the collector from the requested schema (a struct none of whose read fields is stored
+            // keeps one column for its null state, which the struct's converter consumes)
+            collector = new RowRecordCollector(batchSize, schema, requested);
             columnIO = new ColumnIOFactory(footer.getFileMetaData().getCreatedBy()).getColumnIO(requested, fileSchema, true);
         } catch (IOException | RuntimeException e) {
             if (reader == null) {

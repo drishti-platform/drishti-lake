@@ -26,6 +26,7 @@ import io.delta.kernel.data.ColumnarBatch;
 import io.delta.kernel.engine.Engine;
 import io.delta.kernel.exceptions.KernelException;
 import io.delta.kernel.internal.DeltaLogActionUtils;
+import io.delta.kernel.internal.SnapshotImpl;
 import io.delta.kernel.internal.actions.CommitInfo;
 import io.delta.kernel.internal.actions.Protocol;
 import io.delta.kernel.utils.CloseableIterator;
@@ -52,7 +53,7 @@ public final class DeltaHistory {
      */
     public static List<TableCommit> commits(Engine engine, String path, Snapshot latest, long from) throws IOException {
         long end = latest.getVersion();
-        long checkpoint = latest.getLogSegment().getCheckpointVersionOpt().orElse(0L);
+        long checkpoint = ((SnapshotImpl) latest).getLogSegment().getCheckpointVersionOpt().orElse(0L);
         List<TableCommit> out = new ArrayList<>();
         long start = Math.max(0, Math.min(from, end));
         for (long s : new long[] {start, Math.max(start, checkpoint)}) {
@@ -104,7 +105,7 @@ public final class DeltaHistory {
 
     /** The snapshot's protocol: its reader and writer versions and the features of each. */
     public static TableProtocol protocol(Snapshot s) {
-        Protocol p = s.getProtocol();
+        Protocol p = ((SnapshotImpl) s).getProtocol();
         return TableProtocol.delta(p.getMinReaderVersion(), p.getMinWriterVersion(), p.getReaderFeatures(), p.getWriterFeatures());
     }
 }

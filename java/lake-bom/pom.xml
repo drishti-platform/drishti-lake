@@ -29,7 +29,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Third-party versions: those of the host at the freeze commit (Drishti main 9ce7c3170), so the moved code runs on what it was
          tested with (design section 6). -->
-    <delta-kernel.version>4.4.0</delta-kernel.version>
+    <delta-kernel.version>4.5.0</delta-kernel.version>
     <iceberg.version>1.10.1</iceberg.version>
     <parquet.version>1.18.2</parquet.version>
     <hadoop.version>3.4.3</hadoop.version>
