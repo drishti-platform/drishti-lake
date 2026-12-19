@@ -15,7 +15,7 @@
  */
 package com.ash.drishtiplatform.lake.memory;
 
-import com.sun.management.HotSpotDiagnosticMXBean;
+import com.ash.drishtiplatform.lake.memory.internal.JvmOptions;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -52,9 +52,7 @@ final class HostChecks {
 
     /** The JVM's direct-memory limit in bytes ({@code -XX:MaxDirectMemorySize}; when unset, Java's default: the heap's maximum). */
     static long directLimitBytes() {
-        String v = option("MaxDirectMemorySize");
-        long n = v == null ? 0 : parse(v);
-        return n > 0 ? n : Runtime.getRuntime().maxMemory();
+        return JvmOptions.directLimitBytes();
     }
 
     /** The checks for stores whose caps add up to {@code capsBytes}. */
@@ -69,8 +67,8 @@ final class HostChecks {
         long swap = swapBytes();
         out.add(swap <= 0 ? new Check("swap", "green", swap == 0 ? "no swap" : "swap not known on this system")
                 : new Check("swap", "amber", "the host has " + mb(swap) + " of swap: memory-only data could be paged to a disk (turn swap off or encrypt it)"));
-        boolean dump = "true".equalsIgnoreCase(option("HeapDumpOnOutOfMemoryError"));
-        String dumpPath = option("HeapDumpPath");
+        boolean dump = "true".equalsIgnoreCase(JvmOptions.option("HeapDumpOnOutOfMemoryError"));
+        String dumpPath = JvmOptions.option("HeapDumpPath");
         out.add(!dump ? new Check("heap-dump", "green", "no heap dump on out-of-memory")
                 : new Check("heap-dump", ramDisk(dumpPath == null || dumpPath.isBlank() ? "." : dumpPath) ? "green" : "amber",
                         "a heap dump is written on out-of-memory to " + (dumpPath == null || dumpPath.isBlank() ? "the working folder" : dumpPath)
@@ -83,33 +81,6 @@ final class HostChecks {
                 : new Check("temp-folder", "amber", "the temporary folder " + tmp + " is on a disk; memory-only data never uses it, but a RAM disk "
                         + "(-Djava.io.tmpdir on tmpfs) closes the last way"));
         return out;
-    }
-
-    private static String option(String name) {
-        try {
-            HotSpotDiagnosticMXBean b = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
-            return b == null ? null : b.getVMOption(name).getValue();
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
-    static long parse(String v) {
-        String s = v.trim().toLowerCase(Locale.ROOT);
-        long mult = 1;
-        if (s.endsWith("k")) {
-            mult = 1L << 10;
-        } else if (s.endsWith("m")) {
-            mult = 1L << 20;
-        } else if (s.endsWith("g")) {
-            mult = 1L << 30;
-        }
-        String digits = mult == 1 ? s : s.substring(0, s.length() - 1);
-        try {
-            return Long.parseLong(digits) * mult;
-        } catch (NumberFormatException e) {
-            return 0;
-        }
     }
 
     /** The host's swap in bytes (Linux {@code /proc/meminfo}); -1 when not known. */

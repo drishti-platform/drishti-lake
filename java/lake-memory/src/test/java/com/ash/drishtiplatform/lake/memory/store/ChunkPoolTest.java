@@ -80,13 +80,4 @@ class ChunkPoolTest {
         assertThat(p.allocatedBytes()).isZero();
         assertThat(p.directLimitProblem()).contains("direct-memory limit was reached").contains("memory store t").contains("-XX:MaxDirectMemorySize");
     }
-
-    @Test
-    void theDirectMemoryLimitIsTheJvmOption() {
-        assertThat(ChunkPool.parseSize("64m")).isEqualTo(64L << 20);
-        assertThat(ChunkPool.parseSize("2G")).isEqualTo(2L << 30);
-        assertThat(ChunkPool.parseSize("1024")).isEqualTo(1024);
-        assertThat(ChunkPool.parseSize("x")).isZero();
-        assertThat(ChunkPool.directLimit()).isPositive();
-    }
 }

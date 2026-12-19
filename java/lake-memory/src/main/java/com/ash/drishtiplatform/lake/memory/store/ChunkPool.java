@@ -15,7 +15,7 @@
  */
 package com.ash.drishtiplatform.lake.memory.store;
 
-import com.sun.management.HotSpotDiagnosticMXBean;
+import com.ash.drishtiplatform.lake.memory.internal.JvmOptions;
 import java.lang.foreign.Arena;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
@@ -23,7 +23,6 @@ import java.lang.ref.Cleaner;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -71,7 +70,7 @@ public final class ChunkPool {
      * @param chunkBytes the size of every chunk (1 MB by default)
      */
     public ChunkPool(String name, long capBytes, int chunkBytes) {
-        this(name, capBytes, chunkBytes, directLimit());
+        this(name, capBytes, chunkBytes, JvmOptions.directLimitBytes());
     }
 
     /** As above, with the direct-memory limit given (tests). */
@@ -224,37 +223,6 @@ public final class ChunkPool {
             // no management: only the chunks count
         }
         return null;
-    }
-
-    /** The JVM's direct-memory limit in bytes ({@code -XX:MaxDirectMemorySize}; when unset, Java's default: the heap's maximum). */
-    static long directLimit() {
-        long n = 0;
-        try {
-            HotSpotDiagnosticMXBean d = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
-            n = d == null ? 0 : parseSize(d.getVMOption("MaxDirectMemorySize").getValue());
-        } catch (RuntimeException e) {
-            // not a HotSpot JVM: Java's default
-        }
-        return n > 0 ? n : Runtime.getRuntime().maxMemory();
-    }
-
-    /** A JVM size option's value ({@code 1024}, {@code 64m} ...) in bytes; 0 when it is not one. */
-    static long parseSize(String v) {
-        String s = v == null ? "" : v.trim().toLowerCase(Locale.ROOT);
-        long mult = 1;
-        if (s.endsWith("k")) {
-            mult = 1L << 10;
-        } else if (s.endsWith("m")) {
-            mult = 1L << 20;
-        } else if (s.endsWith("g")) {
-            mult = 1L << 30;
-        }
-        String digits = mult == 1 ? s : s.substring(0, s.length() - 1);
-        try {
-            return Long.parseLong(digits) * mult;
-        } catch (NumberFormatException e) {
-            return 0;
-        }
     }
 
     /** The hard cap. */
