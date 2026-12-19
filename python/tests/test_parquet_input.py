@@ -74,7 +74,9 @@ def test_a_load_of_a_parquet_input_loads_what_the_tool_prints(monkeypatch, tmp_p
     (tmp_path / "in" / "scenario-pv.2026-10-27.parquet").write_bytes(b"PAR1")
     (tmp_path / "c.yaml").write_text(f"source: {{files: '{tmp_path}/in/*', id: POSITION_ID, promote: [DESK, QTY]}}\n"
                                      f"target: {{format: delta, path: '{tmp_path}/lake/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace}}\n")
-    code = load.main(["--config", str(tmp_path / "c.yaml"), "--summary", str(tmp_path / "s.json"), "-q"], out=open(tmp_path / "said.txt", "w"))
+    # the Python load path is --engine python (since e8a1614 auto hands every store, Delta included, to the Java loader)
+    code = load.main(["--engine", "python", "--config", str(tmp_path / "c.yaml"), "--summary", str(tmp_path / "s.json"), "-q"],
+                     out=open(tmp_path / "said.txt", "w"))
     s = json.loads((tmp_path / "s.json").read_text())
     assert code == 0, (tmp_path / "said.txt").read_text()
     assert s["rows"] == {"2026-10-27": 3}

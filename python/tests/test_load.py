@@ -115,3 +115,21 @@ def test_a_json_array_streams_its_elements_as_lines():
     with pytest.raises(inputs.InputError, match="text after the JSON array's closing"):
         list(inputs.json_array(io.StringIO('[{"a":1}] {"b":2}'), "f.json"))
     assert inputs.is_json_named("x.json.gz") and not inputs.is_json_named("x.jsonl")
+
+
+def test_the_start_barrier_waits_for_every_racing_writer(tmp_path, monkeypatch):
+    """The kit's start barrier (LAKE_FAULT_BARRIER, Java: LoadFaults): off without the variable; with it a writer signals and waits until
+    the named number of writers have signalled, so every writer of a race read the table before the first commit."""
+    import threading
+    monkeypatch.delenv("LAKE_FAULT_BARRIER", raising=False)
+    load.barrier()                                           # off: returns at once, writes nothing
+    folder = tmp_path / "barrier"
+    monkeypatch.setenv("LAKE_FAULT_BARRIER", f"{folder}|2")
+    done = []
+    t = threading.Thread(target=lambda: (load.barrier(), done.append(True)))
+    t.start()
+    t.join(1.0)
+    assert t.is_alive() and not done                         # one writer of two: it waits
+    (folder / "other-writer").write_text("here")
+    t.join(10)
+    assert done == [True] and len(list(folder.iterdir())) == 2

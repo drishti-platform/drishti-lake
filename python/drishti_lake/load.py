@@ -372,6 +372,7 @@ class Loader:
                 rep.commits[d.isoformat()] = {"skipped": "batch appended already", "files": 0, "rows": 0, "bytes": 0}
                 continue
             table = w.frame(d, list(by_date[day].values()), load_ids, sources, cfg.sort_by)
+            barrier()
             version = w.commit(d, table)
             rep.commits[d.isoformat()] = {"version": version, "nativeVersion": version, "rows": table.num_rows}
         rep.status = "partial" if rep.rejected > 0 else "ok"
@@ -419,6 +420,27 @@ class Loader:
                                "file, or give the date (--as-of, business-date)")
         if refused:
             raise LoadError("; ".join(refused) + " (nothing was written)")
+
+
+#: how long a racing writer waits at the start barrier for the others (the Java loader's LoadFaults.BARRIER_SECONDS)
+BARRIER_SECONDS = 90
+
+
+def barrier() -> None:
+    """The parity kit's start barrier of writers that race (the Java loader's ``LoadFaults``, a test hook, off unless
+    ``LAKE_FAULT_BARRIER=<folder>|<writers>`` is set): the date's rows ready and the table read, this writer signals by a file of its own in
+    the folder and waits until ``<writers>`` have signalled (at most ``BARRIER_SECONDS``: one that never arrives must not hang the others),
+    so every writer of a race began before the first commit."""
+    spec = os.environ.get("LAKE_FAULT_BARRIER", "").strip()
+    if not spec:
+        return
+    folder, writers = spec.rsplit("|", 1)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f"{os.getpid()}-python"), "w", encoding="utf-8") as f:
+        f.write("here")
+    end = time.monotonic() + BARRIER_SECONDS
+    while time.monotonic() < end and len(os.listdir(folder)) < int(writers):
+        time.sleep(0.02)
 
 
 def drop_guard(cfg, loading: dict) -> None:
