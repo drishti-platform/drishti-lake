@@ -34,12 +34,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.apache.iceberg.types.Types;
 import org.apache.parquet.conf.PlainParquetConfiguration;
 import org.apache.parquet.example.data.Group;
 import org.apache.parquet.example.data.simple.SimpleGroupFactory;
 import org.apache.parquet.hadoop.ParquetFileReader;
 import org.apache.parquet.hadoop.example.ExampleParquetWriter;
 import org.apache.parquet.hadoop.metadata.CompressionCodecName;
+import org.apache.parquet.schema.LogicalTypeAnnotation;
 import org.apache.parquet.schema.MessageType;
 import org.apache.parquet.schema.MessageTypeParser;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,8 @@ class LooseParquetTest {
 
     static final Path FIX = Path.of(System.getProperty("user.dir")).resolve("../../tck/fixtures/parquet").normalize();
     static final Path ICEBERG = Path.of(System.getProperty("user.dir")).resolve("src/test/resources/iceberg-fixtures");
+    /** The fields of the corpus (tck/fixtures/parquet + the Iceberg fixtures) whose Parquet type is TIMESTAMP(NANOS): Iceberg 1.12 gives them the v3 type. */
+    static final int REWRITTEN_FIELDS = 1;   // types.parquet ts_ns
 
     private final LakeRuntime runtime = LakeRuntime.fromProcess();
 
@@ -96,6 +100,52 @@ class LooseParquetTest {
         return shape(s.asStruct());
     }
 
+    /**
+     * Iceberg's own conversion of a nanosecond Parquet timestamp: up to 1.10 the microsecond type, from 1.12 the format-version 3 type
+     * ({@code timestamp_ns}, {@code timestamptz_ns}). The loose reader reads it as the microsecond type (its values cut, counted by
+     * {@code nanosecondsCut}), so the comparison takes Iceberg's answer in microseconds; every other type is left as Iceberg gives it.
+     * The leaf name of every field it rewrites is added to {@code rewritten} (the test checks each against the footer's annotation).
+     */
+    private static org.apache.iceberg.Schema micros(org.apache.iceberg.Schema s, List<String> rewritten) {
+        return new org.apache.iceberg.Schema(s.schemaId(), micros(s.asStruct(), "", rewritten).asStructType().fields(), s.identifierFieldIds());
+    }
+
+    private static org.apache.iceberg.types.Type micros(org.apache.iceberg.types.Type t, String name, List<String> rewritten) {
+        return switch (t.typeId()) {
+            case TIMESTAMP_NANO -> {
+                rewritten.add(name);
+                yield ((Types.TimestampNanoType) t).shouldAdjustToUTC() ? Types.TimestampType.withZone() : Types.TimestampType.withoutZone();
+            }
+            case STRUCT -> Types.StructType.of(t.asStructType().fields().stream()
+                    .map(f -> Types.NestedField.of(f.fieldId(), f.isOptional(), f.name(), micros(f.type(), f.name(), rewritten), f.doc())).toList());
+            case LIST -> {
+                Types.ListType l = t.asListType();
+                org.apache.iceberg.types.Type e = micros(l.elementType(), "element", rewritten);
+                yield l.isElementOptional() ? Types.ListType.ofOptional(l.elementId(), e) : Types.ListType.ofRequired(l.elementId(), e);
+            }
+            case MAP -> {
+                Types.MapType m = t.asMapType();
+                org.apache.iceberg.types.Type k = micros(m.keyType(), "key", rewritten);
+                org.apache.iceberg.types.Type v = micros(m.valueType(), "value", rewritten);
+                yield m.isValueOptional() ? Types.MapType.ofOptional(m.keyId(), m.valueId(), k, v) : Types.MapType.ofRequired(m.keyId(), m.valueId(), k, v);
+            }
+            default -> t;
+        };
+    }
+
+    /** The leaf names of the footer's columns annotated TIMESTAMP(NANOS), adjusted to UTC or not. */
+    private static List<String> nanosLeaves(MessageType m) {
+        List<String> out = new ArrayList<>();
+        for (org.apache.parquet.column.ColumnDescriptor c : m.getColumns()) {
+            if (c.getPrimitiveType().getLogicalTypeAnnotation() instanceof LogicalTypeAnnotation.TimestampLogicalTypeAnnotation ts
+                    && ts.getUnit() == LogicalTypeAnnotation.TimeUnit.NANOS) {
+                String[] path = c.getPath();
+                out.add(path[path.length - 1]);
+            }
+        }
+        return out;
+    }
+
     @Test
     void theSchemaIsWhatIcebergsOwnConversionGivesOfTheSameFooter() throws Exception {
         List<Path> files = new ArrayList<>();
@@ -108,6 +158,7 @@ class LooseParquetTest {
         assertThat(files.size()).isGreaterThan(100);
         List<String> refused = new ArrayList<>();
         int compared = 0;
+        int rewrittenFields = 0;
         for (Path f : files) {
             MessageType m = footer(f);
             Schema mine;
@@ -117,12 +168,19 @@ class LooseParquetTest {
                 refused.add(f.getFileName() + ": " + e.getMessage());
                 continue;
             }
-            org.apache.iceberg.Schema theirs = org.apache.iceberg.parquet.ParquetSchemaUtil.convert(m);
-            // the one deliberate difference: a FIXED(16) annotated UUID is a uuid here (the JSON rule writes it as text), Iceberg's conversion keeps fixed[16]
+            List<String> rewritten = new ArrayList<>();
+            org.apache.iceberg.Schema theirs = micros(org.apache.iceberg.parquet.ParquetSchemaUtil.convert(m), rewritten);
+            // every field micros rewrote is a TIMESTAMP(NANOS) column of this footer, and every such column was rewritten (leaf names, as multisets)
+            assertThat(rewritten).as(f + ": the fields micros rewrote").containsExactlyInAnyOrderElementsOf(nanosLeaves(m));
+            rewrittenFields += rewritten.size();
+            // the two deliberate differences: a FIXED(16) annotated UUID is a uuid here (the JSON rule writes it as text), Iceberg's conversion keeps
+            // fixed[16]; a nanosecond timestamp is cut to microseconds here (micros below)
             assertThat(shape(mine).replaceAll("(?<=[:<,])uuid(?=[>,])", "fixed[16]")).as(f.toString()).isEqualTo(shape(Bridge.schema(theirs)));
             compared++;
         }
         assertThat(compared).isGreaterThan(100);
+        // Iceberg 1.12 maps a nanosecond timestamp to its format-version 3 type: exactly this many fields over the corpus are taken back to microseconds
+        assertThat(rewrittenFields).as("fields micros rewrote over the corpus").isEqualTo(REWRITTEN_FIELDS);
         assertThat(refused).as("the files refused by design").hasSize(2);       // uint64.parquet and mixed-ids.parquet
         assertThat(refused.toString()).contains("uint64.parquet: Parquet column big is UINT64").contains("mixed-ids.parquet");
     }

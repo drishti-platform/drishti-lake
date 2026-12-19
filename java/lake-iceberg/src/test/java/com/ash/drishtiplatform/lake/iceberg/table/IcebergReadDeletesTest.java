@@ -67,7 +67,7 @@ class IcebergReadDeletesTest {
         PositionDeleteWriter<Record> pw = Parquet.writeDeletes(lib.io().newOutputFile(location + "/data/pos-delete.parquet"))
                 .forTable(lib).rowSchema(null).withSpec(lib.spec()).withPartition(file.partition()).overwrite().buildPositionWriter();
         try (pw) {
-            pw.write(PositionDelete.<Record>create().set(file.location(), 3L, null));       // A-003: the rows are written sorted by id
+            pw.write(PositionDelete.<Record>create().set(file.location(), 3L));       // A-003: the rows are written sorted by id
         }
         lib.newRowDelta().addDeletes(pw.toDeleteFile()).commit();
 

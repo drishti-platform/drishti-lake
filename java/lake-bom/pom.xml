@@ -30,7 +30,7 @@
     <!-- Third-party versions: those of the host at the freeze commit (Drishti main 9ce7c3170), so the moved code runs on what it was
          tested with (design section 6). -->
     <delta-kernel.version>4.5.0</delta-kernel.version>
-    <iceberg.version>1.10.1</iceberg.version>
+    <iceberg.version>1.12.0</iceberg.version>
     <parquet.version>1.18.2</parquet.version>
     <hadoop.version>3.5.0</hadoop.version>
     <awssdk.version>2.61.4</awssdk.version>
