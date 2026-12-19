@@ -4,7 +4,8 @@
 as lines whatever its container.
 
 A pattern is a file, a folder (its data files; ``recursive`` for subfolders) or a glob (``*``, ``?``, ``**``). Plain JSON Lines
-(``.jsonl``, ``.ndjson``, ``.json``), gzip (every member), zstd, a zip (its JSON Lines files loose, in name order, dated by the
+(``.jsonl``, ``.ndjson``, ``.json``), Parquet (``.parquet``: its lines come from the Java tool ``parquet to-jsonl``, one implementation of the
+row rule; ``LAKE_CLASSPATH`` names the Java tools), gzip (every member), zstd, a zip (its JSON Lines files loose, in name order, dated by the
 archive's name) and a tar (``<table>/<YYYY-MM-DD>/<file>.jsonl``, every member dated by its folder); both under the archive rule and
 its guards and caps (``archives``). A ``.json`` file or member whose text starts with ``[`` is a JSON array: its elements are the rows
 (``json_array``). Local files only: an object store's input is the Java loader's."""
@@ -15,13 +16,15 @@ import json
 import os
 import pathlib
 import re
+import subprocess
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from datetime import date
 
 from . import archives, filedate
 
-SUFFIXES = (".jsonl", ".ndjson", ".json", ".gz", ".zst", ".zip", ".tgz", ".tar")
+SUFFIXES = (".jsonl", ".ndjson", ".json", ".parquet", ".gz", ".zst", ".zip", ".tgz", ".tar")
 
 
 class InputError(Exception):
@@ -158,9 +161,39 @@ def lines(f: InputFile):
             t.close()
             if outer is not None:
                 outer.close()
+    elif f.name.lower().endswith(".parquet"):
+        yield from _parquet_lines(f.path, f.name)
     else:
         with open(f.path, "rb") as raw:
             yield from _rows(archives.decompressed(raw, f.name), f.name)
+
+
+def _parquet_lines(path: str, name: str):
+    """A Parquet file's rows as JSON Lines, streamed from the Java tool ``parquet to-jsonl`` (its standard output, a line at a time: never the
+    whole file in memory). The row rule has one implementation, the Java one (``java.py``); a refusal is the tool's words."""
+    from . import java
+    try:
+        cmd = java.command("parquet", ["to-jsonl", path, "-"])
+    except java.JavaError as e:
+        raise InputError(f"{name}: a Parquet input is read by the Java tools, which cannot be reached: {e}") from None
+    with tempfile.TemporaryFile() as words:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=words)
+        done = False
+        try:
+            for raw in p.stdout:
+                s = raw.decode("utf-8", errors="replace").rstrip("\n").rstrip("\r")
+                if s.strip():
+                    yield s
+            done = True
+        finally:
+            p.stdout.close()
+            if not done:
+                p.kill()
+            code = p.wait()
+        if code != 0:
+            words.seek(0)
+            said = [l for l in words.read().decode("utf-8", errors="replace").splitlines() if l.startswith("parquet: ")]
+            raise InputError((said[-1][len("parquet: "):] if said else f"{name}: the Java tool parquet to-jsonl failed ({code})"))
 
 
 def is_json_named(name: str) -> bool:

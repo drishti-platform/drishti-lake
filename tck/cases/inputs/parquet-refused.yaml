@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# from: ParquetInputTest and tck/fixtures/parquet: a UINT64 column has no signed 64-bit number: the file is refused by name before a row is read, in the
+# loader's words, and nothing is loaded; a file with some field ids and some without is refused too
+inputs:
+  a/u.2026-10-27.parquet: {fixture: parquet/uint64.parquet}
+  b/m.2026-10-27.parquet: {fixture: parquet/mixed-ids.parquet}
+configs:
+  main: |
+    source: {files: '${in}/a/*', id: id}
+    target: {format: ${store}, path: '${lake}/risk/refused', domain: risk, kind: refused}
+  mixed: |
+    source: {files: '${in}/b/*', id: id}
+    target: {format: ${store}, path: '${lake}/risk/refused', domain: risk, kind: refused}
+tables: []
+steps:
+  - load: {config: main, error: true}
+  - load: {config: mixed, error: true}

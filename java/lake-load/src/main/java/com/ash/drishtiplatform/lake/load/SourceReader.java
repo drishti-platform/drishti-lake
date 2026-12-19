@@ -51,9 +51,12 @@ final class SourceReader {
     private final int chunkBytes;
     private final int maxKb;
     private final int blockBytes;
+    private final ParquetStats parquet;
 
-    SourceReader(FileAccess io, BlockingQueue<Chunk> queue, Semaphore budgetKb, int maxKb, Meter read, Meter decompress, int chunkBytes, int blockBytes) {
+    SourceReader(FileAccess io, BlockingQueue<Chunk> queue, Semaphore budgetKb, int maxKb, Meter read, Meter decompress, int chunkBytes, int blockBytes,
+            ParquetStats parquet) {
         this.blockBytes = blockBytes;
+        this.parquet = parquet;
         this.io = io;
         this.maxKb = maxKb;
         this.queue = queue;
@@ -65,6 +68,15 @@ final class SourceReader {
 
     /** Reads one split to its end; returns its chunk count. */
     int read(Split s) throws IOException, InterruptedException {
+        if (s.file().compression() == Compression.PARQUET) {
+            long t0 = System.nanoTime();
+            read.bytesIn.add(s.file().size());                  // the file's bytes, as a gzip file's are counted
+            try (InputStream in = ParquetLines.open(io, Inputs.uri(s.file().path()), s.file().size(), parquet)) {
+                return chunks(s, in, null, Long.MAX_VALUE, false, 0);
+            } finally {
+                read.busy(t0);
+            }
+        }
         String path = io.resolve(Inputs.uri(s.file().path()));
         try (RangeReader r = io.storage(path).open(path, s.file().size())) {
             boolean plain = s.file().compression() == Compression.NONE;
@@ -74,6 +86,7 @@ final class SourceReader {
                 case NONE -> raw;
                 case GZIP -> new GzipMembers(raw, blockBytes);
                 case ZSTD -> new com.github.luben.zstd.ZstdInputStream(raw);
+                case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
             });
             try (in) {
                 return chunks(s, in, raw, plain ? s.end() : Long.MAX_VALUE, plain && s.start() > 0, from);

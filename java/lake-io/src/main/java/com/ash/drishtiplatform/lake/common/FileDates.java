@@ -55,11 +55,11 @@ public final class FileDates {
     /** A tar archive's layout: table → date → member names (name order), the problems (any refuses the archive), the litter ignored. */
     public record Layout(Map<String, Map<LocalDate, List<String>>> tables, List<String> errors, List<String> ignored) {}
 
-    static final List<String> FORMATS = List.of("jsonl", "ndjson", "json");
+    static final List<String> FORMATS = List.of("jsonl", "ndjson", "json", "parquet");
     static final List<String> COMPRESSIONS = List.of("gz", "zip", "zst");
     static final List<String> TAR_SUFFIXES = List.of(".tar.gz", ".tar.zip", ".tgz", ".tar");
     static final List<String> SHAPES = List.of("F", "FC", "C");
-    static final String EXTENSIONS_TEXT = "(.jsonl, .ndjson, .json, .gz, .zip, .zst; an archive .tar, .tgz, .tar.gz, .tar.zip)";
+    static final String EXTENSIONS_TEXT = "(.jsonl, .ndjson, .json, .parquet, .gz, .zip, .zst; an archive .tar, .tgz, .tar.gz, .tar.zip)";
     static final List<String> LITTER = List.of("__MACOSX", "Thumbs.db");
     static final int FIRST_YEAR = 1900;
     private static final Pattern DATEISH = Pattern.compile("^(\\d{8}|\\d{4}-\\d{2}-\\d{2})$");
@@ -270,7 +270,7 @@ public final class FileDates {
         String low = name.toLowerCase(Locale.ROOT);
         String shortName = name;
         for (String e : List.of(".tar.gz", ".tar.zip", ".jsonl.gz", ".jsonl.zip", ".jsonl.zst", ".ndjson.gz", ".ndjson.zst", ".json.gz", ".tgz", ".tar",
-                ".jsonl", ".ndjson", ".json", ".gz", ".zip", ".zst")) {
+                ".jsonl", ".ndjson", ".json", ".parquet", ".gz", ".zip", ".zst")) {
             if (low.endsWith(e) && name.length() > e.length()) {
                 shortName = name.substring(0, name.length() - e.length());
                 break;

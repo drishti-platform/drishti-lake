@@ -82,6 +82,8 @@ final class LoadReport {
     final List<ObjectNode> fileDates = new ArrayList<>();
     long otherDateRows;
     final List<String> dateNotes = new ArrayList<>();
+    /** What the load's Parquet inputs cost in fidelity (told in the summary only when there are such inputs). */
+    final ParquetStats parquet = new ParquetStats();
     /** Each load id of the run and its data file (the {@code _load_id} of every row the file gave; undo removes a load's rows by it). */
     final Map<String, String> loads = new LinkedHashMap<>();
     /** Files with no document: ignored, nothing written for them. */
@@ -420,6 +422,9 @@ final class LoadReport {
         s.set("fileDates", JSON.valueToTree(fileDates));
         s.put("otherDateRows", otherDateRows);
         s.set("dateNotes", JSON.valueToTree(dateNotes));
+        if (parquet.any()) {
+            parquet.json(s.putObject("parquet"));
+        }
         s.set("emptyFiles", JSON.valueToTree(emptyFiles));
         s.set("loads", JSON.valueToTree(loads));
         s.put("sampleId", sampleId).put("sampleDate", sampleDate);

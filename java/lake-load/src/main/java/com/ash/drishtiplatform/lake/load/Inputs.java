@@ -42,8 +42,11 @@ import java.util.stream.Stream;
  */
 final class Inputs {
 
-    /** How a file is compressed (read from its first bytes, as lake build does). */
-    enum Compression { NONE, GZIP, ZSTD }
+    /**
+     * How a file is compressed (read from its first bytes, as lake build does). PARQUET is not a compression: a file named {@code *.parquet}, read as
+     * JSON Lines through {@link ParquetLines} (the loader's one input rule, whatever the file's origin).
+     */
+    enum Compression { NONE, GZIP, ZSTD, PARQUET }
 
     /**
      * One input file; an archive's member has {@code member} and {@code plan} (its archive's), its path {@code <archive>!/<member>},
@@ -70,8 +73,8 @@ final class Inputs {
     /** A part of a file one reader reads: bytes {@code [start, end)} of it ({@code index} counts from 0 within the file). */
     record Split(int id, InputFile file, long start, long end, int index, int of) {}
 
-    /** The suffixes a folder is read for (lake build's, .zst, and the archives: .zip, .tgz, .tar; .tar.gz is a .gz). */
-    static final List<String> SUFFIXES = List.of(".jsonl", ".ndjson", ".json", ".gz", ".zst", ".zip", ".tgz", ".tar");
+    /** The suffixes a folder is read for (lake build's, .parquet, .zst, and the archives: .zip, .tgz, .tar; .tar.gz is a .gz). */
+    static final List<String> SUFFIXES = List.of(".jsonl", ".ndjson", ".json", ".parquet", ".gz", ".zst", ".zip", ".tgz", ".tar");
 
     private Inputs() {}
 
@@ -242,6 +245,9 @@ final class Inputs {
 
     /** gzip ({@code 1f 8b}) or zstd ({@code 28 b5 2f fd}) by the first bytes, else plain. */
     private static Compression compression(String path, FileAccess io) throws IOException {
+        if (name(path).toLowerCase(Locale.ROOT).endsWith(".parquet")) {
+            return Compression.PARQUET;                    // a Parquet file by its name; a file that is not one is refused by ParquetLines, in words
+        }
         String p = io.resolve(LocalPaths.isLocal(path) ? LocalPaths.toUri(path, LocalPaths.WINDOWS) : path);
         try (RangeReader r = io.storage(p).open(p, -1)) {
             if (r.length() < 4) {

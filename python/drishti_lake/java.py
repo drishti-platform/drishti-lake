@@ -6,10 +6,12 @@ class path, or one runnable jar), the Java binary ``LAKE_JAVA`` (else ``$JAVA_HO
 
 The tools: ``undo`` (LakeUndo), ``retention`` (LakeRetention: delete dates, keep days or rows),
 ``check`` (LakeCheck), ``maintain`` (LakeMaintain: one table's upkeep on every store: keep-days under the drop guard, row retention, relayout,
-compaction, checkpoint, vacuum), ``lakes`` (LakesCli: a lake file's model).
+compaction, checkpoint, vacuum), ``lakes`` (LakesCli: a lake file's model), ``parquet`` (ParquetTool: ``to-jsonl`` a Parquet file as JSON Lines,
+``to-parquet`` JSON Lines as a Parquet file, ``columns``; the Python load path reads a ``.parquet`` input through it).
 Each runs with the arguments given and prints what the Java tool prints; its exit code is the tool's."""
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import shutil
@@ -18,7 +20,8 @@ import sys
 
 TOOLS = {"undo": "com.ash.drishtiplatform.lake.load.LakeUndo", "retention": "com.ash.drishtiplatform.lake.load.LakeRetention",
          "check": "com.ash.drishtiplatform.lake.load.LakeCheck", "maintain": "com.ash.drishtiplatform.lake.load.LakeMaintain",
-         "lakes": "com.ash.drishtiplatform.lake.config.LakesCli"}
+         "lakes": "com.ash.drishtiplatform.lake.config.LakesCli",
+         "parquet": "com.ash.drishtiplatform.lake.load.ParquetTool"}
 
 
 class JavaError(Exception):
@@ -60,10 +63,13 @@ def run(tool: str, args: list[str], out=None, env=None) -> int:
     except JavaError as e:
         print(f"lake {tool}: {e}", file=out)
         return 2
-    p = subprocess.run(cmd, stdout=subprocess.PIPE, env=env if env is not None else None)
-    out.write(p.stdout.decode("utf-8", errors="replace"))
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, env=env if env is not None else None)
+    text = codecs.getincrementaldecoder("utf-8")(errors="replace")      # streamed: a tool's output (parquet to-jsonl) is never held whole
+    for chunk in iter(lambda: p.stdout.read(1 << 16), b""):
+        out.write(text.decode(chunk))
+    out.write(text.decode(b"", final=True))
     out.flush()
-    return p.returncode
+    return p.wait()
 
 
 def lake_table(lake: str, kind: str, domain: str | None = None, table: str | None = None, lakes_dir: str | None = None, env=None,

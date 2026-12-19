@@ -113,26 +113,7 @@ final class IcebergForeign implements ForeignSource {
     }
 
     static ShapeField field(String name, Type t) {
-        return switch (t) {
-            case Type.Primitive p -> new ShapeField(name, switch (p.id()) {
-                case BOOLEAN -> ShapeField.Kind.BOOLEAN;
-                case INT -> ShapeField.Kind.INT;
-                case LONG -> ShapeField.Kind.LONG;
-                case FLOAT -> ShapeField.Kind.FLOAT;
-                case DOUBLE -> ShapeField.Kind.DOUBLE;
-                case DECIMAL -> ShapeField.Kind.DECIMAL;
-                case DATE -> ShapeField.Kind.DATE;
-                case TIME -> ShapeField.Kind.TIME;
-                case TIMESTAMP -> ShapeField.Kind.TIMESTAMP;
-                case TIMESTAMPTZ -> ShapeField.Kind.TIMESTAMPTZ;
-                case UUID -> ShapeField.Kind.UUID;
-                case FIXED, BINARY -> ShapeField.Kind.BINARY;
-                default -> ShapeField.Kind.STRING;
-            }, p.scale(), List.of());
-            case Type.Struct s -> new ShapeField(name, ShapeField.Kind.STRUCT, 0, s.fields().stream().map(f -> field(f.name(), f.type())).toList());
-            case Type.ListType l -> new ShapeField(name, ShapeField.Kind.LIST, 0, List.of(field("element", l.element())));
-            case Type.MapType m -> new ShapeField(name, ShapeField.Kind.MAP, 0, List.of(field("key", m.key()), field("value", m.value())));
-        };
+        return IcebergColumns.shape(name, t);
     }
 
     /** One snapshot. */

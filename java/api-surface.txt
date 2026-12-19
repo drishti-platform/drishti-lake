@@ -67,6 +67,8 @@ class public final class com.ash.drishtiplatform.lake.load.LakeMaintain
 class public final class com.ash.drishtiplatform.lake.load.LakeRetention
 class public final class com.ash.drishtiplatform.lake.load.LakeStorage implements java.lang.AutoCloseable
 class public final class com.ash.drishtiplatform.lake.load.LakeUndo
+class public final class com.ash.drishtiplatform.lake.load.ParquetFiles
+class public final class com.ash.drishtiplatform.lake.load.ParquetTool
 class public final class com.ash.drishtiplatform.lake.load.RowFeed implements java.lang.AutoCloseable
 class public final class com.ash.drishtiplatform.lake.load.Stores
 class public final class com.ash.drishtiplatform.lake.load.TableDateRows
@@ -145,6 +147,7 @@ class public static final record com.ash.drishtiplatform.lake.load.FileRows$Coun
 class public static final record com.ash.drishtiplatform.lake.load.LakeCheck$Finding
 class public static final record com.ash.drishtiplatform.lake.load.LakeMaintain$Steps
 class public static final record com.ash.drishtiplatform.lake.load.LakeUndo$Done
+class public static final record com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions
 class public static final record com.ash.drishtiplatform.lake.load.RowFeed$Tag
 class public static final record com.ash.drishtiplatform.lake.load.TableDateRows$Counts
 class public static final record com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Compaction
@@ -915,6 +918,20 @@ com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public java.lang.String com.a
 com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public long com.ash.drishtiplatform.lake.load.LakeUndo$Done.removed()
 com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public long com.ash.drishtiplatform.lake.load.LakeUndo$Done.restored()
 com.ash.drishtiplatform.lake.load.LakeUndo$Done :: public long com.ash.drishtiplatform.lake.load.LakeUndo$Done.version()
+com.ash.drishtiplatform.lake.load.ParquetFiles :: public static com.ash.drishtiplatform.lake.spi.Columns com.ash.drishtiplatform.lake.load.ParquetFiles.columns(com.ash.drishtiplatform.lake.iceberg.io.FileAccess,java.lang.String) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ParquetFiles :: public static java.io.InputStream com.ash.drishtiplatform.lake.load.ParquetFiles.lines(com.ash.drishtiplatform.lake.iceberg.io.FileAccess,java.lang.String) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ParquetFiles :: public static long com.ash.drishtiplatform.lake.load.ParquetFiles.rows(com.ash.drishtiplatform.lake.iceberg.io.FileAccess,java.lang.String) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ParquetFiles :: public static long com.ash.drishtiplatform.lake.load.ParquetFiles.write(com.ash.drishtiplatform.lake.iceberg.io.FileAccess,java.lang.String,java.nio.file.Path,com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions(java.lang.String,int,int)
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public final boolean com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public final int com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.hashCode()
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public final java.lang.String com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.toString()
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public int com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.rowGroupMb()
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public int com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.sample()
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public java.lang.String com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.codec()
+com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions :: public static com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions.defaults()
+com.ash.drishtiplatform.lake.load.ParquetTool :: public static int com.ash.drishtiplatform.lake.load.ParquetTool.run(com.ash.drishtiplatform.lake.LakeRuntime,java.lang.String[],java.io.PrintStream,java.io.PrintStream)
+com.ash.drishtiplatform.lake.load.ParquetTool :: public static void com.ash.drishtiplatform.lake.load.ParquetTool.main(java.lang.String[])
 com.ash.drishtiplatform.lake.load.RowFeed :: public com.ash.drishtiplatform.lake.load.RowFeed$Tag com.ash.drishtiplatform.lake.load.RowFeed.tag()
 com.ash.drishtiplatform.lake.load.RowFeed :: public java.lang.String com.ash.drishtiplatform.lake.load.RowFeed.label()
 com.ash.drishtiplatform.lake.load.RowFeed :: public java.lang.String com.ash.drishtiplatform.lake.load.RowFeed.next() throws java.io.IOException

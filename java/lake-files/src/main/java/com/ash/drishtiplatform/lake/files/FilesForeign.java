@@ -32,14 +32,12 @@ import java.nio.charset.StandardCharsets;
 import com.ash.drishtiplatform.lake.spi.FileEntry;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -52,7 +50,6 @@ import java.util.zip.GZIPInputStream;
 final class FilesForeign implements ForeignSource {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final int SAMPLE = 1000;
 
     private final Place dir;
@@ -130,57 +127,6 @@ final class FilesForeign implements ForeignSource {
         }
     }
 
-    /** A value's field: its kind from the value (text that is a date or an instant with a zone is one). */
-    static ShapeField infer(String name, JsonNode v) {
-        if (v.isObject()) {
-            List<ShapeField> children = new ArrayList<>();
-            v.fields().forEachRemaining(e -> children.add(infer(e.getKey(), e.getValue())));
-            return new ShapeField(name, ShapeField.Kind.STRUCT, 0, children);
-        }
-        if (v.isArray()) {
-            for (JsonNode e : v) {
-                if (!e.isNull()) {
-                    return new ShapeField(name, ShapeField.Kind.LIST, 0, List.of(infer("element", e)));
-                }
-            }
-            return new ShapeField(name, ShapeField.Kind.LIST, 0, List.of(ShapeField.of("element", ShapeField.Kind.STRING)));
-        }
-        if (v.isBoolean()) {
-            return ShapeField.of(name, ShapeField.Kind.BOOLEAN);
-        }
-        if (v.isIntegralNumber()) {
-            return ShapeField.of(name, ShapeField.Kind.LONG);
-        }
-        if (v.isNumber()) {
-            return ShapeField.of(name, ShapeField.Kind.DOUBLE);
-        }
-        String t = v.asText();
-        if (DATE.matcher(t).matches() && date(t) != null) {
-            return ShapeField.of(name, ShapeField.Kind.DATE);
-        }
-        if (t.length() > 10 && t.charAt(10) == 'T' && instant(t) != null) {
-            return ShapeField.of(name, ShapeField.Kind.TIMESTAMPTZ);
-        }
-        return ShapeField.of(name, ShapeField.Kind.STRING);
-    }
-
-    private static Integer date(String t) {
-        try {
-            return (int) LocalDate.parse(t).toEpochDay();
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
-    private static Long instant(String t) {
-        try {
-            Instant i = OffsetDateTime.parse(t).toInstant();
-            return Math.multiplyExact(i.getEpochSecond(), 1_000_000L) + i.getNano() / 1000;
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
     /** A JSON value in the shape rule's form, as {@code f} says where it fits, else by its own type. */
     static Object value(ShapeField f, JsonNode v) {
         if (v == null || v.isNull() || v.isMissingNode()) {
@@ -218,11 +164,11 @@ final class FilesForeign implements ForeignSource {
         }
         String t = v.asText();
         if (f != null && f.kind() == ShapeField.Kind.DATE) {
-            Integer d = DATE.matcher(t).matches() ? date(t) : null;
+            Integer d = JsonShapes.DATE.matcher(t).matches() ? JsonShapes.date(t) : null;
             return d != null ? d : t;
         }
         if (f != null && f.kind() == ShapeField.Kind.TIMESTAMPTZ) {
-            Long m = instant(t);
+            Long m = JsonShapes.instant(t);
             return m != null ? m : t;
         }
         return t;
@@ -250,7 +196,7 @@ final class FilesForeign implements ForeignSource {
                         ShapeField had = seen.get(e.getKey());
                         if (had == null || had.kind() == ShapeField.Kind.STRING && e.getValue().isNull() == false && hadOnlyNulls(had)) {
                             if (!e.getValue().isNull()) {
-                                seen.put(e.getKey(), infer(e.getKey(), e.getValue()));
+                                seen.put(e.getKey(), JsonShapes.infer(e.getKey(), e.getValue()));
                             } else if (had == null) {
                                 seen.put(e.getKey(), new ShapeField(e.getKey(), ShapeField.Kind.STRING, -1, List.of()));
                             }

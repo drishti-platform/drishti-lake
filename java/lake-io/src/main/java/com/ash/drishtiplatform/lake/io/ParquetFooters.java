@@ -30,8 +30,8 @@ import org.apache.parquet.io.SeekableInputStream;
 /**
  * The footer cache shared by both lake engines, and the Hadoop-free read options they open files with.
  *
- * <p>A lake's data file never changes once written (a rewrite is a new file), so its footer is read once, not on every
- * single-entity read; a file of many row groups has a large footer (hundreds of KB to parse). Keyed by path and length;
+ * <p>A lake's data file never changes once written (a rewrite is a new file), but a loose file may, so its footer is read once, not on every
+ * single-entity read; a file of many row groups has a large footer (hundreds of KB to parse). Keyed by path, length and modification time (a file rewritten in place, even to the same length, is read again; an input that cannot be stamped, such as an Iceberg table's own immutable data file, is keyed by path and length);
  * weighed in bytes (2.9.9): a parsed footer holds about 700 bytes a column chunk (its statistics, encodings and offsets) and
  * 1 KB of its own, so a lake of 34 columns costs about 23 KB a row group (measured at 1,000,000 positions: 385 MB for 16,487 row
  * groups when the cache was weighed by row groups). At most {@code -Dlake.parquet.footer-cache-mb} (default 64) are kept,
@@ -87,7 +87,7 @@ public final class ParquetFooters {
     /** The footer of {@code in}, from the cache or read through {@code stream} (which stays open). */
     public ParquetMetadata footer(String path, long length, InputFile in, SeekableInputStream stream, ParquetReadOptions options)
             throws IOException {
-        String key = path + "|" + length;
+        String key = path + "|" + length + "|" + (in instanceof ParquetInput.Stamped s ? s.stamp() : "");
         ParquetMetadata footer = footers.getIfPresent(key);
         if (footer == null) {
             footer = ParquetFileReader.readFooter(in, options, stream);

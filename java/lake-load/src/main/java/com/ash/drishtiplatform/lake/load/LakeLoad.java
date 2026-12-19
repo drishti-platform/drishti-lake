@@ -340,6 +340,7 @@ public final class LakeLoad {
             out.println("  business date " + f.path("date").asText() + " from the name of " + f.path("file").asText());
         }
         s.path("dateNotes").forEach(n -> out.println("  " + n.asText()));
+        s.path("parquet").path("notes").forEach(n -> out.println("  Parquet: " + n.asText()));
         var tp = s.path("throughput");
         tp.fields().forEachRemaining(e -> {
             if (e.getValue().isObject()) {

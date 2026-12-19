@@ -46,6 +46,12 @@ final class Converters {
 
     private Converters() {}
 
+    /**
+     * Where the reader running on this thread counts nanosecond timestamps and times cut to microseconds (set by a loose Parquet file's reader around
+     * each row it reads; null for every other reader: nothing is counted).
+     */
+    static final ThreadLocal<long[]> NANOS_CUT = new ThreadLocal<>();
+
     /** Where a converted value goes: a slot of a struct, an element of a list, a key or value of a map. */
     interface Sink {
         void set(Object value);
@@ -290,6 +296,7 @@ final class Converters {
         private final String path;
         private final long timeFactor;            // multiply (positive) or divide (negative) to get microseconds
         private final int fileScale;
+        private final boolean unsigned32;          // a UINT_32: the INT32's bits are an unsigned number
 
         Leaf(PrimitiveType file, Type.Primitive expected, String path, Sink sink) {
             this.expected = expected;
@@ -305,6 +312,8 @@ final class Converters {
                 factor = 1000;                         // TIME(MILLIS) in an INT32
             }
             this.timeFactor = factor;
+            this.unsigned32 = file.getPrimitiveTypeName() == PrimitiveType.PrimitiveTypeName.INT32
+                    && a instanceof LogicalTypeAnnotation.IntLogicalTypeAnnotation i && !i.isSigned() && i.getBitWidth() == 32;
             this.fileScale = a instanceof LogicalTypeAnnotation.DecimalLogicalTypeAnnotation d ? d.getScale() : expected.scale();
         }
 
@@ -317,6 +326,12 @@ final class Converters {
         }
 
         private long micros(long v) {
+            if (timeFactor < 0 && Math.floorMod(v, -timeFactor) != 0) {
+                long[] cut = NANOS_CUT.get();
+                if (cut != null) {
+                    cut[0]++;
+                }
+            }
             return timeFactor >= 1 ? v * timeFactor : Math.floorDiv(v, -timeFactor);
         }
 
@@ -333,7 +348,7 @@ final class Converters {
         @Override
         public void addInt(int value) {
             sink.set(switch (expected.id()) {
-                case LONG -> (long) value;
+                case LONG -> unsigned32 ? Integer.toUnsignedLong(value) : (long) value;
                 case DECIMAL -> decimal(BigInteger.valueOf(value));
                 case TIME, TIMESTAMP, TIMESTAMPTZ -> micros(value);
                 case DOUBLE -> (double) value;

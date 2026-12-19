@@ -59,6 +59,15 @@ public final class FileRows {
     public static Counted count(com.ash.drishtiplatform.lake.LakeRuntime runtime, Path file, LongConsumer progress) throws IOException {
         Map<String, Long> per = new TreeMap<>();
         long[] total = {0};
+        if (file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".parquet")) {         // the footer says: no line is walked
+            try (FileAccess io = access(runtime)) {
+                long n = ParquetFiles.rows(io, Inputs.uri(file.toAbsolutePath().toString()));
+                if (progress != null) {
+                    progress.accept(n);
+                }
+                return new Counted(n, Map.of(SINGLE, n));
+            }
+        }
         each(runtime, file, null, (dataset, in) -> {
             long n = countLines(in, total, progress);
             per.merge(dataset, n, Long::sum);
@@ -74,7 +83,7 @@ public final class FileRows {
         Map<String, List<String>> out = new LinkedHashMap<>();
         if (!Archives.isArchive(file.getFileName().toString())) {
             List<String> lines = new ArrayList<>();
-            try (InputStream in = plain(file)) {
+            try (InputStream in = plain(runtime, file)) {
                 take(in, lines, limit);
             }
             out.put(SINGLE, lines);
@@ -110,7 +119,7 @@ public final class FileRows {
 
     private static void each(com.ash.drishtiplatform.lake.LakeRuntime runtime, Path file, Object unused, Sink sink) throws IOException {
         if (!Archives.isArchive(file.getFileName().toString())) {
-            try (InputStream in = plain(file)) {
+            try (InputStream in = plain(runtime, file)) {
                 sink.accept(SINGLE, in);
             }
             return;
@@ -130,7 +139,10 @@ public final class FileRows {
     }
 
     /** A file that is not an archive, decompressed by what its first bytes say. */
-    private static InputStream plain(Path file) throws IOException {
+    static InputStream plain(com.ash.drishtiplatform.lake.LakeRuntime runtime, Path file) throws IOException {
+        if (file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".parquet")) {
+            return parquetLines(runtime, file);
+        }
         InputStream raw = new BufferedInputStream(Files.newInputStream(file), BLOCK);
         raw.mark(4);
         byte[] m = raw.readNBytes(4);
@@ -142,6 +154,27 @@ public final class FileRows {
             return new com.github.luben.zstd.ZstdInputStream(raw);
         }
         return raw;
+    }
+
+    /** A Parquet file as the JSON Lines the loader reads it as ({@link ParquetLines}); closing the stream closes the file. */
+    private static InputStream parquetLines(com.ash.drishtiplatform.lake.LakeRuntime runtime, Path file) throws IOException {
+        FileAccess io = access(runtime);
+        try {
+            InputStream in = ParquetLines.open(io, Inputs.uri(file.toAbsolutePath().toString()), Files.size(file), null);
+            return new java.io.FilterInputStream(in) {
+                @Override
+                public void close() throws IOException {
+                    try {
+                        super.close();
+                    } finally {
+                        io.close();
+                    }
+                }
+            };
+        } catch (IOException | RuntimeException e) {
+            io.close();
+            throw e;
+        }
     }
 
     private static void take(InputStream in, List<String> lines, int limit) throws IOException {

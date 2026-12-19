@@ -6,7 +6,7 @@
     python3 tools/tck/tck.py --out results.jsonl                      # this repository (built here: ./mvnw package first)
     python3 tools/tck/tck.py --classpath-file CP --runner R.java --out ref.jsonl   # the bridge (tools/split/make_reference.py)
 
-A case (tck/cases/<area>/<name>.yaml) names its stores, its input files (text, or the deterministic `pv` generator), the loader's
+A case (tck/cases/<area>/<name>.yaml) names its stores, its input files (text, the deterministic `pv` generator, or `fixture: <path under tck/fixtures>`), the loader's
 configuration (with ${lake} and ${in}), its steps (load, undo, retention with their arguments) and the tables to read back. Each case
 runs once per store in a fresh folder; the result has no time, id, path or size in it, so two runs compare byte for byte
 (tools/split/compare_results.py)."""
@@ -57,6 +57,9 @@ def content(spec):
 def write_input(work, name, spec):
     p = work / name
     p.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(spec, dict) and "fixture" in spec:                 # a file of tck/fixtures, copied as it is (a Parquet file, which no text spec can make)
+        shutil.copyfile(ROOT / "tck" / "fixtures" / spec["fixture"], p)
+        return
     if isinstance(spec, dict) and ("tar" in spec or "zip" in spec):
         members = spec.get("tar") or spec.get("zip")
         if "tar" in spec:

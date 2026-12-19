@@ -269,6 +269,8 @@ final class Loader {
     /** Typical expansion of compressed JSON Lines (gzip about 6 to 1 for documents with long number lists; zstd a little more). */
     static final double GZIP_RATIO = 6;
     static final double ZSTD_RATIO = 8;
+    /** A Parquet file as JSON Lines: its typical size against the compressed file (zstd columns, dictionaries). */
+    static final double PARQUET_RATIO = 8;
 
     /**
      * The spill estimate: the input's uncompressed size (compressed files by their typical ratio), less what the sort buffers hold,
@@ -281,6 +283,7 @@ final class Loader {
             plain += f.size() * switch (f.compression()) {
                 case GZIP -> GZIP_RATIO;
                 case ZSTD -> ZSTD_RATIO;
+                case PARQUET -> PARQUET_RATIO;
                 case NONE -> 1;
             };
         }
@@ -318,7 +321,7 @@ final class Loader {
         report.live(docs, rejected, read);
         int chunk = (int) Math.min(SourceReader.CHUNK, Math.max(64 * 1024, queueBytes / 4 / (readers + par.parsers())));
         int block = (int) Math.min(8 << 20, Math.max(64 * 1024, queueBytes / 4 / readers));
-        SourceReader reader = new SourceReader(io, queue, budget, maxKb, read, decompress, chunk, block);
+        SourceReader reader = new SourceReader(io, queue, budget, maxKb, read, decompress, chunk, block, report.parquet);
         long perParser = Math.max(256 << 10, mem.sortBytes() / par.parsers());
         ExecutorService parsePool = Executors.newFixedThreadPool(par.parsers(), named("lakeload-parse"));
         ExecutorService readPool = Executors.newFixedThreadPool(readers, named("lakeload-read"));

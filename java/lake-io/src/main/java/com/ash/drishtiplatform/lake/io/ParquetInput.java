@@ -44,7 +44,13 @@ public final class ParquetInput {
         return new Output(storage, path);
     }
 
-    private static final class File implements InputFile {
+    /** An input that can say which write of its file it reads: the footer cache keys on it, so a file rewritten in place is read again. */
+    public interface Stamped {
+        /** The file's modification time (the storage's own status), as text; it moves when the file is rewritten. */
+        String stamp() throws IOException;
+    }
+
+    private static final class File implements InputFile, Stamped {
         private final Storage storage;
         private final String path;
         private final long knownLength;
@@ -63,6 +69,11 @@ public final class ParquetInput {
             try (RangeReader r = storage.open(path, -1)) {
                 return r.length();
             }
+        }
+
+        @Override
+        public String stamp() throws IOException {
+            return Long.toString(storage.status(path).modified());
         }
 
         @Override
