@@ -248,7 +248,7 @@ class IcebergSpecInteropTest {
         PositionDeleteWriter<Record> pw = Parquet.writeDeletes(t.io().newOutputFile(t.locationProvider().newDataLocation(spec, ab, "pos.parquet")))
                 .forTable(t).rowSchema(null).withSpec(spec).withPartition(ab).overwrite().buildPositionWriter();
         try (pw) {
-            pw.write(PositionDelete.<Record>create().set(files.get("a/b").location(), 1L, null));
+            pw.write(PositionDelete.<Record>create().set(files.get("a/b").location(), 1L));
         }
         // equality delete: id 2 in the null partition only (the text "null" partition beside it keeps its id 2, and so does "..")
         PartitionKey dots = new PartitionKey(spec, SCHEMA);

@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.apache.iceberg.types.Types;
 import org.apache.parquet.conf.PlainParquetConfiguration;
 import org.apache.parquet.example.data.Group;
 import org.apache.parquet.example.data.simple.SimpleGroupFactory;
@@ -96,6 +97,34 @@ class LooseParquetTest {
         return shape(s.asStruct());
     }
 
+    /**
+     * Iceberg's own conversion of a nanosecond Parquet timestamp: up to 1.10 the microsecond type, from 1.12 the format-version 3 type
+     * ({@code timestamp_ns}, {@code timestamptz_ns}). The loose reader reads it as the microsecond type (its values cut, counted by
+     * {@code nanosecondsCut}), so the comparison takes Iceberg's answer in microseconds; every other type is left as Iceberg gives it.
+     */
+    private static org.apache.iceberg.Schema micros(org.apache.iceberg.Schema s) {
+        return new org.apache.iceberg.Schema(s.schemaId(), micros(s.asStruct()).asStructType().fields(), s.identifierFieldIds());
+    }
+
+    private static org.apache.iceberg.types.Type micros(org.apache.iceberg.types.Type t) {
+        return switch (t.typeId()) {
+            case TIMESTAMP_NANO -> ((Types.TimestampNanoType) t).shouldAdjustToUTC() ? Types.TimestampType.withZone() : Types.TimestampType.withoutZone();
+            case STRUCT -> Types.StructType.of(t.asStructType().fields().stream()
+                    .map(f -> Types.NestedField.of(f.fieldId(), f.isOptional(), f.name(), micros(f.type()), f.doc())).toList());
+            case LIST -> {
+                Types.ListType l = t.asListType();
+                yield l.isElementOptional() ? Types.ListType.ofOptional(l.elementId(), micros(l.elementType()))
+                        : Types.ListType.ofRequired(l.elementId(), micros(l.elementType()));
+            }
+            case MAP -> {
+                Types.MapType m = t.asMapType();
+                yield m.isValueOptional() ? Types.MapType.ofOptional(m.keyId(), m.valueId(), micros(m.keyType()), micros(m.valueType()))
+                        : Types.MapType.ofRequired(m.keyId(), m.valueId(), micros(m.keyType()), micros(m.valueType()));
+            }
+            default -> t;
+        };
+    }
+
     @Test
     void theSchemaIsWhatIcebergsOwnConversionGivesOfTheSameFooter() throws Exception {
         List<Path> files = new ArrayList<>();
@@ -117,8 +146,9 @@ class LooseParquetTest {
                 refused.add(f.getFileName() + ": " + e.getMessage());
                 continue;
             }
-            org.apache.iceberg.Schema theirs = org.apache.iceberg.parquet.ParquetSchemaUtil.convert(m);
-            // the one deliberate difference: a FIXED(16) annotated UUID is a uuid here (the JSON rule writes it as text), Iceberg's conversion keeps fixed[16]
+            org.apache.iceberg.Schema theirs = micros(org.apache.iceberg.parquet.ParquetSchemaUtil.convert(m));
+            // the two deliberate differences: a FIXED(16) annotated UUID is a uuid here (the JSON rule writes it as text), Iceberg's conversion keeps
+            // fixed[16]; a nanosecond timestamp is cut to microseconds here (micros below)
             assertThat(shape(mine).replaceAll("(?<=[:<,])uuid(?=[>,])", "fixed[16]")).as(f.toString()).isEqualTo(shape(Bridge.schema(theirs)));
             compared++;
         }

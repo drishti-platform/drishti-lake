@@ -85,7 +85,7 @@ public final class IcebergRowDelete {
                 PositionDeleteWriter<Record> writer = Parquet.writeDeletes(table.io().newOutputFile(table.location() + "/data/pos-delete-" + java.util.UUID.randomUUID() + ".parquet"))
                         .forTable(table).rowSchema(null).withSpec(table.spec()).withPartition(file.partition()).overwrite().buildPositionWriter();
                 try (writer) {
-                    writer.write(PositionDelete.<Record>create().set(file.location(), at, null));
+                    writer.write(PositionDelete.<Record>create().set(file.location(), at));
                 }
                 table.newRowDelta().addDeletes(writer.toDeleteFile()).commit();
                 return "deleted one row";
