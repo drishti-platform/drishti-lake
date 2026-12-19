@@ -17,6 +17,7 @@ package com.ash.drishtiplatform.lake.aerospike;
 
 import com.aerospike.client.AerospikeException;
 import com.aerospike.client.BatchRecord;
+import com.aerospike.client.BatchRecord;
 import com.aerospike.client.BatchWrite;
 import com.aerospike.client.Bin;
 import com.aerospike.client.IAerospikeClient;
@@ -43,6 +44,10 @@ import java.util.Map;
 final class AsSegment {
 
     /** Rows in one batch write, and the most record bytes in one. */
+    /** The server answers DEVICE_OVERLOAD when its write queue is full (the client writes faster than the device): the client waits and sends again. */
+    private static final long OVERLOAD_PATIENCE_NANOS = 120_000_000_000L;
+    private static final long OVERLOAD_FIRST_PAUSE_MS = 50;
+    private static final long OVERLOAD_MAX_PAUSE_MS = 2_000;
     private static final int BATCH_ROWS = 500;
     private static final long BATCH_BYTES = 8_000_000;
     /** What a record costs beyond its bins (key digest, header, bin names), as an allowance. */
@@ -161,24 +166,80 @@ final class AsSegment {
             WritePolicy wp = new WritePolicy(client.getWritePolicyDefault());
             for (Chunk c : chunks) {
                 if (c.dirty) {
-                    client.put(wp, new Key(ns, set, AsNames.directory(tally.id(), c.index)), new Bin("first", c.first), new Bin("ids", c.ids));
+                    putDirectory(wp, c);
                     c.dirty = false;
                 }
             }
-            boolean ok = client.operate(new BatchPolicy(client.getBatchPolicyDefault()), pending);
-            if (!ok) {
-                for (BatchRecord r : pending) {
-                    if (r.resultCode != com.aerospike.client.ResultCode.OK) {
-                        throw new IOException("the segment " + tally.id() + " was not written: " + com.aerospike.client.ResultCode.getResultString(r.resultCode)
-                                + " (record " + r.key.userKey + ")");
-                    }
+            List<BatchRecord> todo = pending;
+            long until = System.nanoTime() + OVERLOAD_PATIENCE_NANOS;
+            long pause = OVERLOAD_FIRST_PAUSE_MS;
+            while (true) {
+                boolean ok = client.operate(new BatchPolicy(client.getBatchPolicyDefault()), todo);
+                if (ok) {
+                    break;
                 }
+                List<BatchRecord> again = overloaded(todo, tally.id());
+                if (again.isEmpty()) {
+                    break;
+                }
+                if (System.nanoTime() > until) {
+                    throw new IOException("the segment " + tally.id() + " was not written: the server's write queue stayed full ("
+                            + com.aerospike.client.ResultCode.getResultString(com.aerospike.client.ResultCode.DEVICE_OVERLOAD) + ", record " + again.get(0).key.userKey + ")");
+                }
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("the segment " + tally.id() + " was not written: interrupted while the server's write queue was full", ie);
+                }
+                pause = Math.min(pause * 2, OVERLOAD_MAX_PAUSE_MS);
+                todo = again;
             }
         } catch (AerospikeException e) {
             throw new IOException("the segment " + tally.id() + " was not written: " + e.getMessage(), e);
         }
         pending.clear();
         pendingBytes = 0;
+    }
+
+    /**
+     * The writes of a batch the server refused only because its write queue was full (DEVICE_OVERLOAD), as fresh writes to send again; any other
+     * failed write is an error.
+     */
+    static List<BatchRecord> overloaded(List<BatchRecord> sent, String segment) throws IOException {
+        List<BatchRecord> again = new ArrayList<>();
+        for (BatchRecord r : sent) {
+            if (r.resultCode == com.aerospike.client.ResultCode.DEVICE_OVERLOAD && r instanceof BatchWrite w) {
+                again.add(new BatchWrite(w.key, w.ops));          // a put overwrites: sending it again is idempotent
+            } else if (r.resultCode != com.aerospike.client.ResultCode.OK) {
+                throw new IOException("the segment " + segment + " was not written: " + com.aerospike.client.ResultCode.getResultString(r.resultCode)
+                        + " (record " + r.key.userKey + ")");
+            }
+        }
+        return again;
+    }
+
+    /** One directory record, sent again while the server's write queue is full (the put overwrites: it is idempotent). */
+    private void putDirectory(WritePolicy wp, Chunk c) {
+        long until = System.nanoTime() + OVERLOAD_PATIENCE_NANOS;
+        long pause = OVERLOAD_FIRST_PAUSE_MS;
+        while (true) {
+            try {
+                client.put(wp, new Key(ns, set, AsNames.directory(tally.id(), c.index)), new Bin("first", c.first), new Bin("ids", c.ids));
+                return;
+            } catch (AerospikeException e) {
+                if (e.getResultCode() != com.aerospike.client.ResultCode.DEVICE_OVERLOAD || System.nanoTime() > until) {
+                    throw e;
+                }
+            }
+            try {
+                Thread.sleep(pause);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new AerospikeException("interrupted while the server's write queue was full", ie);
+            }
+            pause = Math.min(pause * 2, OVERLOAD_MAX_PAUSE_MS);
+        }
     }
 
     /** Sends the rest: the segment's rows are now in the namespace. Returns its descriptor (the log lists it later). */
