@@ -623,6 +623,49 @@ runnable jar); the Java binary is `LAKE_JAVA`, else `$JAVA_HOME/bin/java`, else 
 | `load` | the load itself |
 | `contracts` | schema, reader, record and data checks, pages |
 | `java` | the front for the Java tools |
+| `source` | the one source API: `connect()`, `Lake`, `Table`, `Vectors` (reads through the server, as the caller) |
+| `hot` | the hot memory's admin calls: `Hot` |
+
+### Reading through the server: `source` and `hot`
+
+A worker (or a notebook) reads the lake's tables **through a Drishti server, as the person or token that connects**: the server applies masks, row rules and entitlements, and
+the worker never opens a store itself. The contract is the Java source plugin's, so a table answers the same whether it sits in Delta, Iceberg, files, PostgreSQL or Aerospike.
+
+```python
+from drishti_lake.source import connect
+
+lake = connect()                       # the server address and token from the environment (or url=, token=)
+t = lake.table("trade")                # a symbolic table name, never a path
+t.latest_date(); t.dates(); t.version()
+t.columns(["TRADE_ID", "DESK"], on=day)          # a pyarrow.Table; a masked column is left out, never filled in
+t.vectors("PNL", on=day).matrix                  # a read-only numpy view over the Arrow buffer: no copy on this side
+t.columns(["TRADE_ID"], on=day, known_at="2026-12-01T09:00:00Z")   # the day as the source knew it then
+```
+
+`on` is a business date (none: the latest); `ids=` limits `vectors` to some ids (the table needs one key column; a composite key is refused in words); `known_at` is an ISO-8601 instant
+(the source's own time travel; refused when a dated source keeps no earlier versions). A refusal is `SourceRefused` with the server's code and words.
+
+**Two transports, one answer.** `flight` sends every read through the server's Arrow Flight forms as the caller. `mapped` reads the date's **hot** file: a worker the host launched is given a
+hand-over function and maps the file it names (columns and the vector matrix are views over the mapping, no copy); outside such a worker it asks the server's route
+(`POST /api/v1/sources/{kind}/handover`, as the caller) for a ticket and redeems it, and a hand-over gives the whole date, so filter rows after reading (a `where` or `ids` on a `mapped` read is refused in words). `auto`, the default, takes the
+hand-over a worker was given and else `flight`; `LAKE_SOURCE_TRANSPORT` or `connect(transport=...)` forces one. A mapped hand-over ends with the server's release code `DRS-5611`, which the client expects;
+any other refusal of that release is a warning. Nothing is cached in the package: two `Lake` objects share no state.
+
+**The hot memory from Python.** A read never names a tier. The administrator's calls are one class over the server's `/api/v1/admin/hot` routes (admin role, audited there):
+
+```python
+from drishti_lake.hot import Hot
+
+hot = Hot("http://localhost:18480", token)
+hot.status(target="var")                                           # entries, tiers, stamps, warm-up progress
+hot.load("var", "2026-12-01", variant="eur")                       # warm now
+hot.load("var", "2026-12-31", tier="resident", at="2026-12-31T22:00:00Z")   # scheduled
+hot.pin("var", "2026-11-30"); hot.unpin("var", "2026-11-30")
+hot.delete(date="2026-10-30")                                      # hot files only, never the lake
+hot.schedules(); hot.health()
+```
+
+What the tiers are and every `drishti.hot.*` setting: Drishti's OPERATIONS_GUIDE.md section 7.7 and CONFIGURATION.md.
 
 ### Tutorial: load Delta from Python and read it back
 

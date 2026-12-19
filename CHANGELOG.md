@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **Python guide: reading through the server and the hot memory (i12 H14).** `docs/GUIDE.md` documents `drishti_lake.source` (`connect`, `Table.columns`, `vectors`, `known_at`, the `flight` and `mapped` transports, the hand-over and its release code) and `drishti_lake.hot.Hot`.
+
 - **Capability gap rows are frozen per release (i12 B2 ruling).** `tck/capabilities-released.txt` names the capabilities and gap rows of the last tag (v0.10.0; written only by the release step, `tools/release/capabilities_released.py`); `StoreCapabilitiesTest` fails on a new row for a listed capability. Each row in `tck/capabilities.yaml` says `rows: same` or `rows: differ` (a `differ` row needs `closes:` or `nature: true`); the header and the test's text now say what the list does (it no longer claims to only shrink before v1.0.0).
 
 - **The release of a mapped hand-over is matched by code (i12 S7).** The client compares the refusal's code with the `releaseCode` the hand-over named, no longer the server's words.
