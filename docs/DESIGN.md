@@ -93,7 +93,7 @@ file: in-place query of one is DuckDB's, and the two paths type a decimal differ
 
 | | |
 |---|---|
-| Java | groupId `com.ash.drishtiplatform.lake`, artifacts `lake-api`, `lake-io`, ... (no product prefix), package `com.ash.drishtiplatform.lake` (`.spi`, `.read`, `.config`, `.load`, `.inbox`, `.contract`; `internal` packages closed by the module boundary), Java 21 |
+| Java | groupId `com.ash.drishtiplatform.lake`, artifacts `lake-api`, `lake-io`, ... (no product prefix), package `com.ash.drishtiplatform.lake` (`.spi`, `.read`, `.config`, `.load`, `.inbox`, `.contract`; `internal` packages closed by the module boundary), Java 25 |
 | Python | distribution `drishti-lake`, import `drishti_lake` |
 | Third-party versions | pinned in the parent POM and exported to hosts by `lake-bom` |
 | Dependency allow-list | `lake-api`: the JDK and `tools-settings`; `lake-io`: Parquet, AWS SDK, codecs; `lake-delta`: delta-kernel; `lake-iceberg`: iceberg-core; no Spring, no host (a guard) |

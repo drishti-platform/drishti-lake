@@ -145,7 +145,7 @@ public final class ChannelIo {
     }
 
     /**
-     * As {@link java.nio.file.Files#newInputStream}, without a temporary direct buffer as large as a read: on Java 21 a
+     * As {@link java.nio.file.Files#newInputStream}, without a temporary direct buffer as large as a read: in the JDK a
      * {@code BufferedInputStream} of 1 MB over {@code Files.newInputStream} reads through a 1 MB direct buffer.
      */
     public static InputStream newInputStream(java.nio.file.Path file) throws IOException {

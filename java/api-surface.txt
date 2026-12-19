@@ -5,7 +5,6 @@ class public abstract interface com.ash.drishtiplatform.lake.inbox.LoadRunner
 class public abstract interface com.ash.drishtiplatform.lake.inbox.ReadyRule
 class public abstract interface com.ash.drishtiplatform.lake.inbox.Signal
 class public abstract interface com.ash.drishtiplatform.lake.load.LakeLoads
-class public abstract interface com.ash.drishtiplatform.lake.load.LoadInput
 class public abstract interface com.ash.drishtiplatform.lake.read.DocumentSink
 class public abstract interface com.ash.drishtiplatform.lake.read.IdMap
 class public abstract interface com.ash.drishtiplatform.lake.read.LakeReader implements java.lang.AutoCloseable
@@ -16,7 +15,6 @@ class public abstract interface com.ash.drishtiplatform.lake.read.SqlRelation
 class public abstract interface com.ash.drishtiplatform.lake.read.TableReader
 class public abstract interface com.ash.drishtiplatform.lake.read.TableSnapshot
 class public abstract interface com.ash.drishtiplatform.lake.read.VectorSink
-class public abstract interface com.ash.drishtiplatform.lake.spi.Expr
 class public abstract interface com.ash.drishtiplatform.lake.spi.LakeCatalog
 class public abstract interface com.ash.drishtiplatform.lake.spi.LoadRow
 class public abstract interface com.ash.drishtiplatform.lake.spi.RangeReader implements java.io.Closeable
@@ -26,6 +24,8 @@ class public abstract interface com.ash.drishtiplatform.lake.spi.Storage
 class public abstract interface com.ash.drishtiplatform.lake.spi.StorageProvider
 class public abstract interface com.ash.drishtiplatform.lake.spi.TableStore
 class public abstract interface com.ash.drishtiplatform.lake.spi.TableWriter implements java.lang.AutoCloseable
+class public abstract sealed interface com.ash.drishtiplatform.lake.load.LoadInput
+class public abstract sealed interface com.ash.drishtiplatform.lake.spi.Expr
 class public abstract static interface com.ash.drishtiplatform.lake.inbox.Cycle$Faults
 class public abstract static interface com.ash.drishtiplatform.lake.inbox.ReadyRule$Facts
 class public abstract static interface com.ash.drishtiplatform.lake.inbox.Routes$Packs

@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE. -->
 # The Java reactor
 
-`./mvnw clean verify` (JDK 21 or later) builds and tests every module; `-pl <module> -am` one module and what it needs. Never
+`./mvnw clean verify` (JDK 25) builds and tests every module; `-pl <module> -am` one module and what it needs. Never
 `install` from a working tree: releases are installed from a tag only (decision R-1, as Drishti Rachana).
 
 | Module | Packages | Depends on |

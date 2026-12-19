@@ -71,11 +71,14 @@ public final class S3Storage implements Storage, AutoCloseable {
         Apache5HttpClient.Builder http = Apache5HttpClient.builder().maxConnections(64).connectionTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(60));
         if (s.tls() != null) {
-            // the shared module's trust, client certificate, protocols and cipher suites; the name check stays unless turned off
+            // the shared module's trust, client certificate, protocols and cipher suites; the name check stays unless turned off (on: JSSE's
+            // endpoint check, as the default; off: the client's verifier only, a no-op, so JSSE's check is not set either)
             var p = s.tls().sslParameters();
+            boolean check = s.tls().settings().verifyHostname();
             http.tlsSocketStrategy(new org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy(s.tls().sslContext(), p.getProtocols(),
                     p.getCipherSuites(), org.apache.hc.core5.reactor.ssl.SSLBufferMode.STATIC,
-                    s.tls().settings().verifyHostname() ? null : org.apache.hc.client5.http.ssl.NoopHostnameVerifier.INSTANCE));
+                    check ? org.apache.hc.client5.http.ssl.HostnameVerificationPolicy.BUILTIN : org.apache.hc.client5.http.ssl.HostnameVerificationPolicy.CLIENT,
+                    check ? null : org.apache.hc.client5.http.ssl.NoopHostnameVerifier.INSTANCE));
         }
         ProxySettings px = s.proxy();
         if (px.appliesTo(s.targetHost())) {                     // through the SDK's proxy config; https endpoints are tunnelled with CONNECT

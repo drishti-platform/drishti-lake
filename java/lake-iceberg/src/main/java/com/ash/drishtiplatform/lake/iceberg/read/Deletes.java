@@ -51,7 +51,8 @@ public final class Deletes {
         final Cache<String, Object> files;
         /**
          * A delete file is read outside the cache's compute (2.9.7): Caffeine's synchronous {@code get(key, loader)} runs the loader inside a
-         * {@code synchronized} bin, and a file read there pins a virtual thread's carrier on Java 21. One read a file still serves every caller.
+         * {@code synchronized} bin, and a file read there would hold the bin (and every key hashed to it) for the whole read. One read a file
+         * still serves every caller.
          */
         final com.ash.drishtiplatform.tools.concurrent.SingleFlight<String> loads = new com.ash.drishtiplatform.tools.concurrent.SingleFlight<>();
 

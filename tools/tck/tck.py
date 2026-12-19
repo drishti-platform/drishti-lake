@@ -18,7 +18,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CASES = ROOT / "tck" / "cases"
 FIXED_TODAY = "2026-11-20"        # a Friday: the day the reference results were frozen
-JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")
+JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-25-openjdk-amd64")
 
 
 def pv_lines(n, scenarios, dates, seed, start="2026-10-27", first=0):

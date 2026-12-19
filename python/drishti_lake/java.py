@@ -2,7 +2,7 @@
 # Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
 """The Java tools of the product, run from the Python path (design 3.3: one implementation of each job; the Python path reaches the
 Java one through the product's class path, never a host's jar). The class path is ``LAKE_CLASSPATH`` (the lake-load module's run-time
-class path, or one runnable jar), the Java binary ``LAKE_JAVA`` (else ``$JAVA_HOME/bin/java``, else ``java``); JDK 21 or later.
+class path, or one runnable jar), the Java binary ``LAKE_JAVA`` (else ``$JAVA_HOME/bin/java``, else ``java``); JDK 25.
 
 The tools: ``undo`` (LakeUndo), ``retention`` (LakeRetention: delete dates, keep days or rows),
 ``check`` (LakeCheck), ``maintain`` (LakeMaintain: one table's upkeep on every store: keep-days under the drop guard, row retention, relayout,
@@ -45,7 +45,7 @@ def java(env=None) -> str:
         return os.path.join(env["JAVA_HOME"], "bin", "java")
     found = shutil.which("java")
     if not found:
-        raise JavaError("the Java tools: no Java (set LAKE_JAVA or JAVA_HOME; JDK 21 or later)")
+        raise JavaError("the Java tools: no Java (set LAKE_JAVA or JAVA_HOME; JDK 25)")
     return found
 
 
