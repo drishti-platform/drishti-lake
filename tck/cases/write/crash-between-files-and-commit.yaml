@@ -2,6 +2,8 @@
 # W2: a load killed (that exact process) after its data files are written and before its commit leaves the table as it was; the same load run again
 # equals a clean load of the same files into another table (same rows); a reader never saw a half-written date. The held load is a process of its own
 # (hold-load / kill-load of the runner), stopped by LoadFaults right before the commit.
+not-on:
+  mem: the held load is a process of its own and cannot reach the memory store of the runner (its failure, with the run's time and duration, was the only difference between two runs)
 tables: [risk/scenario-pv, risk/clean]
 inputs:
   one/pv.2026-10-27.jsonl: {pv: {n: 20, scenarios: 2, seed: 1}}
