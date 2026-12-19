@@ -192,6 +192,8 @@ public final class TckRunner {
                     List<JsonNode> each = new ArrayList<>();
                     step.path("steps").forEach(each::add);
                     ExecutorService pool = Executors.newFixedThreadPool(each.size());
+                    String barrier = barrierOf(each);   // lake-only
+                    if (barrier != null) { BARRIER = barrier; System.setProperty("lake.fault.barrier", barrier); }   // lake-only
                     try {
                         java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
                         List<java.util.concurrent.Future<ObjectNode>> done = new ArrayList<>();
@@ -209,6 +211,7 @@ public final class TckRunner {
                         each2.forEach(at::add);
                     } finally {
                         pool.shutdownNow();
+                        if (barrier != null) { BARRIER = null; System.clearProperty("lake.fault.barrier"); }   // lake-only
                     }
                     continue;
                 }
@@ -235,6 +238,15 @@ public final class TckRunner {
      * A load by the Python path ({@code drishti_lake}): the command {@code -Dtck.python} names (a JSON list: uv, the built wheel, its   // lake-only
      * pins; tools/tck/tck.py), with the step's arguments; what it prints is what it said, its exit code the step's.   // lake-only
      */   // lake-only
+    /** The start barrier of the writers racing now ({@code <folder>|<writers>}, LoadFaults): set while a group of loads races. */   // lake-only
+    static volatile String BARRIER;   // lake-only
+
+    /** A group of loads that race (every step a load, more than one): a barrier folder and the writers' number, else null. */   // lake-only
+    static String barrierOf(List<JsonNode> each) throws java.io.IOException {   // lake-only
+        if (each.size() < 2 || !each.stream().allMatch(e -> e.path("op").asText().equals("load"))) return null;   // lake-only
+        return Files.createTempDirectory("tck-barrier") + "|" + each.size();   // lake-only
+    }   // lake-only
+
     static int python(String op, String[] argv, PrintStream ps) throws Exception {   // lake-only
         List<String> cmd = new ArrayList<>();   // lake-only
         JSON.readTree(System.getProperty("tck.python")).forEach(x -> cmd.add(x.asText()));   // lake-only
@@ -243,6 +255,7 @@ public final class TckRunner {
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.INHERIT);   // lake-only
         pb.environment().put("LAKE_CLASSPATH", java.util.Arrays.stream(System.getProperty("java.class.path").split(java.io.File.pathSeparator))   // lake-only
                 .filter(e -> !e.contains("logback")).collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator)));   // the product's class path for its Java tools, without the runner's logging   // lake-only
+        if (BARRIER != null) pb.environment().put("LAKE_FAULT_BARRIER", BARRIER);   // lake-only: the racing writers' start barrier (LoadFaults)
         pb.environment().put("LAKE_JAVA", ProcessHandle.current().info().command().orElse("java"));   // lake-only
         Process p = pb.start();   // lake-only
         byte[] said = p.getInputStream().readAllBytes();   // lake-only
