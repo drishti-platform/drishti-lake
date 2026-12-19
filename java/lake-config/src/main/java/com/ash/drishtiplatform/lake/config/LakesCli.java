@@ -146,7 +146,7 @@ public final class LakesCli {
         for (Path f : files) {
             JsonNode c = LakeFiles.YAML.readTree(Files.readString(f));
             if (c != null && c.isObject()) {
-                Map<String, String> settings = new Lakes.Values(f.toString(), k -> "").map(c.path("settings"), "settings");
+                Map<String, String> settings = Lakes.Values.ofHostFile(f.toString(), k -> "").map(c.path("settings"), "settings");
                 out.put(f.getFileName().toString().replaceFirst("\\.yaml$", ""), Map.entry(c.path("plugin").asText(), settings));
             }
         }
