@@ -116,14 +116,17 @@ class ThroughputTest {
         Map<String, Map<String, Object>> b = TableDump.delta(small.resolve("risk/scenario-pv").toString(), Map.of());
         assertThat(b).hasSize(POSITIONS).isEqualTo(a);
 
-        // and in a JVM of 192 MB heap with a 32 MB budget: memory is bounded by the budget, not by the input
+        // and in a JVM of 192 MB heap with a 32 MB budget: memory is bounded by the budget, not by the input. The threads are pinned (4 parsers,
+        // 2 readers, 2 writers): by default one parser per core, so on a 24-core machine under load the 192 MB heap is split over 24 parsers whose
+        // native inflate/zstd calls hold the GC off (GCLocker) and the allocation fails: the test must not depend on the core count or the load
         Path summary = tmp.resolve("bounded.json");
         Path cfg = tmp.resolve("bounded.yaml");
         Files.writeString(cfg, PvData.config(files, tmp.resolve("lake-bounded").toString(), "delta"));
         Files.createDirectories(tmp.resolve("jvmtmp"));
         Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx192m",
                 "-Djava.io.tmpdir=" + tmp.resolve("jvmtmp"), "-cp", System.getProperty("java.class.path"), LakeLoad.class.getName(), "--config",
-                cfg.toString(), "--set", "memory.budget-mb=32", "--set", "target.layout.file-size-mb=8", "--as-of", "2026-10-27", "--summary", summary.toString(), "-q")
+                cfg.toString(), "--set", "memory.budget-mb=32", "--set", "target.layout.file-size-mb=8", "--set", "parallel.parsers=4",
+                "--set", "parallel.readers=2", "--set", "parallel.writers=2", "--as-of", "2026-10-27", "--summary", summary.toString(), "-q")
                 .redirectErrorStream(true).start();
         String said = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertThat(p.waitFor()).as(said).isZero();
