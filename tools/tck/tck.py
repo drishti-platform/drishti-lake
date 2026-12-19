@@ -111,7 +111,10 @@ def subst(x, env):
 
 MEM = "~mem"   # the matrix's memory row: a case's lake on mem:// (its result must equal the local one's, paths aside)
 S3 = "~s3"     # the matrix's S3 row: a case's lake on s3:// (S3Mock in the runner, reached through the runtime's S3 settings)
-ROW = {"mem": MEM, "s3": S3}
+REST = "~rest"   # the catalog rows (Iceberg only, the cases that list them under `catalogs:`): the table kept by a REST catalog in the runner, or by a JDBC catalog (PostgreSQL, --containers)
+JDBC = "~jdbc"
+ROW = {"mem": MEM, "s3": S3, "rest": REST, "jdbc": JDBC}
+CATALOG_ROWS = ("rest", "jdbc")
 
 
 def step(s, work, env, loader="java"):
@@ -212,7 +215,7 @@ class Aerospike:
         subprocess.run(["docker", "rm", "-f", self.id], capture_output=True)
 
 
-def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg=None, asp=None):
+def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg=None, asp=None, rest_port=None):
     out = []
     rows = [(f, s, "java") for f in cases for s in storages if "java" in loaders]
     if "python" in loaders:
@@ -223,6 +226,9 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg
         for store in c.get("stores", ["delta", "iceberg", "files"] + (["postgres"] if pg else []) + (["aerospike"] if asp else [])):
             if stores is not None and store not in stores:
                 continue
+            if storage in CATALOG_ROWS and (store != "iceberg" or storage not in (c.get("catalogs") or [])
+                                            or (storage == "jdbc" and pg is None) or (storage == "rest" and rest_port is None)):
+                continue                                             # a catalog row: Iceberg, and only the cases that list it
             if store == "postgres" and (pg is None or storage != "local"):
                 continue                                             # the database row: local storage only (a database is no folder)
             if store == "aerospike" and (asp is None or storage != "local"):
@@ -249,8 +255,20 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg
             for f in c.get("foreign") or []:
                 write_foreign(store, lake, f["domain"], work / "in" / f["spec"])
             configs = c.get("configs") or ({"main": c["config"]} if "config" in c else {})
+            catalog = None
+            if storage == "rest":
+                catalog = {"catalog": "rest", "uri": f"http://127.0.0.1:{rest_port}", "warehouse": lake}
+            elif storage == "jdbc":
+                catalog = {"catalog": "jdbc", "url": f"jdbc:postgresql://{pg.hostport}/{PG_DB}", "user": PG_USER, "password-env": PG_PASSWORD_ENV,
+                           "catalog-name": f"tck{len(out)}", "warehouse": lake}      # one catalog name per case: the rows of the others are other catalogs
             for k, y in configs.items():
-                (work / f"{k}.yaml").write_text(subst(y, env), encoding="utf-8")
+                y = subst(y, env)
+                if catalog:                                          # the loads go through the catalog: target.iceberg
+                    doc = yaml.safe_load(y)
+                    if isinstance(doc.get("target"), dict):
+                        doc["target"]["iceberg"] = catalog
+                        y = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+                (work / f"{k}.yaml").write_text(y, encoding="utf-8")
             steps = [step(s, work, env, loader) for s in c["steps"]]
             dumps = []
             for t in c.get("tables", ["risk/scenario-pv"]):
@@ -258,12 +276,22 @@ def jobs(cases, scratch, stores=None, storages=("local",), loaders=("java",), pg
                 d = {"name": t, "format": store}
                 d.update({"path": f"{lake}/{dom}/{tab}"} if store == "delta" else
                          {"root": lake, "domain": dom, "table": tab})
+                if catalog:
+                    d["catalog"] = catalog
                 dumps.append(d)
             job = {"case": cid, "steps": steps, "dumps": dumps}
             if memory:
                 job["memory"] = memory
             out.append((job, str(work), remote, storage))
     return out
+
+
+def free_port():
+    """A free loopback port for the REST catalog row (never one of the owner's: those are above 17000 and the kernel hands out 32768 upward)."""
+    import socket
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0))
+        return sk.getsockname()[1]
 
 
 def product_classpath():
@@ -305,8 +333,9 @@ def main(argv=None):
     ap.add_argument("--classpath-file", help="the class path to run over (default: this repository's built modules)")
     ap.add_argument("--runner", default=str(ROOT / "tools" / "tck" / "TckRunner.java"))
     ap.add_argument("--only", help="run the cases whose name starts with this")
-    ap.add_argument("--storages", default="local,mem,s3",
-                    help="local, mem, s3 (comma separated; the reference: local; the host's kit has no memory or S3 row)")
+    ap.add_argument("--storages", default="local,mem,s3,rest,jdbc",
+                    help="local, mem, s3, rest, jdbc (comma separated; the reference: local; the host's kit has no memory or S3 row; rest and jdbc: the Iceberg catalog rows of "
+                         "the cases that list them, jdbc with --containers)")
     ap.add_argument("--stores", help="run these stores only (comma separated; the reference: delta,iceberg); default every store a case names")
     ap.add_argument("--loaders", default="java,python",
                     help="java, python (comma separated; the reference: java): the Python row runs each Delta case's loads by the Python path")
@@ -323,14 +352,16 @@ def main(argv=None):
     try:
         loaders = a.loaders.split(",")
         wanted = set(a.stores.split(",")) if a.stores else None
-        pg = Postgres() if a.containers and (wanted is None or "postgres" in wanted) else None
+        pg = Postgres() if a.containers and (wanted is None or "postgres" in wanted or "iceberg" in wanted) else None
         asp = Aerospike() if a.containers and (wanted is None or "aerospike" in wanted) else None
-        js = jobs(cases, scratch, wanted, a.storages.split(","), loaders, pg, asp)
+        storages = a.storages.split(",")
+        rest_port = free_port() if "rest" in storages else None
+        js = jobs(cases, scratch, wanted, storages, loaders, pg, asp, rest_port)
         java = str(Path(JAVA_HOME) / "bin" / "java")
         results = []
         # one runner for the local and memory rows; the S3 row in its own, with the simulator's class path (never on the others')
         for group in ("plain", "s3"):
-            mine = [j for j in js if (j[3] == "s3") == (group == "s3")]
+            mine = [j for j in js if (j[3] in ("s3", "rest")) == (group == "s3")]      # the s3 group: lake-tck's class path (S3Mock, the REST catalog) beside the product's
             if not mine:
                 continue
             jf, rf, log = scratch / f"jobs-{group}.jsonl", scratch / f"results-{group}.jsonl", scratch / f"runner-{group}.log"
@@ -339,7 +370,10 @@ def main(argv=None):
             run_cp = cp
             if group == "s3":
                 run_cp = cp + os.pathsep + s3_classpath()
-                extra += [f"-Dtck.s3={scratch / 's3mock'}"]
+                if any(j[3] == "s3" for j in mine):
+                    extra += [f"-Dtck.s3={scratch / 's3mock'}"]
+                if any(j[3] == "rest" for j in mine):
+                    extra += [f"-Dtck.rest={rest_port}"]
             with open(log, "w") as lf:      # (the log of the runner is read when the run fails; LAKE_TCK_DEBUG=1 adds each failed case's stack)
                 if os.environ.get("LAKE_TCK_DEBUG"):
                     extra = extra + ["-Dtck.debug=1"]

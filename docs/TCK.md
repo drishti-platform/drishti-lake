@@ -35,6 +35,8 @@ size guards, Parquet files and their JSON Lines twins), `layout`, `load` (modes,
 | S3 | the lake on `s3://` against an in-process S3 simulator (`lake-tck`), reached through the runtime's `lake.s3.*` options | `<case>@<store>~s3` |
 | PostgreSQL | `--containers`: the case's lake is a schema (`postgresql://host:port/lake/tck_<n>`) of one `postgres:17-alpine` container the kit starts and removes by its id; local storage and the Java loader only; every case but the two that name their stores equals its Delta case, the table dump being every row the live segments hold | `<case>@postgres` |
 | Aerospike | `--containers`: one `aerospike/aerospike-server:8.1.2.5` single-node container the kit starts and removes by its id; every case shares its namespace `test` (`aerospike://host:port/test`), which the runner empties with a durable truncate and a pause before each case; local storage and the Java loader only; every case but the two that name their stores | `<case>@aerospike` |
+| REST catalog | Iceberg only, the cases that list `catalogs: [rest]`: the loads go through an Iceberg REST catalog in the runner (`RestCatalogServer` in `lake-tck`: iceberg-core's `CatalogHandlers` over an in-memory catalog, files on disk), and the dump reads through it; equals its Delta case | `<case>@iceberg~rest` |
+| JDBC catalog | `--containers`, Iceberg only, the cases that list `catalogs: [jdbc]`: the table is a row of the standard `iceberg_tables` of the PostgreSQL container (one catalog name per case); equals its Delta case | `<case>@iceberg~jdbc` |
 | Python | the case's loads by the Python path ([the Python section of GUIDE.md](GUIDE.md#the-python-package-drishti_lake)), Delta | `<case>@delta^python` |
 
 ## Run it
@@ -45,7 +47,7 @@ python3 tools/tck/tck.py --out r.jsonl --only load/two-dates --storages local --
 python3 tools/ci/check.py                                                    # the whole check, below
 ```
 
-`tck.py` options: `--only PREFIX`, `--stores a,b`, `--storages local,mem,s3`, `--loaders java,python`, `--containers` (the PostgreSQL and Aerospike rows; need docker), `--classpath-file FILE` (run over another class path),
+`tck.py` options: `--only PREFIX`, `--stores a,b`, `--storages local,mem,s3,rest,jdbc` (rest and jdbc: the catalog rows; jdbc needs `--containers`), `--loaders java,python`, `--containers` (the PostgreSQL and Aerospike rows; need docker), `--classpath-file FILE` (run over another class path),
 `--runner FILE` (another runner). The runner (`tools/tck/TckRunner.java`) uses only the loader's command-line entry points and the stores' readers. A result
 holds no time, id, path or size, so two runs compare byte for byte.
 

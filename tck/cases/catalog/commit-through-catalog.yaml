@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
+# i12 T1/T2: the loads of an Iceberg table kept by a catalog (REST in the kit's process, JDBC over PostgreSQL) commit through that catalog:
+# the table is created by it, a second load replaces a date (a commit that must name the snapshot it was made on), a third appends a
+# batch once. The tables read back through the catalog hold what Delta holds after the same loads (the rows `@iceberg~rest` and
+# `@iceberg~jdbc` are compared with `@delta`). Undo and retention take a lake folder, not a catalog (no step of theirs here).
+catalogs: [rest, jdbc]
+inputs:
+  base/pv.2026-10-27.jsonl: {pv: {n: 12, scenarios: 2, seed: 1}}
+  base/pv.2026-10-28.jsonl: {pv: {n: 12, scenarios: 2, seed: 2, start: '2026-10-28'}}
+  swap/pv.2026-10-28.jsonl: {pv: {n: 5, scenarios: 2, seed: 9, start: '2026-10-28'}}
+  more/pv.2026-10-29.jsonl: {pv: {n: 6, scenarios: 2, seed: 3, start: '2026-10-29'}}
+configs:
+  base: |
+    source: {files: '${in}/base', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  swap: |
+    source: {files: '${in}/swap', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: replace-date}
+  more: |
+    source: {files: '${in}/more', id: POSITION_ID, promote: [DESK, BASE_PV], vectors: [SCENARIO_PV]}
+    target: {format: ${store}, path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv, mode: append, batch-id: b1}
+steps:
+  - load: {config: base, args: [--run-id, c-base]}
+  - load: {config: swap, args: [--run-id, c-swap]}
+  - load: {config: more, args: [--run-id, c-more]}
+  - load: {config: more, args: [--run-id, c-more-again]}

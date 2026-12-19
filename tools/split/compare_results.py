@@ -26,6 +26,7 @@ def lines(p):
     return {json.loads(l)["case"]: l for l in text.splitlines() if l.strip()}
 
 
+CATALOG = ("~rest", "~jdbc")   # the Iceberg catalog rows (a REST catalog in the runner, a JDBC catalog over PostgreSQL): no reference, held to the Delta case
 BEYOND = {"files", "postgres", "aerospike"}   # stores the host's jars at the freeze commit do not have (the postgres and aerospike rows: tck.py --containers) (on every row: local, memory, S3)
 PYTHON = "^python"   # the Python row: no reference (the host's kit ran its Java loader only), held to the Delta case here
 ROWS = ("~mem", "~s3")  # the memory and S3 rows: each compared with the local case of the reference
@@ -84,7 +85,7 @@ def main(argv):
             ref[c] = ref[local].replace(json.dumps(local)[1:-1], json.dumps(c)[1:-1], 1)
     cases_ref = {c.rpartition("@")[0] for c in ref}
     beyond = sorted(c for c in set(new) - set(ref)                 # a store, a case or a loader the host's kit never had
-                    if c.rpartition("@")[2].split("~")[0] in BEYOND or c.split("~")[0].rpartition("@")[0] not in cases_ref
+                    if c.rpartition("@")[2].split("~")[0] in BEYOND or c.endswith(CATALOG) or c.split("~")[0].rpartition("@")[0] not in cases_ref
                     or c.endswith(PYTHON))
     only_here = sorted(set(new) - set(ref) - set(beyond))
     if set(ref) - set(new) or only_here:
@@ -135,7 +136,7 @@ def main(argv):
         base, tilde, row = store.partition("~")
         if base == "delta" or c in declared:
             continue
-        d = f"{name}@delta" + tilde + row
+        d = f"{name}@delta" + ("" if tilde + row in CATALOG else tilde + row)
         if d in new and same_rows(new[d], d) != same_rows(new[c], c):
             print(f"DIFFERS from its Delta case (undeclared in tck/capabilities.yaml): {c}\n  delta: {new[d][:400]}\n  {base}: {new[c][:400]}")
             bad += 1
