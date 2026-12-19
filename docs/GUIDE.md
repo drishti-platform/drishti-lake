@@ -393,7 +393,7 @@ may load now.
 
 ### Tutorial: load, look, undo, delete
 
-Run these in an empty folder with JDK 21 and the class path of the loader in `$CP` (see "Run a load").
+Run these in an empty folder with JDK 25 and the class path of the loader in `$CP` (see "Run a load").
 
 **1. Data.** `in/trades.2026-11-20.jsonl`:
 
@@ -669,7 +669,7 @@ is read**, naming the Java loader: Iceberg and files, `s3://` and `mem://` table
 
 The upkeep commands run the Java tools of the product (`LakeUndo`, `LakeRetention`, `LakeCheck`, `LakeMaintain`, `LakesCli`, `ParquetTool`) so there is
 one implementation of each job. Point them at the product's class path with `LAKE_CLASSPATH` (the `lake-load` module's run-time class path, or one
-runnable jar); the Java binary is `LAKE_JAVA`, else `$JAVA_HOME/bin/java`, else `java` (JDK 21 or later). Without them the command says what to set.
+runnable jar); the Java binary is `LAKE_JAVA`, else `$JAVA_HOME/bin/java`, else `java` (JDK 25). Without them the command says what to set.
 A **Parquet input** of `python -m drishti_lake load` needs the Java tools on `LAKE_CLASSPATH` too: its lines are read by `parquet to-jsonl`, one implementation of the row rule.
 
 ### Modules

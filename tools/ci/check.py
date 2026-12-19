@@ -8,13 +8,13 @@ proof).
 
     python3 tools/ci/check.py [--skip-build] [--containers] [--reference tck/results/reference-9ce7c3170.jsonl.gz] [--scratch DIR]
 
-Exit 0 when all of it holds. JDK 21 (LAKE_JAVA_HOME). Scratch files go under --scratch (default: java/target/ci) and are removed."""
+Exit 0 when all of it holds. JDK 25 (LAKE_JAVA_HOME). Scratch files go under --scratch (default: java/target/ci) and are removed."""
 import argparse, os, shutil, subprocess, sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")
+JAVA_HOME = os.environ.get("LAKE_JAVA_HOME", "/usr/lib/jvm/java-25-openjdk-amd64")
 REFERENCE = ROOT / "tck" / "results" / "reference-9ce7c3170.jsonl.gz"
 PINS = ROOT / "tools" / "ci" / "interop-pins.txt"
 # the tests that run delta-rs (com.ash.drishtiplatform.lake.tck.DeltaRs): each must have run, with none skipped
