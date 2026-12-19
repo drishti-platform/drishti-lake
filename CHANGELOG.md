@@ -5,6 +5,8 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **A lake's format as one variable (i12 ruling A5).** A lake file may state `format: ${lake.format:delta}` once; every table without its own `format:` inherits it, and a load that names the same store agrees with it (tests: `LakesTest`, `LoadConfigFormatAgreeTest`). A table's own pin is still refused against a differing load.
+
 - **Capability gap rows are frozen per release (i12 B2 ruling).** `tck/capabilities-released.txt` names the capabilities and gap rows of the last tag (v0.10.0; written only by the release step, `tools/release/capabilities_released.py`); `StoreCapabilitiesTest` fails on a new row for a listed capability. Each row in `tck/capabilities.yaml` says `rows: same` or `rows: differ` (a `differ` row needs `closes:` or `nature: true`); the header and the test's text now say what the list does (it no longer claims to only shrink before v1.0.0).
 
 - **The release of a mapped hand-over is matched by code (i12 S7).** The client compares the refusal's code with the `releaseCode` the hand-over named, no longer the server's words.

@@ -68,7 +68,7 @@ public final class InboxLoads {
         boolean named = r.lake() != null && r.lake().matches("[a-z0-9][a-z0-9_-]*");      // a lake of config/lakes/ (else the inbox's lake folder)
         if (named) {
             t.put("lake", r.lake());
-            // the table: the route's, else the pack connector's (trade-endur: trade_endur), which picks among several tables of one kind
+            // the table: the route's, else the pack connector's (connector trade-src: table trade_src), which picks among several tables of one kind
             put(t, "table", r.table() != null || r.connector() == null || r.newDomain() != null ? r.table()
                     : com.ash.drishtiplatform.lake.config.PackEntry.read(runtime, r.packDir(), r.kind(), r.connector()).table());
         } else {
