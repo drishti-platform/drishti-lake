@@ -33,6 +33,8 @@ import java.util.Map;
  *   <li>{@code catalog: rest}: a REST catalog ({@code uri}, {@code warehouse}, {@code credential} or {@code token},
  *       {@code scope}, {@code oauth2-server-uri}, {@code prefix}, {@code catalog.<key>}); the domain is the namespace
  *       ({@code namespace} overrides it; dots separate levels);</li>
+ *   <li>{@code catalog: jdbc}: iceberg-core's JDBC catalog ({@link JdbcCatalog}: {@code url}, {@code user}, {@code password-env},
+ *       {@code catalog-name}, {@code warehouse}); a PostgreSQL database holds the table list and commits by compare-and-swap;</li>
  *   <li>{@code catalog: s3tables}: AWS S3 Tables, a REST catalog whose settings follow from {@code table-bucket-arn}
  *       ({@link S3Tables}).</li>
  * </ul>
@@ -62,6 +64,11 @@ public final class Catalogs {
         if (catalog.equalsIgnoreCase("rest")) {
             return RestCatalog.open(settings, domain, io);
         }
+        if (JdbcCatalog.named(settings)) {
+            String warehouse = !settings.getOrDefault("warehouse", "").isBlank() ? settings.get("warehouse").trim()
+                    : !settings.getOrDefault("root", "").isBlank() ? settings.get("root").trim() : runtime.roots().under("iceberg");
+            return JdbcCatalog.open(settings, domain, warehouse, io);
+        }
         if (S3Tables.named(settings)) {
             try {
                 return S3Tables.open(settings, domain, io);
@@ -72,7 +79,7 @@ public final class Catalogs {
         }
         if (!catalog.isBlank() && !catalog.equalsIgnoreCase("hadoop") && !catalog.equalsIgnoreCase("path")) {
             io.close();
-            throw new IllegalArgumentException("catalog must be hadoop, rest or s3tables, not " + catalog);
+            throw new IllegalArgumentException("catalog must be hadoop, rest, s3tables or jdbc, not " + catalog);
         }
         if (!files.isEmpty() && settings.getOrDefault("root", "").isBlank()) {
             return new StaticCatalog(files, io);

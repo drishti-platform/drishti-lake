@@ -10,7 +10,8 @@ SPEC: {"tables": {name: {"columns": [[name, type], ...], "partition": [column], 
 "delete": {"column": c, "equals": v}}}}; a type is string, long, double, date, timestamptz, {"struct": [[name, type], ...]} or
 {"list": type}. Rows are JSON objects (dates and instants as ISO text). Each append is one commit (delta-rs, pyiceberg) or, for files,
 one file per date of the partition column (<table>.<date>.part-<n>.jsonl; an unpartitioned append: <table>.part-<n>.jsonl, no date in
-the name). The delete removes the rows whose column equals the value (delta-rs and pyiceberg delete; files: the lines rewritten).
+the name). Iceberg only: "evolve": {"from": column, "after": n} starts the table partitioned by the identity of column and moves it to the identity partition of
+"partition" after n appends (partition evolution: the first files keep the old spec); "format-version": 3 creates a v3 table. The delete removes the rows whose column equals the value (delta-rs and pyiceberg delete; files: the lines rewritten).
 Prints one JSON object. Ends with os._exit: delta-rs's runtime can hold the interpreter open at exit."""
 import datetime
 import json
@@ -69,14 +70,24 @@ def iceberg(lake, domain, name, spec, catalogs):
     cat = SqlCatalog("tck", uri=f"sqlite:///{db}", warehouse=f"file://{catalogs}")
     if (domain,) not in cat.list_namespaces():
         cat.create_namespace(domain)
-    t = cat.create_table(f"{domain}.{name}", schema=arrow_table(spec, []).schema, location=f"file://{os.path.join(lake, domain, name)}")
-    if spec.get("partition"):
+    props = {"format-version": str(spec["format-version"])} if spec.get("format-version") else {}
+    t = cat.create_table(f"{domain}.{name}", schema=arrow_table(spec, []).schema, location=f"file://{os.path.join(lake, domain, name)}", properties=props)
+    evolve = spec.get("evolve")                       # {"from": column, "after": n}: Iceberg starts as identity(column) and moves to the identity partition after n appends
+    if evolve:
+        with t.update_spec() as u:
+            u.add_field(evolve["from"], IdentityTransform(), "evolved_from")
+    elif spec.get("partition"):
         with t.update_spec() as u:
             for p in spec["partition"]:
                 u.add_field(p, IdentityTransform(), p)
-    for rows in spec["appends"]:
+    for i, rows in enumerate(spec["appends"], 1):
         t = cat.load_table(f"{domain}.{name}")
         t.append(arrow_table(spec, rows))
+        if evolve and i == evolve["after"]:
+            with cat.load_table(f"{domain}.{name}").update_spec() as u:
+                u.remove_field("evolved_from")
+                for p in spec["partition"]:
+                    u.add_field(p, IdentityTransform(), p)
     d = spec.get("delete")
     if d:
         t = cat.load_table(f"{domain}.{name}")

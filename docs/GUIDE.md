@@ -19,7 +19,7 @@ an append-only commit log, one version per commit; they differ from Delta in whe
 | Store | Format | Built on | Where it can live |
 |---|---|---|---|
 | `delta` (`DeltaStore`) | Delta Lake tables, with deletion vectors and column mapping on read | Delta Kernel's native engine (the Hadoop engine is not in the product) | local disk, `s3://`, `mem://` |
-| `iceberg` (`IcebergStore`) | Iceberg tables, catalogs `none` (path tables), REST, Glue, S3 Tables | iceberg-core and Parquet | local disk, `s3://`, `mem://` |
+| `iceberg` (`IcebergStore`) | Iceberg tables, catalogs `none` (path tables), REST (Glue, Polaris, Unity, Nessie through their REST endpoints), S3 Tables, JDBC (a PostgreSQL database holds the standard `iceberg_tables` rows; `url`, `user`, `password-env`) | iceberg-core and Parquet | local disk, `s3://`, `mem://` |
 | `files` (`FilesStore`) | plain JSON Lines day files `<root>/<domain>/<date>/<kind>.jsonl` with a commit log | the JDK | local disk |
 | `postgres` (`PostgresStore`) | a database schema: a table's segments are rows of typed columns, listed by the commit log | the PostgreSQL JDBC driver, `COPY` | a PostgreSQL 14+ server (`postgresql://host:port/database/schema`) |
 | `aerospike` (`AerospikeStore`) | a namespace: a table is a set, one record per row, listed by the commit log | the Aerospike Java client | an Aerospike server, Community Edition enough (`aerospike://host:port/namespace`) |
@@ -59,7 +59,7 @@ lake: risk                      # the name (the file's name)
 format: delta                   # delta | iceberg | postgres | aerospike; a table may say otherwise
 root: s3://bucket/prefix        # a folder, s3://, or mem://<store>; none: <data>/delta/<lake>
 storage: {region: ${AWS_REGION:us-east-1}}     # how to reach the root; secrets are never in the file
-catalog: {type: none}           # Iceberg: none | rest | glue | s3tables
+catalog: {type: none}           # Iceberg: none | rest | glue | s3tables | jdbc (url, user, password-env: the NAME of a variable)
 defaults: {load-mode: replace}  # any table key
 tables:
   risk.trade:                   # <domain>.<kind>   (a second table of one kind: risk.trade_b with kind: trade)

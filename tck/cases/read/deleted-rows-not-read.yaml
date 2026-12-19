@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
 # a row deleted as other writers delete it (Delta: a deletion vector on the file; files: a commit without the line): ids, documents,
-# columns, vectors and vectorsOf all leave it out (D1). Iceberg's delete files are applied by its reader in every read: proven by
-# IcebergReadDeletesTest (lake-iceberg), as the kit has no Iceberg delete-file writer on its class path.
-stores: [delta, files]
+# columns, vectors and vectorsOf all leave it out (D1). Iceberg: a position-delete file written by iceberg-core's own writer (lake-tck
+# IcebergRowDelete), one row-delta commit, as Spark deletes.
+stores: [delta, iceberg, files]
 not-on:
   mem: the kit writes the deletion vector and the commit on the local disk
   s3: the kit writes the deletion vector and the commit on the local disk
