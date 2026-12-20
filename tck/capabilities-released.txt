@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
-# The capabilities (and their gap rows) of the LAST RELEASE TAG, v0.10.0. Written only by the release step (tools/release/capabilities_released.py),
+# The capabilities (and their gap rows) of the LAST RELEASE TAG, v0.11.0. Written only by the release step (tools/release/capabilities_released.py),
 # never by hand and never in a feature commit. A capability named here never gains a row in tck/capabilities.yaml (StoreCapabilitiesTest): a row
 # of a released capability exists only if it is listed below as `row <format> <CAPABILITY>`. A capability not listed is new since the tag and may
 # arrive with rows once, in the commit that introduces it.
@@ -15,4 +15,11 @@ capability TIME_TRAVEL
 capability ATOMIC_COMMIT
 capability SCHEMA_EVOLUTION
 capability TYPED_LIST_COLUMNS
+capability PARTITION_BY_COLUMNS
+capability NUL_IN_TEXT
 capability PROMOTED_COLUMNS
+row iceberg PARTITION_BY_COLUMNS
+row files PARTITION_BY_COLUMNS
+row postgres PARTITION_BY_COLUMNS
+row postgres NUL_IN_TEXT
+row aerospike PARTITION_BY_COLUMNS
