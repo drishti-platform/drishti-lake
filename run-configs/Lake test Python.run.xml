@@ -3,7 +3,7 @@
   Drishti Lake. Proprietary: see LICENSE.
 
   Lake: test Python: the Python package's tests (python/tests; they run the Java loader too: build first).
-  Use it when: before a commit of Python code; install once: pip install -e "python[test]".
+  Use it when: before a commit of Python code; install once: pip install -e python pytest.
   Needs a Python 3.10+ interpreter (PyCharm: Settings, Project, Python Interpreter).
   Shared, so it is in git: copy the configuration (Ctrl+D) to change it; a pull overwrites this file.
 -->

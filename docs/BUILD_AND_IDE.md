@@ -7,7 +7,7 @@ The one build guide of this repository.
 
 | Need | Version | Used for |
 |---|---|---|
-| JDK | 21 or later | the Java build (`java/mvnw` downloads Maven) |
+| JDK | 25 (the build refuses any other) | the Java build (`java/mvnw` downloads Maven) |
 | Python | 3.13 (3.11 is the minimum) | the Python package, the parity kit, the checks; no virtual environment: use the Python you choose |
 | [uv](https://docs.astral.sh/uv/) | any recent | the Delta interop tests (delta-rs at pinned versions), the wheel build; **required, never skipped** |
 | Drishti Tools | an installed tag | a build dependency (`com.ash.drishtiplatform.tools`, version `drishti.tools.version` in `java/lake-bom/pom.xml`) |

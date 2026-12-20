@@ -6,7 +6,7 @@ summary: >-
   file, the loader and its inbox, retention, undo and relocation, the read API, data contracts and an in-memory lake, on the official
   libraries, with a parity kit that holds every store to the same behaviour.
 coordinates: {groupId: com.ash.drishtiplatform.lake, package: com.ash.drishtiplatform.lake, python: drishti_lake}
-java: 21
+java: 25
 python: 3.13 (minimum 3.11)
 modules: [lake-bom, lake-api, lake-io, lake-contracts, lake-config, lake-delta, lake-iceberg, lake-files, lake-memory, lake-rowstore, lake-postgres, lake-aerospike, lake-load, lake-tck, lake-guards]
 depends-on: [Drishti Tools (com.ash.drishtiplatform.tools), delta-kernel, iceberg-core, parquet, AWS SDK 2, the PostgreSQL JDBC driver, the Aerospike Java client; Python: deltalake, pyarrow, pyyaml, jsonschema]
@@ -62,11 +62,11 @@ loader for Delta on the same lake file and holds the data contracts.
 
 | Need | Version | For |
 |---|---|---|
-| JDK | 21 or later | the Java build (`java/mvnw` downloads Maven) |
+| JDK | 25 (the build refuses any other) | the Java build (`java/mvnw` downloads Maven); a program that uses the library runs on Java 25 with `--enable-native-access=ALL-UNNAMED` |
 | Python | 3.13 (3.11 is the package's minimum) | the Python package, the parity kit, the checks |
 
 Python needs `deltalake`, `pyarrow`, `pyyaml` and `jsonschema`. Drishti never makes a virtual environment: install them into the Python you choose
-(`python3 -m pip install -e "python[test]"`; Windows `py -3.13 -m pip install -e "python[test]"`).
+(`python3 -m pip install -e python pytest`; Windows `py -3.13 -m pip install -e python pytest`).
 
 ## Build and test on its own
 
