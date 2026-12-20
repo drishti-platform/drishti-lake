@@ -28,8 +28,8 @@ documentation 2.0, pages "Delta Extension" and "Iceberg Extension: Overview". Wh
   and `lake.append-only` are table properties and change nothing for a reader. DuckDB's `delta` extension reads deletion vectors and column mapping
   in any case, so neither blocks Postgres.
 - **Interop** with other Delta readers is a tested property: delta-rs reads these tables, both directions, in every build's gate.
-- **Not visible from outside:** a lake whose root is `mem://<store>` lives in the memory of the Drishti process; Postgres cannot read it. The files
-  store (`format: files`, plain JSON Lines) is not a Delta table either: use a Delta or Iceberg lake for this page.
+- **Not visible from outside:** a lake whose root is `mem://<store>` lives in the memory of the Drishti process; Postgres cannot read it. A table written as plain JSON
+  Lines day files (`target.format: files` in a load file) is not a Delta table either: use a Delta or Iceberg lake for this page.
 
 ## Set up
 
