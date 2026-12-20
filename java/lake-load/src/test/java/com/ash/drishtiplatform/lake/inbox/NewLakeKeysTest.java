@@ -130,6 +130,22 @@ class NewLakeKeysTest {
     }
 
     @Test
+    void aPackWhoseConnectorsSayPluginLakeNamesTheSameTables() throws Exception {
+        Path pack = bookPack(tmp);
+        var runtime = com.ash.drishtiplatform.lake.LakeRuntime.fromProcess();
+        List<PackEntry.PackTable> before = PackEntry.tables(runtime, pack);
+        Path file = pack.resolve("pack.yaml");
+        String text = Files.readString(file);
+        assertThat(text).contains("plugin: delta");
+        Files.writeString(file, text.replace("plugin: delta", "plugin: lake"));
+        assertThat(before).isNotEmpty();
+        assertThat(PackEntry.tables(runtime, pack)).isEqualTo(before);
+        Routes.Route r = Routes.read(runtime, tmp.resolve("none.yaml"), "demo", packs(pack)).route("trade_endur.2026-11-06.jsonl.gz", null);
+        assertThat(r.kind()).isEqualTo("trade");
+        assertThat(r.connector()).isEqualTo("trade-endur");
+    }
+
+    @Test
     void aTableNameResolvesToItsKindAndConnectorAndUnderscoresMatchHyphens() throws Exception {
         Path pack = bookPack(tmp);
         Routes routes = Routes.read(com.ash.drishtiplatform.lake.LakeRuntime.fromProcess(), tmp.resolve("none.yaml"), "demo", packs(pack));

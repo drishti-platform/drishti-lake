@@ -137,7 +137,7 @@ public record PackEntry(String domain, String table, String key, String date, Li
         for (var it = defs.fields(); it.hasNext(); ) {
             var e = it.next();
             JsonNode c = e.getValue();
-            if (!"delta".equals(c.path("plugin").asText()) && !"iceberg".equals(c.path("plugin").asText())) {
+            if (!ConnectorLake.PLUGINS.contains(c.path("plugin").asText())) {
                 continue;
             }
             first = first == null ? c : first;
@@ -146,7 +146,7 @@ public record PackEntry(String domain, String table, String key, String date, Li
             }
         }
         if (connector == null && chosen == null) {
-            chosen = first;                                    // as lake build: the pack's first Delta connector
+            chosen = first;                                    // as lake build: the pack's first lake connector
         }
         if (connector != null && chosen == null) {
             throw new IllegalArgumentException("source.connector " + connector + ": the pack " + name + " has no Delta or Iceberg connector of that name");
@@ -209,11 +209,11 @@ public record PackEntry(String domain, String table, String key, String date, Li
         }
     }
 
-    /** One table a pack's Delta or Iceberg connector writes: its folder ({@code trade_endur}), its kind and the connector. */
+    /** One table a pack's lake connector writes: its folder ({@code trade_endur}), its kind and the connector. */
     public record PackTable(String table, String kind, String connector) {}
 
     /**
-     * Every table the pack's Delta and Iceberg connectors write, by folder ({@code trade_endur} of {@code trade-endur}; a kind's own name
+     * Every table the pack's lake connectors ({@link ConnectorLake#PLUGINS}) write, by folder ({@code trade_endur} of {@code trade-endur}; a kind's own name
      * when the connector names no table): a tar's folder or a file's name may be a table name, which resolves to its kind and connector.
      */
     public static List<PackTable> tables(com.ash.drishtiplatform.lake.LakeRuntime runtime, Path pack) throws IOException {
@@ -224,7 +224,7 @@ public record PackEntry(String domain, String table, String key, String date, Li
         for (var it = defs.fields(); it.hasNext(); ) {
             var e = it.next();
             JsonNode c = e.getValue();
-            if (!"delta".equals(c.path("plugin").asText()) && !"iceberg".equals(c.path("plugin").asText())) {
+            if (!ConnectorLake.PLUGINS.contains(c.path("plugin").asText())) {
                 continue;
             }
             for (JsonNode k : c.path("kinds")) {

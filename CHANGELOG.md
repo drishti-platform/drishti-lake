@@ -5,6 +5,7 @@ Entries are written per release; unreleased work is listed first.
 
 ## Unreleased (i12)
 
+- **A pack's tables are found under every lake plugin name (i12).** `PackEntry` read only connectors of plugin `delta` or `iceberg`; a pack that says `plugin: lake` (or `postgres`, `aerospike`) named no tables, so a load named by its table did not find its kind.
 - **Libraries (i12).** Jackson 2.23.1 (BOM), Logback 1.5.38 (S3Mock test pins).
 - **JUnit 6.1.3 (i12).** Jupiter and Platform share one number (6.1.3) in every build; test sources changed only where the compiler or a test said so.
 - **Java 25 only (i12).** The build needs Java 25 (`maven.compiler.release` 25, enforcer `[25,26)`, maven-compiler-plugin 3.14.1); Java 21 is no longer supported. The tools' default JDK (`LAKE_JAVA_HOME`), the VS Code workspace (JavaSE-25) and the docs say Java 25. `api-surface.txt` names `sealed` on `load.LoadInput` and `spi.Expr` (Java 25 prints it; the API is unchanged). `ChunkPool` frees chunks by closing their own FFM arena instead of `sun.misc.Unsafe.invokeCleaner`; the chunks still count against `-XX:MaxDirectMemorySize` (read, with the JVM's other options, in one internal place, `lake.memory.internal.JvmOptions`, for the chunk pools and the host checks). Test JVMs run with `--enable-native-access=ALL-UNNAMED` (the native compression libraries).
