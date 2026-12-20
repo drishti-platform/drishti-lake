@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## Unreleased (i12)
+## 0.11.0 (2026-12-19)
 
 **Needs Java 25.** Every Java part of Drishti Lake is built for Java 25 and no longer runs on Java 21. Give the JVM `--enable-native-access=ALL-UNNAMED` (the compression libraries are native).
 
