@@ -653,9 +653,14 @@ final class DeltaTable {
         return Optional.empty();
     }
 
+    /** Most files of a date whose columns are read at once ({@link #columns}): the machine's cores, at most 8. */
+    static final int COLUMN_THREADS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+
     /**
      * Columns of the date's rows, read without documents: the id and each named column ({@code physical} name to
-     * whether it is a number). Repeated text values (books, desks, currencies) share one string.
+     * whether it is a number). Repeated text values (books, desks, currencies) share one string. The date's files are read
+     * at once, one a thread ({@link #COLUMN_THREADS}), and joined in file order: the rows and their order are those of a read
+     * one file after the other.
      */
     com.ash.drishtiplatform.lake.rows.ColumnSet columns(Layout layout, LocalDate date, Map<String, String> pathToColumn, Map<String, Boolean> numeric) {
         List<Row> files = layout.files().getOrDefault(date, List.of());
@@ -668,82 +673,173 @@ final class DeltaTable {
             schema = schema.add(pathToColumn.get(p), numeric.get(p) ? io.delta.kernel.types.DoubleType.DOUBLE
                     : have instanceof io.delta.kernel.types.StringType || have == null || !isScalar(have) ? StringType.STRING : have);
         }
-        List<String> ids = new ArrayList<>();
-        Map<String, List<double[]>> nums = new LinkedHashMap<>();
-        Map<String, List<String>> texts = new LinkedHashMap<>();
-        Map<String, Map<String, String>> interned = new java.util.HashMap<>();
-        paths.forEach(p -> {
-            if (numeric.get(p)) {
-                nums.put(p, new ArrayList<>());
-            } else {
-                texts.put(p, new ArrayList<>());
-                interned.put(p, new java.util.HashMap<>());
-            }
-        });
+        Map<String, java.util.concurrent.ConcurrentHashMap<String, String>> interned = new java.util.HashMap<>();   // shared by the files' threads
+        paths.stream().filter(p -> !numeric.get(p)).forEach(p -> interned.put(p, new java.util.concurrent.ConcurrentHashMap<>()));
         Map<String, Integer> shadow = shadow(layout, date);
-        for (int fi = 0; fi < files.size(); fi++) {
-            Row file = files.get(fi);
-            int fileIndex = fi;
-            // a partition column (PRODUCT_TYPE=Cash/) is not in the Parquet file: its one value for the file is in the log
-            Map<String, String> partition = InternalScanFileUtils.getPartitionValues(file);
-            var deleted = deleted(file);
-            int rowIndexAt = paths.size() + 1;
-            raw(file, withRowIndex(layout.physical(schema), deleted), Optional.empty(), batch -> {
-                int n = batch.getSize();
-                io.delta.kernel.data.ColumnVector idv = batch.getColumnVector(0);
-                io.delta.kernel.data.ColumnVector rix = deleted == null ? null : batch.getColumnVector(rowIndexAt);
-                boolean[] keep = new boolean[n];
-                int kept = 0;
-                for (int r = 0; r < n; r++) {
-                    String id = idv.isNullAt(r) ? "" : idv.getString(r);
-                    keep[r] = live(deleted, rix, r) && seen(shadow, id, fileIndex);                  // an older load's copy of an id a newer load wrote: not seen
-                    if (keep[r]) {
-                        ids.add(id);
-                        kept++;
-                    }
-                }
-                for (int c = 0; c < paths.size(); c++) {
-                    String p = paths.get(c);
-                    io.delta.kernel.data.ColumnVector v = batch.getColumnVector(c + 1);
-                    String fixed = partition.get(layout.phys(pathToColumn.get(p)));
-                    if (numeric.get(p)) {
-                        double[] chunk = new double[kept];
-                        double whole = fixed == null ? Double.NaN : partitionNumber(fixed);
-                        int k = 0;
-                        for (int r = 0; r < n; r++) {
-                            if (keep[r]) {
-                                chunk[k++] = fixed != null ? whole : v.isNullAt(r) ? Double.NaN : v.getDouble(r);
-                            }
-                        }
-                        nums.get(p).add(chunk);
-                    } else {
-                        Map<String, String> pool = interned.get(p);
-                        List<String> out = texts.get(p);
-                        for (int r = 0; r < n; r++) {
-                            if (!keep[r]) {
-                                continue;
-                            }
-                            String s = fixed != null ? fixed : v.isNullAt(r) ? null : text(v, r);
-                            out.add(s == null || pool.size() > 200_000 ? s : pool.computeIfAbsent(s, x -> x));
-                        }
-                    }
+        StructType asked = schema;
+        FileColumns[] parts = new FileColumns[files.size()];
+        eachFile(files.size(), fi -> parts[fi] = fileColumns(layout, files.get(fi), fi, asked, paths, pathToColumn, numeric, shadow, interned));
+        int rows = 0;
+        for (FileColumns f : parts) {
+            rows += f.ids.size();
+        }
+        String[] ids = new String[rows];
+        Map<String, double[]> numbers = new LinkedHashMap<>();
+        Map<String, String[]> text = new LinkedHashMap<>();
+        for (String p : paths) {
+            if (numeric.get(p)) {
+                numbers.put(p, new double[rows]);
+            } else {
+                text.put(p, new String[rows]);
+            }
+        }
+        int at = 0;
+        for (FileColumns f : parts) {
+            int n = f.ids.size();
+            for (int r = 0; r < n; r++) {
+                ids[at + r] = f.ids.get(r);
+            }
+            int base = at;
+            f.nums.forEach((p, chunks) -> {
+                double[] all = numbers.get(p);
+                int w = base;
+                for (double[] c : chunks) {
+                    System.arraycopy(c, 0, all, w, c.length);
+                    w += c.length;
                 }
             });
+            f.texts.forEach((p, list) -> {
+                String[] all = text.get(p);
+                for (int r = 0; r < list.size(); r++) {
+                    all[base + r] = list.get(r);
+                }
+            });
+            at += n;
         }
-        Map<String, double[]> numbers = new LinkedHashMap<>();
-        nums.forEach((p, chunks) -> {
-            double[] all = new double[ids.size()];
-            int at = 0;
-            for (double[] c : chunks) {
-                System.arraycopy(c, 0, all, at, c.length);
-                at += c.length;
-            }
-            numbers.put(p, all);
-        });
-        Map<String, String[]> text = new LinkedHashMap<>();
-        texts.forEach((p, list) -> text.put(p, list.toArray(new String[0])));
-        return new com.ash.drishtiplatform.lake.rows.ColumnSet(ids.toArray(new String[0]), numbers, text, date == LocalDate.MIN ? null : date);
+        return new com.ash.drishtiplatform.lake.rows.ColumnSet(ids, numbers, text, date == LocalDate.MIN ? null : date);
     }
+
+    /** One file's part of {@link #columns}: its kept rows' ids and columns, in the file's row order. */
+    private static final class FileColumns {
+        final List<String> ids = new ArrayList<>();
+        final Map<String, List<double[]>> nums = new LinkedHashMap<>();
+        final Map<String, List<String>> texts = new LinkedHashMap<>();
+    }
+
+    private FileColumns fileColumns(Layout layout, Row file, int fileIndex, StructType schema, List<String> paths, Map<String, String> pathToColumn,
+            Map<String, Boolean> numeric, Map<String, Integer> shadow, Map<String, java.util.concurrent.ConcurrentHashMap<String, String>> interned) {
+        FileColumns out = new FileColumns();
+        paths.forEach(p -> {
+            if (numeric.get(p)) {
+                out.nums.put(p, new ArrayList<>());
+            } else {
+                out.texts.put(p, new ArrayList<>());
+            }
+        });
+        // a partition column (PRODUCT_TYPE=Cash/) is not in the Parquet file: its one value for the file is in the log
+        Map<String, String> partition = InternalScanFileUtils.getPartitionValues(file);
+        var deleted = deleted(file);
+        int rowIndexAt = paths.size() + 1;
+        raw(file, withRowIndex(layout.physical(schema), deleted), Optional.empty(), batch -> {
+            int n = batch.getSize();
+            io.delta.kernel.data.ColumnVector idv = batch.getColumnVector(0);
+            io.delta.kernel.data.ColumnVector rix = deleted == null ? null : batch.getColumnVector(rowIndexAt);
+            boolean[] keep = new boolean[n];
+            int kept = 0;
+            for (int r = 0; r < n; r++) {
+                String id = idv.isNullAt(r) ? "" : idv.getString(r);
+                keep[r] = live(deleted, rix, r) && seen(shadow, id, fileIndex);                  // an older load's copy of an id a newer load wrote: not seen
+                if (keep[r]) {
+                    out.ids.add(id);
+                    kept++;
+                }
+            }
+            for (int c = 0; c < paths.size(); c++) {
+                String p = paths.get(c);
+                io.delta.kernel.data.ColumnVector v = batch.getColumnVector(c + 1);
+                String fixed = partition.get(layout.phys(pathToColumn.get(p)));
+                if (numeric.get(p)) {
+                    double[] chunk = new double[kept];
+                    double whole = fixed == null ? Double.NaN : partitionNumber(fixed);
+                    int k = 0;
+                    for (int r = 0; r < n; r++) {
+                        if (keep[r]) {
+                            chunk[k++] = fixed != null ? whole : v.isNullAt(r) ? Double.NaN : v.getDouble(r);
+                        }
+                    }
+                    out.nums.get(p).add(chunk);
+                } else {
+                    java.util.concurrent.ConcurrentHashMap<String, String> pool = interned.get(p);
+                    List<String> to = out.texts.get(p);
+                    for (int r = 0; r < n; r++) {
+                        if (!keep[r]) {
+                            continue;
+                        }
+                        String s = fixed != null ? fixed : v.isNullAt(r) ? null : text(v, r);
+                        to.add(s == null ? null : shared(pool, s));
+                    }
+                }
+            }
+        });
+        return out;
+    }
+
+    /** {@code s}, or the equal string the column already holds (at most 200,000 kept a column: past that each row keeps its own). */
+    private static String shared(java.util.concurrent.ConcurrentHashMap<String, String> pool, String s) {
+        String had = pool.get(s);
+        if (had != null || pool.size() > 200_000) {
+            return had == null ? s : had;
+        }
+        had = pool.putIfAbsent(s, s);
+        return had == null ? s : had;
+    }
+
+    /**
+     * Runs {@code read} for files {@code 0..n-1}: one after the other on this thread when there is one file or one core, else at most
+     * {@link #COLUMN_THREADS} at once; the first failure in file order is the one thrown, and the reads still running are stopped.
+     */
+    static void eachFile(int n, java.util.function.IntConsumer read) {
+        int threads = Math.min(COLUMN_THREADS, n);
+        if (threads <= 1) {
+            for (int i = 0; i < n; i++) {
+                read.accept(i);
+            }
+            return;
+        }
+        int pool = COLUMN_POOLS.incrementAndGet();
+        java.util.concurrent.atomic.AtomicInteger t = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
+            Thread th = new Thread(r, "drishti-column-read-" + pool + "-" + t.incrementAndGet());
+            th.setDaemon(true);
+            return th;
+        });
+        try {
+            List<java.util.concurrent.Future<?>> done = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                int file = i;
+                done.add(ex.submit(() -> read.accept(file)));
+            }
+            for (java.util.concurrent.Future<?> f : done) {
+                f.get();
+            }
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable c = e.getCause();
+            if (c instanceof RuntimeException re) {
+                throw re;
+            }
+            if (c instanceof Error er) {
+                throw er;
+            }
+            throw new IllegalStateException(c.getMessage(), c);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("the read was interrupted", e);
+        } finally {
+            ex.shutdownNow();
+        }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger COLUMN_POOLS = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * The date's rows with one vector column ({@code list<double>}, or {@code list<float>}: exposure paths may be float32,
