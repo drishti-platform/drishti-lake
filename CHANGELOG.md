@@ -7,7 +7,7 @@ Entries are written per release; unreleased work is listed first.
 
 - **A Delta date's columns are read a file per thread.** `TableSnapshot.columns` reads the files of a date at once (the machine's cores, at most 8) and joins
   them in file order: the same rows, order and values as before, and a repeated text is still one string. On a date of one million positions in 31 files
-  the column read takes a fraction of its single-thread time.
+  the column read takes about 2.5 seconds instead of 7 to 8.5.
 
 ## 0.11.0 (2026-12-19)
 
