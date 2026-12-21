@@ -8,6 +8,9 @@ Entries are written per release; unreleased work is listed first.
 - **A Delta date's columns are read a file per thread.** `TableSnapshot.columns` reads the files of a date at once (the machine's cores, at most 8) and joins
   them in file order: the same rows, order and values as before, and a repeated text is still one string. On a date of one million positions in 31 files
   the column read takes about 2.5 seconds instead of 7 to 8.5.
+- **An Iceberg date's columns are read as Delta's are.** Iceberg read a date's files at once without a bound; it now takes the same at most 8 at once (the
+  machine's cores) through the same code as Delta, joined in file order. The rows, their order and values are unchanged, and the same data on Delta and on
+  Iceberg gives the same values bit for bit. A date of 100,000 positions in 8 files is read in 30 to 45 ms on either store, as before.
 
 ## 0.11.0 (2026-12-19)
 
