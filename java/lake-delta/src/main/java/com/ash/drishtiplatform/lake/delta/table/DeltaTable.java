@@ -653,13 +653,10 @@ final class DeltaTable {
         return Optional.empty();
     }
 
-    /** Most files of a date whose columns are read at once ({@link #columns}): the machine's cores, at most 8. */
-    static final int COLUMN_THREADS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
-
     /**
      * Columns of the date's rows, read without documents: the id and each named column ({@code physical} name to
      * whether it is a number). Repeated text values (books, desks, currencies) share one string. The date's files are read
-     * at once, one a thread ({@link #COLUMN_THREADS}), and joined in file order: the rows and their order are those of a read
+     * at once, one a thread ({@link com.ash.drishtiplatform.lake.rows.FileReads}), and joined in file order: the rows and their order are those of a read
      * one file after the other.
      */
     com.ash.drishtiplatform.lake.rows.ColumnSet columns(Layout layout, LocalDate date, Map<String, String> pathToColumn, Map<String, Boolean> numeric) {
@@ -677,8 +674,8 @@ final class DeltaTable {
         paths.stream().filter(p -> !numeric.get(p)).forEach(p -> interned.put(p, new java.util.concurrent.ConcurrentHashMap<>()));
         Map<String, Integer> shadow = shadow(layout, date);
         StructType asked = schema;
-        FileColumns[] parts = new FileColumns[files.size()];
-        eachFile(files.size(), fi -> parts[fi] = fileColumns(layout, files.get(fi), fi, asked, paths, pathToColumn, numeric, shadow, interned));
+        List<FileColumns> parts = com.ash.drishtiplatform.lake.rows.FileReads.perFile(files.size(),
+                fi -> fileColumns(layout, files.get(fi), fi, asked, paths, pathToColumn, numeric, shadow, interned));
         int rows = 0;
         for (FileColumns f : parts) {
             rows += f.ids.size();
@@ -776,70 +773,13 @@ final class DeltaTable {
                             continue;
                         }
                         String s = fixed != null ? fixed : v.isNullAt(r) ? null : text(v, r);
-                        to.add(s == null ? null : shared(pool, s));
+                        to.add(com.ash.drishtiplatform.lake.rows.FileReads.shared(pool, s));
                     }
                 }
             }
         });
         return out;
     }
-
-    /** {@code s}, or the equal string the column already holds (at most 200,000 kept a column: past that each row keeps its own). */
-    private static String shared(java.util.concurrent.ConcurrentHashMap<String, String> pool, String s) {
-        String had = pool.get(s);
-        if (had != null || pool.size() > 200_000) {
-            return had == null ? s : had;
-        }
-        had = pool.putIfAbsent(s, s);
-        return had == null ? s : had;
-    }
-
-    /**
-     * Runs {@code read} for files {@code 0..n-1}: one after the other on this thread when there is one file or one core, else at most
-     * {@link #COLUMN_THREADS} at once; the first failure in file order is the one thrown, and the reads still running are stopped.
-     */
-    static void eachFile(int n, java.util.function.IntConsumer read) {
-        int threads = Math.min(COLUMN_THREADS, n);
-        if (threads <= 1) {
-            for (int i = 0; i < n; i++) {
-                read.accept(i);
-            }
-            return;
-        }
-        int pool = COLUMN_POOLS.incrementAndGet();
-        java.util.concurrent.atomic.AtomicInteger t = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
-            Thread th = new Thread(r, "drishti-column-read-" + pool + "-" + t.incrementAndGet());
-            th.setDaemon(true);
-            return th;
-        });
-        try {
-            List<java.util.concurrent.Future<?>> done = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) {
-                int file = i;
-                done.add(ex.submit(() -> read.accept(file)));
-            }
-            for (java.util.concurrent.Future<?> f : done) {
-                f.get();
-            }
-        } catch (java.util.concurrent.ExecutionException e) {
-            Throwable c = e.getCause();
-            if (c instanceof RuntimeException re) {
-                throw re;
-            }
-            if (c instanceof Error er) {
-                throw er;
-            }
-            throw new IllegalStateException(c.getMessage(), c);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("the read was interrupted", e);
-        } finally {
-            ex.shutdownNow();
-        }
-    }
-
-    private static final java.util.concurrent.atomic.AtomicInteger COLUMN_POOLS = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * The date's rows with one vector column ({@code list<double>}, or {@code list<float>}: exposure paths may be float32,

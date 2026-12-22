@@ -38,6 +38,12 @@ projection and pushdown; the table's columns and dates; delete whole dates; undo
 one wins or both commit, none corrupts). Interop is proven both ways with the official tools: delta-rs reads our Delta tables (47 partition
 values of every special-character class) and our reader reads delta-rs's, with Spark's Hive escaping for folder names.
 
+**Reads of a date of several files, Delta and Iceberg alike.** A column read (`TableSnapshot.columns`) reads the date's files at once, one a thread
+(the machine's cores, at most 8), and joins them in the store's file order: the rows, their order and the shared text strings are those of a read one
+file after the other. A vector read (`TableSnapshot.vectors`) decodes several files at once when its reader asks for it (a Drishti server:
+`drishti.engine-lib.read-decoders`) and still hands the rows over in file order, on the reader's thread. Both stores give the same rows with the same
+values, bit for bit; each keeps its own file order.
+
 Every table has the same shape: `id` (text), `doc` (the JSON document), `business_date` (date, the first partition column), the partition
 columns, the promoted columns as typed columns, the vector columns, `_load_id` and `_source_file`.
 

@@ -27,9 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Optional;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
@@ -205,25 +203,12 @@ abstract class KindTable {
         return fp ^ ((long) files << 48);
     }
 
-    /** Reads each of the day's files on its own virtual thread (a day has a few large files), in file order. */
+    /**
+     * Reads the day's files at once, at most {@link com.ash.drishtiplatform.lake.rows.FileReads#THREADS} (the machine's cores, at most 8), as Delta
+     * does; the parts in file order.
+     */
     <T> List<T> perFile(Day day, IntFunction<T> read) {
-        List<Future<T>> running = new ArrayList<>();
-        for (int i = 0; i < day.files().size(); i++) {
-            int file = i;
-            running.add(pool.submit(() -> read.apply(file)));
-        }
-        List<T> out = new ArrayList<>();
-        try {
-            for (Future<T> f : running) {
-                out.add(f.get());
-            }
-        } catch (ExecutionException e) {
-            throw e.getCause() instanceof RuntimeException re ? re : new IllegalStateException(e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
-        return out;
+        return com.ash.drishtiplatform.lake.rows.FileReads.perFile(day.files().size(), read);
     }
 
     /** The commit order of the day's file {@code file} (its data sequence number); the file's place in the day by default. */
@@ -439,14 +424,14 @@ abstract class KindTable {
         String[] ids = new String[n];
         Map<String, double[]> numbers = new LinkedHashMap<>();
         Map<String, String[]> texts = new LinkedHashMap<>();
-        List<Map<String, String>> pools = new ArrayList<>();
+        List<java.util.concurrent.ConcurrentHashMap<String, String>> pools = new ArrayList<>();
         for (int c = 0; c < paths.size(); c++) {
             if (num[c]) {
                 numbers.put(paths.get(c), new double[n]);
             } else {
                 texts.put(paths.get(c), new String[n]);
             }
-            pools.add(new HashMap<>());
+            pools.add(new java.util.concurrent.ConcurrentHashMap<>());
         }
         int at = 0;
         for (Object[] chunk : perFile) {
@@ -466,10 +451,9 @@ abstract class KindTable {
                     }
                 } else {
                     String[] out = texts.get(paths.get(c));
-                    Map<String, String> pool = pools.get(c);
+                    java.util.concurrent.ConcurrentHashMap<String, String> pool = pools.get(c);
                     for (int i = 0; i < v.size(); i++) {
-                        String s = (String) v.get(i);
-                        out[at + i] = s == null || pool.size() > 200_000 ? s : pool.computeIfAbsent(s, x -> x);
+                        out[at + i] = com.ash.drishtiplatform.lake.rows.FileReads.shared(pool, (String) v.get(i));
                     }
                 }
             }
