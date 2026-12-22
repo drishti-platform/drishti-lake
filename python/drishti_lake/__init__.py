@@ -6,4 +6,4 @@ archives), ``config`` (the loader's configuration file), ``delta`` (the writer),
 ``contracts`` (data contracts: schema, reader, checks, pages), ``source`` (the one source API for Python: tables, columns, vectors,
 scans as the caller, over Flight or a mapped file; ``_flight`` is its only wire)."""
 
-__version__ = "0.11.0"
+__version__ = "0.11.1"

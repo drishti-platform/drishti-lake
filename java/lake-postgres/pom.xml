@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.drishtiplatform.lake</groupId>
     <artifactId>lake-parent</artifactId>
-    <version>0.11.0</version>
+    <version>0.11.1</version>
   </parent>
   <artifactId>lake-postgres</artifactId>
   <name>Drishti Lake: the PostgreSQL store (typed tables, one segment log, COPY writer)</name>
