@@ -3,6 +3,11 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## Unreleased
+
+- **Every shipped data contract is checked to parse.** A guard test reads each `*.contract.yaml` of this repository and fails on one that is not
+  valid YAML or not a mapping (an unescaped apostrophe in a single-quoted line is enough), before the server would read it as no contract.
+
 ## 0.11.1 (2026-12-29)
 
 - **A Delta date's columns are read a file per thread.** `TableSnapshot.columns` reads the files of a date at once (the machine's cores, at most 8) and joins
