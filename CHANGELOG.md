@@ -7,6 +7,7 @@ Entries are written per release; unreleased work is listed first.
 
 - **Every shipped data contract is checked to parse.** A guard test reads each `*.contract.yaml` of this repository and fails on one that is not
   valid YAML or not a mapping (an unescaped apostrophe in a single-quoted line is enough), before the server would read it as no contract.
+- Documentation checked against the code: link labels of the guide, the kit's case areas and a settings folder in the guide.
 
 ## 0.11.1 (2026-12-29)
 
