@@ -238,7 +238,7 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   (`.tar`, `.tar.gz`, `.tgz`) is `<table>/<YYYY-MM-DD>/<file>.jsonl[.gz|.zst]`: every member dated by its folder, each table loaded, and any
   other layout refuses the whole archive listing every problem. Absolute or `..` names, links, devices, encrypted members and nested archives
   are refused; the caps are checked from the listing before a byte is decompressed.
-- **Modes.** `replace-date` (the old words `replace` and `overwrite-dates` are accepted with one WARN per load and refused from i14): each business date of the input replaces that date's rows in one commit;
+- **Modes.** `replace-date` (the old words `replace` and `overwrite-dates` are accepted with one WARN per load; they are deprecated): each business date of the input replaces that date's rows in one commit;
   `overwrite-partitions`: of each business date only the partitions the input brings (its `partition-by` values after the date, an empty
   value as null) are replaced, in one commit, and the date's other partitions stay (a feed re-sending one legal entity's day, systems that
   each write their own partition of a shared table); without `partition-by` it replaces the date; with the drop guard (`guard.max-drop-share`,
