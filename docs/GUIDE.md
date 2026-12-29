@@ -127,7 +127,7 @@ lake's root and path by convention.
 
 Settings are read per instance (`LakeRuntime`), never from a global: a `-D` system property, then the environment variable of the same name
 (`lake.data.dir` is `LAKE_DATA_DIR`), then `lake.settings.file`. The folders are `lake.home`, `lake.config.dir`, `lake.data.dir`,
-`lake.lakes.dir`, `lake.lakes.files` (further lake files or folders, comma separated, read after the lake folder in that order; a lake name in two files is refused, naming both), `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
+`lake.lakes.dir`, `lake.connectors.dir` (default `<config>/connectors`), `lake.lakes.files` (further lake files or folders, comma separated, read after the lake folder in that order; a lake name in two files is refused, naming both), `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
 `lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`; S3: `lake.s3.endpoint`,
 `region`, `path-style`, `read-block-kb`; `lake.business.zone` (default `America/New_York`: the loaders' "today"); `lake.business.today` (a fixed ISO date in place of the zone's calendar date: a test and operations pin for loaders only, never set in production; it is warned at start, the in-memory lake's business date takes it too, retention is not pinned, and a load file's `guard.zone` overrides it); `lake.loader.trace`.
 The authoritative list is `com.ash.drishtiplatform.lake.LakeOptions`.
@@ -135,12 +135,12 @@ The authoritative list is `com.ash.drishtiplatform.lake.LakeOptions`.
 ### Tutorial: the same data on three stores
 
 Load the same JSON Lines into Delta, Iceberg and files with one configuration that differs only in `target.format`
-([LOADER.md](#the-loader-the-inbox-and-the-upkeep-tools) has the whole walk-through), then read each back through the one read API ([READ.md](#the-read-api)): the table list,
+([the loader section](#the-loader-the-inbox-and-the-upkeep-tools) has the whole walk-through), then read each back through the one read API ([the read API](#the-read-api)): the table list,
 the dates, the promoted columns, the rows and the documents come out identical, which is what the parity kit proves for every case.
 
 ## The loader, the inbox and the upkeep tools
 
-JSON Lines in, tables out. **One** Java loader (concurrent: the default) and **one** Python path ([PYTHON.md](#the-python-package-drishti_lake)) take the same
+JSON Lines in, tables out. **One** Java loader (concurrent: the default) and **one** Python path ([the Python section](#the-python-package-drishti_lake)) take the same
 configuration file, apply the same rules and write the same summary; the parity kit holds them equal. Rows arrive as JSON Lines, or as a
 JSON array (below), plain or `gz` / `zst`, or inside a `zip` / `tar` archive; nothing else is a row format.
 
@@ -182,7 +182,7 @@ A mapping of `source`, `target`, `parallel`, `memory`, `rejects`, `report`, `gua
 | `report` | `summary`, `manifest`, `progress`, `run-log`, `dry-run` |
 | `guard` | `future-days` (0), `zone`, `max-drop-share` (off unless set), `force-drop` (false): the accuracy guards below |
 
-A table's place has two forms: `target.lake` names a lake file ([STORAGE.md](#storage-delta-iceberg-plain-files-postgresql-and-aerospike-as-one-lake)) and the table is that file's entry for
+A table's place has two forms: `target.lake` names a lake file ([the lake file](#the-lake-file)) and the table is that file's entry for
 `target.kind` (location, format, partitioning, promoted columns, vectors, id, date, latest-by, sort, layout, load mode; a load key that says
 otherwise is refused with both values named; a kind the lake file lacks is refused), or `target.path` is the table's own folder
 (`<root>/<domain>/<table>`, its layout given in the load). A folder given as `target.lake` is refused, naming both forms (kit case
@@ -263,7 +263,7 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   carry `dataChange: false`, as OPTIMIZE's). The **retention** is a floor for `lake maintain --vacuum-hours` (below): time travel always
   reaches back that far. Kit case `properties/retention-and-append-only`; `TableStore.properties` and `TableProperties.effective` read
   them back.
-- **Rows.** One line, one row: JSON, an object, the id, the date, the vectors, then `target.contract` ([CONTRACTS.md](#data-contracts)); a line
+- **Rows.** One line, one row: JSON, an object, the id, the date, the vectors, then `target.contract` ([Data contracts](#data-contracts)); a line
   with two faults is rejected for the first. Rejects are counted by reason; over `rejects.max-pct` nothing commits. Several rows of one id on
   one date: `latest-by` decides, else the last read.
 - **Commits.** One commit per business date. A load never leaves a date half written. The summary's `commit.dates.<date>` gives
@@ -307,7 +307,7 @@ All in `com.ash.drishtiplatform.lake.load`, run like `LakeLoad`. **Undo** remove
 is undone by restoring the date as it was (rows appended by later loads kept). **Retention** removes whole business dates (`--dates`) in one
 commit, or the rows older than `--ttl` on a field (default the `arrived_at` column, else the business date) or beyond `--max-rows`. **Check**
 reads the lake files and the tables on disk and reports findings.
-The same commands are `python -m drishti_lake undo|retention|check|maintain|lakes` ([PYTHON.md](#the-python-package-drishti_lake)).
+The same commands are `python -m drishti_lake undo|retention|check|maintain|lakes` ([the Python section](#the-python-package-drishti_lake)).
 
 ### Maintenance: `lake maintain`
 
@@ -389,7 +389,7 @@ documents read: 3, rows written: 3, rejected: 0
 ```
 
 The table is `/work/lake/risk/trade` (Delta: `_delta_log/` and `business_date=2026-11-20/`); for `files` it is `/work/lake/risk/2026-11-20/trade.jsonl`. The
-libraries print their own log lines to the console too. Read it back with the read API ([READ.md](#the-read-api)).
+libraries print their own log lines to the console too. Read it back with the read API ([the read API](#the-read-api)).
 
 **4. Undo, as a dry run, then for real.** The load id is the key in the summary's `loads` (`/work/lake/_drishti-lake/runs/<run>.json`):
 
@@ -406,7 +406,7 @@ java -cp "$CP" com.ash.drishtiplatform.lake.load.LakeRetention --lake /work/lake
 ```
 
 The same lines, with `--format iceberg` or `files` on a lake loaded with that `target.format`, give the same answer. The same load runs from Python with
-`python -m drishti_lake load --config load.yaml` ([PYTHON.md](#the-python-package-drishti_lake)): `--engine auto` (the default, or `LAKE_ENGINE`) and `java` hand every store, Delta included, to the Java loader; without its jar the load is refused in words. `--engine python` is the one explicit Python path (delta-rs, a Delta table only).
+`python -m drishti_lake load --config load.yaml` ([the Python section](#the-python-package-drishti_lake)): `--engine auto` (the default, or `LAKE_ENGINE`) and `java` hand every store, Delta included, to the Java loader; without its jar the load is refused in words. `--engine python` is the one explicit Python path (delta-rs, a Delta table only).
 
 ## Parquet files: convert and write
 
@@ -468,7 +468,7 @@ length, texts)`), so no row is allocated on the way.
 
 ### Tutorial: one read, three stores
 
-After the three loads of [LOADER.md](#the-loader-the-inbox-and-the-upkeep-tools) (lakes `/work/jl-delta`, `/work/jl-iceberg`, `/work/jl-files`, domain `risk`, kind `trade`), this program reads
+After the three loads of [the loader section](#the-loader-the-inbox-and-the-upkeep-tools) (lakes `/work/jl-delta`, `/work/jl-iceberg`, `/work/jl-files`, domain `risk`, kind `trade`), this program reads
 each. Run it with `java -cp "$CP" ReadEx.java /work` (the loader's class path):
 
 ```java
@@ -622,7 +622,7 @@ python -m drishti_lake contracts check|pages ...            (the Data contracts 
 python -m drishti_lake undo|retention|check|maintain|lakes|parquet ...    the Java tools, below
 ```
 
-`load` takes **the same configuration file and flags as the Java loader** ([LOADER.md](#the-loader-the-inbox-and-the-upkeep-tools)), applies the same rules in the same order (the
+`load` takes **the same configuration file and flags as the Java loader** ([the loader section](#the-loader-the-inbox-and-the-upkeep-tools)), applies the same rules in the same order (the
 configuration checked; each file's business date decided; every line through the row rule; the rows' dates and the reject share checked; one
 id's copies on a date resolved; one commit per business date), prints the same summary keys and exits with the same codes (0 loaded, 2 loaded
 with rejects, 1 failed, 3 locked). It writes Delta on the local disk (`target.path`, or a lake file's entry); what it does not do is refused **before a row
@@ -708,5 +708,5 @@ python -c "from deltalake import DeltaTable; t=DeltaTable('/work/lake/risk/trade
 1 ['id', 'doc', 'business_date', 'DESK', 'BOOK', 'NOTIONAL', '_load_id', '_source_file']
 ```
 
-The table is a standard Delta table: delta-rs, Spark and the Java read API ([READ.md](#the-read-api)) all read it. The tests (`python -m pytest` in
+The table is a standard Delta table: delta-rs, Spark and the Java read API ([the read API](#the-read-api)) all read it. The tests (`python -m pytest` in
 `python/`) and the parity kit's Python row hold this path equal to the Java loader ([TCK.md](TCK.md)).

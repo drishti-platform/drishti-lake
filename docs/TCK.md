@@ -24,7 +24,7 @@ stores: [delta, iceberg, files]    # default: all three, and postgres and aerosp
 Other keys: `local-only` (not on the memory or S3 rows), `not-on` (a storage the case cannot run on, with the reason), `foreign` (tables written by
 another engine: delta-rs, pyiceberg or plain JSON Lines, to read back). The areas: `concurrent`, `delete`, `inputs` (archives, codecs, member and
 size guards, Parquet files and their JSON Lines twins), `layout`, `load` (modes, batches, vectors, loader rows, contracts), `modes`, `names`, `read` (the read API), `rejects`, `retention`,
-`time-travel`, `undo`. `tck/cases.txt` lists every case.
+`time-travel`, `undo`, `catalog`, `maintain`, `properties`, `table` and `write`. `tck/cases.txt` lists every case.
 
 ## The matrix
 

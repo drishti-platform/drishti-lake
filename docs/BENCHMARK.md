@@ -13,7 +13,7 @@ summary is the median of the 10 rounds' medians, with min..max. Acceptance: the 
 and no more bytes allocated per row. Run only when the 1-minute load is under 6 (the machine is shared).
 
 **2026-11-21, `c715d15`** (raw: `tck/bench/readbench-ab-2026-11-21.jsonl`). Load 4.2 to 7.9 during the Iceberg rounds, 12 to 22 during
-the Delta and files rounds (another lane's jobs): the Iceberg rows stand, the Delta rows do not and are to be measured again.
+the Delta and files rounds (other jobs on the same machine): the Iceberg rows stand, the Delta rows do not and are to be measured again.
 
 | Store | Read | ref | api | api/ref | bytes per row, ref / api |
 |---|---|---|---|---|---|
