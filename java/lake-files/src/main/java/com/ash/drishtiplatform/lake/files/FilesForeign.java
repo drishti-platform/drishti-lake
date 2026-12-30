@@ -105,7 +105,9 @@ final class FilesForeign implements ForeignSource {
 
     private InputStream open(FileEntry p) throws IOException {
         InputStream in = dir.resolve(name(p)).in();
-        return name(p).endsWith(".gz") ? new GZIPInputStream(in, 1 << 16) : in;
+        String name = name(p);
+        var caps = com.ash.drishtiplatform.lake.common.ArchiveCaps.fromProcess();
+        return caps.lines(name.endsWith(".gz") ? caps.expanded(new GZIPInputStream(in, 1 << 16), p.size(), name) : in, name);
     }
 
     @FunctionalInterface

@@ -12,6 +12,17 @@ Entries are written per release; unreleased work is listed first.
   load file), from what an archive declares and again as its bytes are read. A cap passed refuses the input with a typed error naming the cap
   and its setting (Java `ArchiveCaps.Exceeded`, Python `archives.LimitError`). The store loaders' tar members are streamed, never held whole.
   One definition per language: `com.ash.drishtiplatform.lake.common.ArchiveCaps` and `drishti_lake.archives.Limits`. Guide: "Archive caps".
+- **A cap on the length of one line of text: `lake.archive.max-line-mb` (default 256).** Every loader input read line by line, plain or
+  compressed or an archive's member, Java and Python, stops with the same typed error (cap `max-line-mb`) when one line passes the cap;
+  `LAKE_ARCHIVE_MAX_LINE_MB` in the environment, `source.archive.max-line-mb` in a load file. New public `FileRows.text(Path)`: a plain,
+  `.gz` or `.zst` JSON Lines file read outside a load (a host's sample or preview), held to the process's caps.
+- **`ArchiveCheck`: a stored archive checked as a load checks one.** New public
+  `com.ash.drishtiplatform.lake.load.ArchiveCheck.check(Path)` and `check(Path, Function<String, String> settings)` check a `.zip`, `.xlsx`,
+  `.tar`, `.tar.gz`, `.tgz`, `.tar.zip` or plain `.gz` through the loader's own listing and name guard and the archive caps, decompressing and
+  counting every entry, and return `Summary(members, expandedBytes)` or throw the loader's refusal; `ArchiveCheck.cap(Throwable)` names the cap.
+- **Bounded archive headers.** A tar's long-name and pax header entries are read up to 16 MB (refused beyond) and counted toward the
+  expansion caps when an archive is listed; a negative or base-256 tar size is read or refused as a broken archive; a ZIP's central
+  directory and ZIP64 end record are read only when they lie inside the file and hold room for the entries they count.
 
 ## 0.11.2 (2026-12-30)
 

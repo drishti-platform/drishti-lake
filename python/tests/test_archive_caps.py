@@ -151,3 +151,68 @@ def test_any_zip_a_tool_reads_is_held_to_the_caps(tmp_path):
         w.writestr("../x.csv", b"x\n")
     with zipfile.ZipFile(slip) as f, pytest.raises(archives.ArchiveError, match="unsafe"):
         archives.checked_zip(f, slip.name, slip.stat().st_size)
+
+
+def _header(name: str, size: int, typ: bytes) -> bytes:
+    h = bytearray(512)
+    h[0:len(name)] = name.encode()
+    h[100:108] = b"0000644\0"
+    h[124:136] = b"%011o\0" % size
+    h[156:157] = typ
+    h[257:265] = b"ustar\x0000"
+    h[148:156] = b" " * 8
+    h[148:156] = b"%06o\0 " % sum(h)
+    return bytes(h)
+
+
+def _pad(b: bytes) -> bytes:
+    return b + b"\0" * (-len(b) % 512)
+
+
+def test_a_tar_header_entry_is_never_read_whole(tmp_path):
+    """A pax header entry of 17 MB is refused before it is read (``tarfile`` would hold it whole); the listing counts every byte."""
+    body = b"x" * (17 * MB)
+    row = b'{"id":"T"}\n'
+    tail = _header(f"trade/{DAY}/a.jsonl", len(row), b"0") + _pad(row) + b"\0" * 1024
+    big = tmp_path / "pax.tar.gz"
+    big.write_bytes(_gz(_header("PaxHeader/a", len(body), b"x") + _pad(body) + tail))
+    with pytest.raises(archives.ArchiveError, match="more than 16 MB"):
+        archives.plan(str(big), today=TODAY)
+    small = tmp_path / "pax.tar"
+    small.write_bytes(_header("PaxHeader/a", 300_000, b"x") + _pad(b"x" * 300_000) + tail)
+    with pytest.raises(archives.LimitError, match="pax.tar expands past 262,144 bytes") as e:
+        archives.plan(str(small), limits=_caps(max_mb=0.25), today=TODAY)
+    assert e.value.cap == "max-mb"
+    ok = tmp_path / "ok.tar.gz"
+    _tar(ok, {f"trade/{DAY}/a.jsonl": row}, "w:gz")
+    assert _count(_files(ok, archives.Limits.defaults({}))) == 1
+
+
+def test_a_line_over_the_line_cap_is_stopped(tmp_path):
+    wide = b" " * (3 * MB)                                            # three MB and no newline
+    one = archives.Limits(max_line_bytes=MB)
+    plain = tmp_path / f"trade.{DAY}.jsonl"
+    plain.write_bytes(wide)
+    with pytest.raises(archives.LimitError, match="a line longer than 1,048,576 bytes") as e:
+        _count(_files(plain, one))
+    assert e.value.cap == "max-line-mb" and "lake.archive.max-line-mb" in str(e.value)
+    tar = _tar(tmp_path / "wide.tar", {f"trade/{DAY}/a.jsonl.gz": _gz(wide)})
+    with pytest.raises(archives.LimitError, match="max-line-mb"):
+        _count(_files(tar, one))
+    p = archives.plan(str(tar), limits=one, today=TODAY)
+    with pytest.raises(archives.LimitError, match="max-line-mb"):
+        archives.row_counts(p, one)
+    assert _count(_files(plain, archives.Limits.defaults({}))) == 0      # read whole: one blank line
+    mid = tmp_path / f"mid.{DAY}.jsonl"                               # a wide line between short ones, all in one read
+    mid.write_bytes(b'{"id":"A"}\n{"id":"' + b"x" * 200 + b'"}\n{"id":"C"}\n')
+    small = archives.Limits(max_line_bytes=100)
+    with pytest.raises(archives.LimitError, match="a line longer than 100 bytes"):
+        _count(_files(mid, small))
+    arr = tmp_path / f"arr.{DAY}.json"                                # a JSON array on one line: each element is a line
+    arr.write_bytes(b'[{"id":"A"},{"id":"B"}' + b',{"id":"C"}' * 20 + b']')
+    assert _count(_files(arr, small)) == 22
+    arr.write_bytes(b'[{"id":"A"},{"id":"' + b"x" * 200 + b'"}]')
+    with pytest.raises(archives.LimitError, match="max-line-mb"):
+        _count(_files(arr, small))
+    assert archives.Limits.defaults({"LAKE_ARCHIVE_MAX_LINE_MB": "2"}).max_line_bytes == 2 * MB
+    assert archives.Limits.defaults({}).max_line_bytes == 256 * MB

@@ -84,12 +84,12 @@ final class SourceReader {
             boolean plain = s.file().compression() == Compression.NONE;
             long from = plain && s.start() > 0 ? s.start() - 1 : 0;
             RangeStream raw = new RangeStream(r, from, r.length(), read);
-            InputStream in = JsonArrays.lines(s.file().name(), switch (s.file().compression()) {
+            InputStream in = caps.lines(JsonArrays.lines(s.file().name(), switch (s.file().compression()) {
                 case NONE -> raw;
                 case GZIP -> caps.expanded(new GzipMembers(raw, blockBytes), s.file().size(), s.file().name());
                 case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), s.file().size(), s.file().name());
                 case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
-            });
+            }), s.file().name());
             try (in) {
                 return chunks(s, in, raw, plain ? s.end() : Long.MAX_VALUE, plain && s.start() > 0, from);
             } finally {
@@ -111,7 +111,7 @@ final class SourceReader {
             of.put(s.file().member(), s);
             members.add(s.file().member());
         }
-        Archives.read(io, plan, members, limits, read, blockBytes, (m, in) -> chunks(of.get(m), JsonArrays.lines(m.name(), in), null, Long.MAX_VALUE, false, 0));
+        Archives.read(io, plan, members, limits, read, blockBytes, (m, in) -> chunks(of.get(m), limits.lines(JsonArrays.lines(m.name(), in), m.label()), null, Long.MAX_VALUE, false, 0));
     }
 
     /**
@@ -174,7 +174,8 @@ final class SourceReader {
             int cut;
             boolean done = false;
             if (last < 0 && !eof) {
-                buf = Arrays.copyOf(buf, buf.length * 2);               // one line longer than a chunk: read on
+                caps.checkLine(s.file().name(), fill);                  // one line longer than a chunk: read on, up to the line cap
+                buf = Arrays.copyOf(buf, (int) Math.min(Math.min(buf.length * 2L, caps.maxLineBytes() + 1L), Integer.MAX_VALUE - 8L));
                 continue;
             }
             cut = eof ? fill : last + 1;

@@ -362,7 +362,7 @@ final class Archives {
     private static List<Entry> tarEntries(RangeReader r, String name, Kind kind, ArchiveCaps limits, long size) throws IOException {
         List<Entry> out = new ArrayList<>();
         InputStream in = tarBytes(r, name, kind, limits, new Meter("list", 1), 1 << 16);
-        TarStream t = new TarStream(in);
+        TarStream t = new TarStream(limits.total(in, new long[1], size, name));
         long declared = 0;
         long cap = limits.cap(size);
         for (TarStream.Entry e = t.next(); e != null; e = t.next()) {
@@ -373,7 +373,7 @@ final class Archives {
                 case LINK -> "a link";
                 case OTHER -> "a device or special file";
             };
-            declared += e.size();
+            declared += t.dataSize();
             if (declared > cap) {
                 break;                                       // the declared total is refused by the caller, before more is decompressed
             }
@@ -417,6 +417,9 @@ final class Archives {
         long cdOffset = end.getInt(at + 16) & 0xffffffffL;
         if (at >= 20 && end.getInt(at - 20) == 0x07064b50) {           // ZIP64
             long eocd64 = end.getLong(at - 20 + 8);
+            if (eocd64 < 0 || eocd64 > len - 56) {
+                throw new IOException("a broken ZIP64 end record");
+            }
             ByteBuffer z = read(r, eocd64, 56);
             if (z.getInt(0) != 0x06064b50) {
                 throw new IOException("a broken ZIP64 end record");
@@ -426,6 +429,10 @@ final class Archives {
             cdOffset = z.getLong(48);
         }
         limits.checkMembers(name, count);
+        if (cdSize < 0 || cdOffset < 0 || count < 0 || cdSize > len || cdOffset > len - cdSize || count * 46 > cdSize) {
+            throw new IOException("a broken central directory: " + count + " entries in " + cdSize + " bytes at " + cdOffset
+                    + ", in a file of " + len + " bytes");
+        }
         if (cdSize > Integer.MAX_VALUE - 8) {
             throw new IOException("a central directory of " + cdSize + " bytes");
         }
@@ -502,17 +509,7 @@ final class Archives {
         try (RangeReader r = open(io, plan.archive(), plan.size())) {
             if (plan.kind() == Kind.ZIP) {
                 for (Member m : members) {
-                    ByteBuffer h = read(r, m.offset(), 30);
-                    if (h.getInt(0) != 0x04034b50) {
-                        throw new ArchiveException(m.label() + ": a broken local header");
-                    }
-                    long data = m.offset() + 30 + (h.getShort(26) & 0xffff) + (h.getShort(28) & 0xffff);
-                    InputStream raw = new SourceReader.RangeStream(r, data, data + m.compressedSize(), meter);
-                    InputStream entry = switch (m.method()) {
-                        case 0 -> raw;
-                        case 8 -> inflate(raw, blockBytes);
-                        default -> throw new ArchiveException(m.label() + ": zip compression method " + m.method() + " (only stored and deflate are read)");
-                    };
+                    InputStream entry = zipEntry(r, m.offset(), m.compressedSize(), m.method(), m.label(), meter, blockBytes);
                     InputStream counted = limits.member(limits.total(entry, expanded, plan.size(), plan.archiveName()), m.label());
                     try (InputStream in = member(m, counted, text, limits, plan.size(), blockBytes)) {
                         sink.accept(m, in);
@@ -534,6 +531,87 @@ final class Archives {
                     }
                 }
             }
+        }
+    }
+
+    /** A zip entry's stored bytes, inflated when it is deflated (its local header read for where they start). */
+    private static InputStream zipEntry(RangeReader r, long offset, long compressed, int method, String label, Meter meter, int blockBytes)
+            throws IOException {
+        ByteBuffer h = read(r, offset, 30);
+        if (h.getInt(0) != 0x04034b50) {
+            throw new ArchiveException(label + ": a broken local header");
+        }
+        long data = offset + 30 + (h.getShort(26) & 0xffff) + (h.getShort(28) & 0xffff);
+        InputStream raw = new SourceReader.RangeStream(r, data, data + compressed, meter);
+        return switch (method) {
+            case 0 -> raw;
+            case 8 -> inflate(raw, blockBytes);
+            default -> throw new ArchiveException(label + ": zip compression method " + method + " (only stored and deflate are read)");
+        };
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- check
+
+    /** What {@link #check} found: the archive's files (folders not counted), and the bytes they expand to. */
+    record Checked(int members, long expandedBytes) {}
+
+    /**
+     * Any stored archive held to the guards and the caps, whatever it holds (no dataset rule): a {@code .zip} or {@code .xlsx} (listed
+     * from its central directory, then every entry inflated and counted), a {@code .tar}, {@code .tar.gz}, {@code .tgz} or
+     * {@code .tar.zip} (listed, which reads every byte of it), a plain {@code .gz} (decompressed and counted). Unsafe names (absolute,
+     * {@code ..}), links, devices and encrypted entries are refused as a load refuses them; a cap passed throws {@link ArchiveCaps.Exceeded}.
+     */
+    static Checked check(FileAccess io, String path, long size, ArchiveCaps limits) throws IOException {
+        String name = Inputs.name(path);
+        String low = name.toLowerCase(Locale.ROOT);
+        boolean tar = low.endsWith(".tar") || low.endsWith(".tgz") || low.endsWith(".tar.gz") || low.endsWith(".tar.zip");
+        boolean zip = !tar && (low.endsWith(".zip") || low.endsWith(".xlsx"));
+        Meter meter = new Meter("check", 1);
+        try (RangeReader r = open(io, path, size)) {
+            if (!tar && !zip && low.endsWith(".gz")) {
+                try (InputStream in = limits.expanded(new GzipMembers(new SourceReader.RangeStream(r, 0, r.length(), meter), 1 << 16), size, name)) {
+                    return new Checked(1, in.transferTo(java.io.OutputStream.nullOutputStream()));
+                }
+            }
+            if (!tar && !zip) {
+                throw new ArchiveException(name + ": not an archive this check reads (.zip, .xlsx, .tar, .tar.gz, .tgz, .tar.zip, .gz)");
+            }
+            List<Entry> entries;
+            try {
+                entries = zip ? zipEntries(r, name, limits) : tarEntries(r, name, kind(name), limits, size);
+            } catch (ArchiveCaps.Refused e) {
+                throw e;
+            } catch (IOException | RuntimeException e) {
+                throw new ArchiveException(name + ": not a readable " + (zip ? "zip" : "tar") + " archive (" + e.getMessage() + ")");
+            }
+            long declared = entries.stream().mapToLong(Entry::size).sum();
+            limits.checkTotal(name, declared, size);
+            int files = 0;
+            for (Entry e : entries) {
+                limits.checkMember(name + "!/" + e.raw(), e.size());
+                List<String> parts = safeParts(e.raw());
+                if (e.type().equals("dir") || parts.isEmpty()) {
+                    continue;
+                }
+                if (!e.type().equals("file")) {
+                    throw new ArchiveException(name + ": member '" + e.raw() + "' is " + e.type() + " (unsafe; nothing was read)");
+                }
+                files++;
+            }
+            if (tar) {
+                return new Checked(files, declared);               // its listing read every byte of the tar, held to the caps
+            }
+            long[] expanded = {0};
+            for (Entry e : entries) {
+                if (e.type().equals("file")) {
+                    String label = name + "!/" + e.raw();
+                    try (InputStream in = limits.member(limits.total(zipEntry(r, e.offset(), e.compressed(), e.method(), label, meter, 1 << 16),
+                            expanded, size, name), label)) {
+                        in.transferTo(java.io.OutputStream.nullOutputStream());
+                    }
+                }
+            }
+            return new Checked(files, expanded[0]);
         }
     }
 

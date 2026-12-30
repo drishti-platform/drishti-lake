@@ -61,6 +61,7 @@ class public final class com.ash.drishtiplatform.lake.inbox.ReadyWriter
 class public final class com.ash.drishtiplatform.lake.inbox.Recovery
 class public final class com.ash.drishtiplatform.lake.inbox.Routes
 class public final class com.ash.drishtiplatform.lake.inbox.RowForms
+class public final class com.ash.drishtiplatform.lake.load.ArchiveCheck
 class public final class com.ash.drishtiplatform.lake.load.DeltaStore implements com.ash.drishtiplatform.lake.spi.TableStore
 class public final class com.ash.drishtiplatform.lake.load.FileRows
 class public final class com.ash.drishtiplatform.lake.load.IcebergStore implements com.ash.drishtiplatform.lake.spi.TableStore
@@ -151,6 +152,7 @@ class public static final record com.ash.drishtiplatform.lake.inbox.Routes$Modul
 class public static final record com.ash.drishtiplatform.lake.inbox.Routes$PackInfo
 class public static final record com.ash.drishtiplatform.lake.inbox.Routes$Route
 class public static final record com.ash.drishtiplatform.lake.inbox.Signal$Landed
+class public static final record com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary
 class public static final record com.ash.drishtiplatform.lake.load.FileRows$Counted
 class public static final record com.ash.drishtiplatform.lake.load.LakeCheck$Finding
 class public static final record com.ash.drishtiplatform.lake.load.LakeMaintain$Steps
@@ -212,6 +214,7 @@ com.ash.drishtiplatform.lake.LakeOptions :: public static boolean com.ash.drisht
 com.ash.drishtiplatform.lake.LakeOptions :: public static com.ash.drishtiplatform.lake.LakeOptions com.ash.drishtiplatform.lake.LakeOptions.fromProcess()
 com.ash.drishtiplatform.lake.LakeOptions :: public static com.ash.drishtiplatform.lake.LakeOptions$Builder com.ash.drishtiplatform.lake.LakeOptions.builder()
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ALLOW_INSECURE_TLS
+com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_LINE_MB
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MB
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MEMBERS
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MEMBER_MB
@@ -817,6 +820,15 @@ com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.String com.
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.time.LocalDate com.ash.drishtiplatform.lake.inbox.Signal$Landed.date()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.util.List<java.lang.String> com.ash.drishtiplatform.lake.inbox.Signal$Landed.files()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public long com.ash.drishtiplatform.lake.inbox.Signal$Landed.rows()
+com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary com.ash.drishtiplatform.lake.load.ArchiveCheck.check(java.nio.file.Path) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary com.ash.drishtiplatform.lake.load.ArchiveCheck.check(java.nio.file.Path,java.util.function.Function<java.lang.String, java.lang.String>) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static java.util.Optional<java.lang.String> com.ash.drishtiplatform.lake.load.ArchiveCheck.cap(java.lang.Throwable)
+com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary(int,long)
+com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public final boolean com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public final int com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary.hashCode()
+com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public final java.lang.String com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary.toString()
+com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public int com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary.members()
+com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public long com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary.expandedBytes()
 com.ash.drishtiplatform.lake.load.DeltaStore :: public boolean com.ash.drishtiplatform.lake.load.DeltaStore.exists(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.spi.TableRef)
 com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.read.LakeReader com.ash.drishtiplatform.lake.load.DeltaStore.open(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.read.LakeAddress)
 com.ash.drishtiplatform.lake.load.DeltaStore :: public com.ash.drishtiplatform.lake.spi.Capabilities com.ash.drishtiplatform.lake.load.DeltaStore.capabilities()
@@ -836,6 +848,7 @@ com.ash.drishtiplatform.lake.load.DeltaStore :: public static com.ash.drishtipla
 com.ash.drishtiplatform.lake.load.DeltaStore :: public static final java.lang.String com.ash.drishtiplatform.lake.load.DeltaStore.FORMAT
 com.ash.drishtiplatform.lake.load.FileRows :: public static com.ash.drishtiplatform.lake.load.FileRows$Counted com.ash.drishtiplatform.lake.load.FileRows.count(com.ash.drishtiplatform.lake.LakeRuntime,java.nio.file.Path,java.util.function.LongConsumer) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.FileRows :: public static final java.lang.String com.ash.drishtiplatform.lake.load.FileRows.SINGLE
+com.ash.drishtiplatform.lake.load.FileRows :: public static java.io.InputStream com.ash.drishtiplatform.lake.load.FileRows.text(java.nio.file.Path) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.FileRows :: public static java.util.Map<java.lang.String, java.util.List<java.lang.String>> com.ash.drishtiplatform.lake.load.FileRows.sample(com.ash.drishtiplatform.lake.LakeRuntime,java.nio.file.Path,int) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.FileRows$Counted :: public com.ash.drishtiplatform.lake.load.FileRows$Counted(long,java.util.Map<java.lang.String, java.lang.Long>)
 com.ash.drishtiplatform.lake.load.FileRows$Counted :: public final boolean com.ash.drishtiplatform.lake.load.FileRows$Counted.equals(java.lang.Object)

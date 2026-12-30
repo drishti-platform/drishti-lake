@@ -5,6 +5,7 @@
   "max_ratio": 200,
   "max_members": 100000,
   "max_member_mb": 20480,
+  "max_line_mb": 256,
   "floor_bytes": 1048576
  },
  "cases": [

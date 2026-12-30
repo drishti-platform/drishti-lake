@@ -128,7 +128,7 @@ lake's root and path by convention.
 Settings are read per instance (`LakeRuntime`), never from a global: a `-D` system property, then the environment variable of the same name
 (`lake.data.dir` is `LAKE_DATA_DIR`), then `lake.settings.file`. The folders are `lake.home`, `lake.config.dir`, `lake.data.dir`,
 `lake.lakes.dir`, `lake.connectors.dir` (default `<config>/connectors`), `lake.lakes.files` (further lake files or folders, comma separated, read after the lake folder in that order; a lake name in two files is refused, naming both), `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
-`lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`, `max-member-mb` (the archive caps, below); S3: `lake.s3.endpoint`,
+`lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`, `max-member-mb`, `max-line-mb` (the archive caps, below); S3: `lake.s3.endpoint`,
 `region`, `path-style`, `read-block-kb`; `lake.business.zone` (default `America/New_York`: the loaders' "today"); `lake.business.today` (a fixed ISO date in place of the zone's calendar date: a test and operations pin for loaders only, never set in production; it is warned at start, the in-memory lake's business date takes it too, retention is not pinned, and a load file's `guard.zone` overrides it); `lake.loader.trace`.
 The authoritative list is `com.ash.drishtiplatform.lake.LakeOptions`.
 
@@ -173,7 +173,7 @@ A mapping of `source`, `target`, `parallel`, `memory`, `rejects`, `report`, `gua
 | Section | Keys |
 |---|---|
 | `source` | `files` (a file, folder or glob `*` `?` `**`; a list), `recursive`, `storage-options`, `format` (documents, or `loader-rows`: `{domain, kind, id, date, doc, columns}` a line, a row as a lake keeps it; a promoted value the document lacks is the `columns` value, and a vector the document holds in its stored form `{"$vector": "<column>"}` takes its numbers from the `columns` list, a null there no vector, a missing or other value rejected), `id` (the id field), `date`, `as-of`, `date-from`, `promote` (columns beside the document), `vectors`, `flatten`, `partition-by`, `latest-by`, `pack`, `connector`, `dataset`, `archive` |
-| `source.archive` | `max-mb`, `max-ratio`, `max-members`, `max-member-mb` (the archive caps for this load, over `lake.archive.*`), `validate` (`rows`, the default, or `structure`) |
+| `source.archive` | `max-mb`, `max-ratio`, `max-members`, `max-member-mb`, `max-line-mb` (the archive caps for this load, over `lake.archive.*`), `validate` (`rows`, the default, or `structure`) |
 | `target` | `format` (`delta`, `iceberg`, `files`), `lake` (a lake file's name), `path` (the table's folder), `domain`, `kind`, `table`, `storage-options`, `mode`, `default-mode`, `batch-id`, `properties`, `iceberg`, `layout`, `contract` |
 | `target.layout` | `sort-by`, `file-size-mb`, `row-group-mb`, `compression`, `vector-compression`, `byte-stream-split`, `shard-aligned`, `vector-type` |
 | `parallel` | `readers`, `parsers`, `writers`, `queue-mb`, `split-mb` |
@@ -239,7 +239,7 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   other layout refuses the whole archive listing every problem. Absolute or `..` names, links, devices, encrypted members and nested archives
   are refused; the caps are checked from the listing before a byte is decompressed.
 - **Archive caps.** Every archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.zip`) and every compressed file (`.gz`, `.zst`) a loader reads
-  (the parallel loader, the store loaders' feed, the inbox, the in-memory lake's file source; Java and Python alike) is held to four caps, checked
+  (the parallel loader, the store loaders' feed, the inbox, the in-memory lake's file source; Java and Python alike) is held to five caps, checked
   from what an archive declares before a byte is decompressed and again on the bytes as they are read. A cap passed refuses the input with a
   message naming the cap and its setting (Java `ArchiveCaps.Exceeded`, Python `archives.LimitError`); reading stops and the load fails as for any other
   refused input. A load file's `source.archive.<cap>` overrides the setting for that load.
@@ -250,11 +250,18 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   | `lake.archive.max-ratio` (`LAKE_ARCHIVE_MAX_RATIO`) | 200 | those bytes as a multiple of the input's own size; 1 MB times the ratio is always allowed |
   | `lake.archive.max-members` (`LAKE_ARCHIVE_MAX_MEMBERS`) | 100000 | the entries of an archive |
   | `lake.archive.max-member-mb` (`LAKE_ARCHIVE_MAX_MEMBER_MB`) | 20480 (20 GB) | the bytes one entry expands to: its stored bytes, and its JSON Lines text when it is compressed itself |
+  | `lake.archive.max-line-mb` (`LAKE_ARCHIVE_MAX_LINE_MB`) | 256 | the bytes of one line of text (a row), which a reader holds whole before it parses it; it applies to plain files too |
 
   The defaults are sized for real feeds of hundreds of MB to a few GB: JSON Lines compresses 5 to 20 times, far under the ratio; one day's
-  file of a table is far under the entry cap; and nothing an archive holds is unpacked to disk or held whole in memory (each entry is
-  streamed), so the caps bound the time and the work a hostile input can cost, not the heap. Raise `max-member-mb` and `max-mb` for a
-  single day's file larger than 20 GB.
+  file of a table is far under the entry cap; and one row is far under the line cap. Nothing an archive holds is unpacked to disk: each
+  entry is streamed, so the size caps bound the time and the work an input can cost, and the memory a reader holds is bounded by the line
+  cap (one line, held whole to be parsed) and by the header entries of a tar (a long name or a pax header, at most 16 MB, refused beyond),
+  never by an entry's size. A ZIP's central directory is read only when it lies inside the file and has room for the entries it counts.
+  Raise `max-member-mb` and `max-mb` for a single day's file larger than 20 GB, and `max-line-mb` for rows larger than 256 MB.
+  A host checks a stored archive the same way before anything reads it (an upload) with `com.ash.drishtiplatform.lake.load.ArchiveCheck.check(Path)`
+  (or `check(Path, settings)`): a `.zip`, `.xlsx`, `.tar`, `.tar.gz`, `.tgz`, `.tar.zip` or plain `.gz`, whatever it holds, through the loader's
+  listing and name guard; every entry is decompressed and counted, nothing written. It returns the files and the bytes they expand to, or
+  throws the loader's refusal (`ArchiveCheck.cap(e)` names the cap passed).
 - **Modes.** `replace-date` (the old words `replace` and `overwrite-dates` are accepted with one WARN per load; they are deprecated): each business date of the input replaces that date's rows in one commit;
   `overwrite-partitions`: of each business date only the partitions the input brings (its `partition-by` values after the date, an empty
   value as null) are replaced, in one commit, and the date's other partitions stay (a feed re-sending one legal entity's day, systems that

@@ -185,7 +185,7 @@ public final class RowFeed implements AutoCloseable {
                 fileIndex = 0;
                 if (stream != null) {
                     openPlain("the stream", null, null);
-                    reader = new BufferedReader(stream, 1 << 16);
+                    reader = new BufferedReader(caps.lines(stream, "the stream"), 1 << 16);
                 } else {
                     // standard input: a tar stream of <table>/<YYYY-MM-DD>/ folders (rows of several dates, as lake build's Iceberg
                     // writer sends them), else one table on one date
@@ -242,7 +242,7 @@ public final class RowFeed implements AutoCloseable {
             return;                                                   // a stream given: its reader is set by the caller
         }
         InputStream in = name.toLowerCase(Locale.ROOT).endsWith(".gz") ? caps.expanded(new GZIPInputStream(raw, 1 << 16), Files.size(path), name) : raw;
-        reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 1 << 20);
+        reader = new BufferedReader(new InputStreamReader(caps.lines(in, name), StandardCharsets.UTF_8), 1 << 20);
     }
 
     private void openMember(TarStream.Member m) throws IOException {
@@ -263,7 +263,7 @@ public final class RowFeed implements AutoCloseable {
         if (m.name().toLowerCase(Locale.ROOT).endsWith(".gz")) {
             in = caps.member(caps.total(new GZIPInputStream(in), tar.text, tar.archiveBytes, label + "'s JSON Lines"), label + "'s JSON Lines");
         }
-        reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        reader = new BufferedReader(new InputStreamReader(caps.lines(in, label), StandardCharsets.UTF_8));
     }
 
     /** The business date of the current line. */
@@ -395,8 +395,7 @@ public final class RowFeed implements AutoCloseable {
             if (!prefix.isEmpty()) {
                 n = prefix + "/" + n;
             }
-            String sz = text(h, 124, 12).trim();
-            long size = sz.isEmpty() ? 0 : Long.parseLong(sz, 8);
+            long size = com.ash.drishtiplatform.lake.load.TarStream.size(h);   // octal, or base-256 for 8 GB and more
             if (size < 0) {
                 throw new IOException(name + "!/" + n + ": a negative size in its header (a corrupt tar)");
             }

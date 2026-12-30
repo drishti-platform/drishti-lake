@@ -54,7 +54,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
 
     /**
      * Archives in the input (DATA_GUIDE.md section 2.7): the name of a folderless archive's dataset ({@code source.dataset}), the caps
-     * ({@code source.archive.max-mb}, {@code max-ratio}, {@code max-members}, {@code max-member-mb}) and, with several datasets, whether every dataset's rows
+     * ({@code source.archive.max-mb}, {@code max-ratio}, {@code max-members}, {@code max-member-mb}, {@code max-line-mb}) and, with several datasets, whether every dataset's rows
      * are read and checked before the first commit ({@code validate: rows}, the default) or only the archives' structure
      * ({@code structure}).
      */
@@ -164,7 +164,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
             "guard", Set.of("future-days", "zone", "max-drop-share", "force-drop"),
             "source", Set.of("files", "recursive", "storage-options", "format", "id", "date", "as-of", "date-from", "promote", "vectors", "vector", "flatten",
                     "partition-by", "pack", "connector", "latest-by", "dataset", "archive"),
-            "source.archive", Set.of("max-mb", "max-ratio", "max-members", "max-member-mb", "validate"),
+            "source.archive", Set.of("max-mb", "max-ratio", "max-members", "max-member-mb", "max-line-mb", "validate"),
             "target", TARGET_COMMON,
             "target.layout", Set.of("sort-by", "file-size-mb", "row-group-mb", "compression", "vector-compression", "byte-stream-split",
                     "shard-aligned", "vector-type"),
@@ -749,7 +749,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
                 + (table == null ? "<kind>" : table) + "); a folder is not a lake (LOADER.md, STORAGE.md)";
     }
 
-    /** {@code source.dataset} and {@code source.archive.*}: the caps' defaults from lake.archive.max-mb, max-ratio, max-members, max-member-mb. */
+    /** {@code source.dataset} and {@code source.archive.*}: the caps' defaults from lake.archive.max-mb, max-ratio, max-members, max-member-mb, max-line-mb. */
     private static Archive archive(Reader r, JsonNode s) {
         JsonNode a = s.path("archive");
         ArchiveCaps d = ArchiveCaps.from(k -> com.ash.drishtiplatform.tools.settings.Placeholders.lookup(k, r.env()));
@@ -757,8 +757,9 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         double ratio = a.has("max-ratio") ? Double.parseDouble(r.text(a, "max-ratio", "0")) : d.maxRatio();
         int members = a.has("max-members") ? Integer.parseInt(r.text(a, "max-members", "0")) : d.maxMembers();
         long memberBytes = a.has("max-member-mb") ? mb(r, a, "max-member-mb", 1) : d.maxMemberBytes();
-        if (ratio <= 0 || members <= 0 || maxBytes <= 0 || memberBytes <= 0) {
-            throw new IllegalArgumentException("source.archive: max-mb, max-ratio, max-members and max-member-mb must be more than 0");
+        long lineBytes = a.has("max-line-mb") ? mb(r, a, "max-line-mb", 1) : d.maxLineBytes();
+        if (ratio <= 0 || members <= 0 || maxBytes <= 0 || memberBytes <= 0 || lineBytes <= 0) {
+            throw new IllegalArgumentException("source.archive: max-mb, max-ratio, max-members, max-member-mb and max-line-mb must be more than 0");
         }
         String validate = r.text(a, "validate", "rows").toLowerCase(Locale.ROOT);
         if (!validate.equals("rows") && !validate.equals("structure")) {
@@ -769,7 +770,7 @@ record LoadConfig(Source source, Target target, Parallel parallel, Memory memory
         if (dataset != null && !Archives.validName(dataset)) {
             throw new IllegalArgumentException("source.dataset " + dataset + ": a table's folder name (letters, digits, '.', '_' and '-')");
         }
-        return new Archive(dataset, new ArchiveCaps(maxBytes, ratio, members, memberBytes), validate);
+        return new Archive(dataset, new ArchiveCaps(maxBytes, ratio, members, memberBytes, lineBytes), validate);
     }
 
     /** The budget and its shares; an explicit queue or sort buffer must fit in it with room for the writers. */

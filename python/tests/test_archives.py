@@ -63,7 +63,8 @@ def test_the_shared_cases(c):
 
 def test_the_defaults_are_the_shared_ones():
     d = DOC["defaults"]
-    assert archives.Limits() == archives.Limits(d["max_mb"] * 1048576, d["max_ratio"], d["max_members"], d["max_member_mb"] * 1048576)
+    assert archives.Limits() == archives.Limits(d["max_mb"] * 1048576, d["max_ratio"], d["max_members"], d["max_member_mb"] * 1048576,
+                                                d["max_line_mb"] * 1048576)
     assert archives.FLOOR == d["floor_bytes"]
     env = {"lake.archive.max-mb": "5", "LAKE_ARCHIVE_MAX_RATIO": "7", "lake.archive.max-members": "9", "LAKE_ARCHIVE_MAX_MEMBER_MB": "3"}
     assert archives.Limits.defaults(env) == archives.Limits(5 << 20, 7.0, 9, 3 << 20)

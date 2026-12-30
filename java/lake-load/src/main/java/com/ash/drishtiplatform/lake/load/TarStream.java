@@ -59,6 +59,9 @@ final class TarStream {
             }
             char flag = (char) header[156];
             long size = size(header);
+            if (size < 0) {
+                throw new IOException("a tar entry with a negative size: not a tar archive this loader reads");
+            }
             switch (flag) {
                 case 'x', 'g' -> {                                    // pax: the next entry's path and size (global: ignored)
                     byte[] body = readBody(size);
@@ -68,7 +71,11 @@ final class TarStream {
                             longName = got[0];
                         }
                         if (got[1] != null) {
-                            paxSize = Long.parseLong(got[1].trim());
+                            try {
+                                paxSize = Long.parseLong(got[1].trim());
+                            } catch (NumberFormatException bad) {
+                                throw new IOException("a tar pax size that is not a number: " + got[1].trim());
+                            }
                         }
                     }
                     continue;
@@ -87,6 +94,9 @@ final class TarStream {
             }
             String name = longName != null ? longName : ustarName(header);
             long real = paxSize != null ? paxSize : size;
+            if (real < 0) {
+                throw new IOException("a tar entry with a negative size: not a tar archive this loader reads");
+            }
             Type type = switch (flag) {
                 case '0', '\0', '7' -> Type.FILE;
                 case '5' -> Type.DIR;
@@ -101,6 +111,11 @@ final class TarStream {
             pad = (BLOCK - data % BLOCK) % BLOCK;
             return new Entry(name, type == Type.FILE ? real : 0, type);
         }
+    }
+
+    /** The bytes the current entry's data takes in the archive (a device or special file's too), before any is read. */
+    long dataSize() {
+        return left;
     }
 
     /** The current entry's bytes (read them before the next {@link #next()}). */

@@ -23,6 +23,8 @@ import com.ash.drishtiplatform.lake.iceberg.io.FileAccess;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -247,5 +249,128 @@ class ArchiveCapsTest {
         JsonNode ok = LakeLoadTest.load(tmp, cfg.replace("trade." + DAY + ".jsonl.gz", "ok." + DAY + ".jsonl.gz"), "source.archive.max-ratio=2");
         assertThat(ok.path("exit").asInt()).as(ok.toString()).isZero();
         assertThat(ok.path("accepted").asLong()).isEqualTo(2);
+    }
+
+    static byte[] header(String name, long size, char type) {
+        byte[] h = new byte[512];
+        byte[] n = name.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(n, 0, h, 0, n.length);
+        System.arraycopy("0000644\0".getBytes(StandardCharsets.US_ASCII), 0, h, 100, 8);
+        System.arraycopy(String.format("%011o\0", size).getBytes(StandardCharsets.US_ASCII), 0, h, 124, 12);
+        h[156] = (byte) type;
+        System.arraycopy("ustar\u000000".getBytes(StandardCharsets.US_ASCII), 0, h, 257, 8);
+        fixChecksum(h);
+        return h;
+    }
+
+    static byte[] padded(byte[] b) {
+        return java.util.Arrays.copyOf(b, (b.length + 511) / 512 * 512);
+    }
+
+    static byte[] concat(byte[]... parts) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (byte[] p : parts) {
+            o.writeBytes(p);
+        }
+        return o.toByteArray();
+    }
+
+    @Test
+    void aZipDirectoryLargerThanTheFileIsRefusedBeforeItIsRead() throws Exception {
+        ByteBuffer end = ByteBuffer.allocate(22).order(ByteOrder.LITTLE_ENDIAN);
+        end.putInt(0x06054b50).putShort((short) 0).putShort((short) 0).putShort((short) 1).putShort((short) 1)
+                .putInt(0x7ffffff0).putInt(0).putShort((short) 0);
+        Path zip = write("forged." + DAY + ".zip", end.array());
+        ByteBuffer z64 = ByteBuffer.allocate(42).order(ByteOrder.LITTLE_ENDIAN);
+        z64.putInt(0x07064b50).putInt(0).putLong(Long.MAX_VALUE - 8).putInt(1);       // the ZIP64 locator: its end record past the file
+        z64.putInt(0x06054b50).putShort((short) 0).putShort((short) 0).putShort((short) -1).putShort((short) -1)
+                .putInt(-1).putInt(-1).putShort((short) 0);
+        Path zip64 = write("forged64." + DAY + ".zip", z64.array());
+        try (FileAccess io = ArchivesTest.io()) {
+            assertThatThrownBy(() -> Archives.plan(io, zip.toString(), Files.size(zip), null, defaults(), LocalDate.parse(DAY)))
+                    .isInstanceOf(IOException.class).hasMessageContaining("a broken central directory");
+            assertThatThrownBy(() -> Archives.plan(io, zip64.toString(), Files.size(zip64), null, defaults(), LocalDate.parse(DAY)))
+                    .isInstanceOf(IOException.class).hasMessageContaining("a broken ZIP64 end record");
+        }
+    }
+
+    @Test
+    void aTarListingCountsEveryByteOfTheTar() throws Exception {
+        byte[] pax = new byte[300_000];
+        java.util.Arrays.fill(pax, (byte) 'x');                                      // a pax header body that declares nothing
+        byte[] row = "{\"id\":\"T\"}\n".getBytes(StandardCharsets.UTF_8);
+        byte[] tar = concat(header("PaxHeader/a", pax.length, 'x'), padded(pax), header("trade/" + DAY + "/a.jsonl", row.length, '0'),
+                padded(row), new byte[1024]);
+        Path t = write("pax.tar", tar);
+        try (FileAccess io = ArchivesTest.io()) {
+            ArchiveCaps.Exceeded e = refusal(org.assertj.core.api.Assertions.catchThrowable(
+                    () -> Archives.plan(io, t.toString(), Files.size(t), null, caps(0.25, 200, 100000, 20480), LocalDate.parse(DAY))));
+            assertThat(e.cap()).isEqualTo("max-mb");
+            assertThat(e.getMessage()).contains("pax.tar expands past 262,144 bytes");
+            assertThat(Archives.plan(io, t.toString(), Files.size(t), null, defaults(), LocalDate.parse(DAY)).members()).hasSize(1);
+        }
+    }
+
+    @Test
+    void aNegativeTarSizeIsRefusedAndABase256SizeRead() throws Exception {
+        byte[] row = "{\"id\":\"T\"}\n".getBytes(StandardCharsets.UTF_8);
+        byte[] neg = header("trade/" + DAY + "/a.jsonl", 0, '0');
+        java.util.Arrays.fill(neg, 124, 136, (byte) 0xff);                             // base-256, all ones: -1
+        fixChecksum(neg);
+        Path n = write("neg.tar", concat(neg, new byte[1024]));
+        try (FileAccess io = ArchivesTest.io()) {
+            assertThatThrownBy(() -> Archives.plan(io, n.toString(), Files.size(n), null, defaults(), LocalDate.parse(DAY)))
+                    .isInstanceOf(IOException.class).hasMessageContaining("negative size");
+        }
+        assertThatThrownBy(() -> RowFeed.open(n.toString(), null, ZONE, defaults())).isInstanceOf(IOException.class)
+                .hasMessageContaining("negative size");
+        byte[] b256 = header("trade/" + DAY + "/a.jsonl", 0, '0');
+        java.util.Arrays.fill(b256, 124, 136, (byte) 0);
+        b256[124] = (byte) 0x80;
+        b256[135] = (byte) row.length;
+        fixChecksum(b256);
+        Path b = write("b256.tar", concat(b256, padded(row), new byte[1024]));
+        try (RowFeed f = RowFeed.open(b.toString(), null, ZONE, defaults())) {
+            assertThat(drain(f)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void aLineOverTheLineCapIsStopped() throws Exception {
+        byte[] wide = new byte[(int) (3 * MB)];
+        java.util.Arrays.fill(wide, (byte) ' ');                                      // three MB and no newline
+        ArchiveCaps one = new ArchiveCaps(102400 * MB, 200, 100000, 20480 * MB, MB);
+        Path plain = write("trade." + DAY + ".jsonl", wide);
+        try (RowFeed f = RowFeed.open(plain.toString(), null, ZONE, one)) {
+            ArchiveCaps.Exceeded e = refusal(org.assertj.core.api.Assertions.catchThrowable(() -> drain(f)));
+            assertThat(e.cap()).isEqualTo("max-line-mb");
+            assertThat(e.getMessage()).contains("a line longer than 1,048,576 bytes").contains("lake.archive.max-line-mb");
+        }
+        Map<String, byte[]> m = new LinkedHashMap<>();
+        m.put("trade/" + DAY + "/a.jsonl.gz", gz(wide));
+        Path tar = write("wide.tar", FileDatesTest.tar(m));
+        try (RowFeed f = RowFeed.open(tar.toString(), null, ZONE, one)) {
+            assertThat(refusal(org.assertj.core.api.Assertions.catchThrowable(() -> drain(f))).cap()).isEqualTo("max-line-mb");
+        }
+        try (RowFeed f = RowFeed.open(plain.toString(), null, ZONE, defaults())) {
+            assertThat(drain(f)).as("within the default 256 MB it reads: one blank line").isZero();
+        }
+        ArchiveCaps small = new ArchiveCaps(102400 * MB, 200, 100000, 20480 * MB, 100);
+        Path mid = write("mid." + DAY + ".jsonl", ("{\"id\":\"A\"}\n{\"id\":\"" + "x".repeat(200) + "\"}\n{\"id\":\"C\"}\n")
+                .getBytes(StandardCharsets.UTF_8));                         // a wide line between short ones, all in one read
+        try (RowFeed f = RowFeed.open(mid.toString(), null, ZONE, small)) {
+            assertThat(refusal(org.assertj.core.api.Assertions.catchThrowable(() -> drain(f))).getMessage())
+                    .contains("a line longer than 100 bytes");
+        }
+        assertThat(ArchiveCaps.from(Map.of("lake.archive.max-line-mb", "2")::get).maxLineBytes()).isEqualTo(2 * MB);
+        assertThat(defaults().maxLineBytes()).isEqualTo(256 * MB);
+        Path in = Files.createDirectories(tmp.resolve("wide-in"));
+        Files.write(in.resolve("trade." + DAY + ".jsonl"), wide);
+        Path lake = tmp.resolve("wide-lake");
+        String cfg = "source:\n  files: '" + in.resolve("trade." + DAY + ".jsonl") + "'\n  id: id\ntarget:\n  format: delta\n  path: '" + lake
+                + "/fixture/trade'\n  domain: fixture\nparallel: {readers: 1, parsers: 1, writers: 1}\nmemory: {budget-mb: 64}\n";
+        JsonNode s = LakeLoadTest.load(tmp, cfg, "source.archive.max-line-mb=1");
+        assertThat(s.path("exit").asInt()).isEqualTo(LakeLoad.FAILED);
+        assertThat(s.path("error").asText() + s.path("said").asText()).contains("lake.archive.max-line-mb");
     }
 }

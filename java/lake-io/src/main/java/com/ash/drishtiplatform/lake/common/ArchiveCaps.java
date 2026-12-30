@@ -33,14 +33,18 @@ import java.util.function.Function;
  *       (at least {@value #FLOOR} bytes always allowed);</li>
  *   <li>{@code max-members} ({@value LakeOptions#ARCHIVE_MAX_MEMBERS}, default {@value #DEFAULT_MAX_MEMBERS}): the entries of an archive;</li>
  *   <li>{@code max-member-mb} ({@value LakeOptions#ARCHIVE_MAX_MEMBER_MB}, default {@value #DEFAULT_MAX_MEMBER_MB}): the bytes one entry
- *       expands to (its stored bytes, and its JSON Lines text when it is itself compressed).</li>
+ *       expands to (its stored bytes, and its JSON Lines text when it is itself compressed);</li>
+ *   <li>{@code max-line-mb} ({@value LakeOptions#ARCHIVE_MAX_LINE_MB}, default {@value #DEFAULT_MAX_LINE_MB}): the bytes of one line of
+ *       text, which a reader holds whole before it parses it.</li>
  * </ul>
  *
  * <p>Each is checked from what an archive declares before a byte is decompressed, and again on the bytes as they are read. A cap passed
- * refuses the input with {@link Exceeded}, naming the cap and its setting; the load stops and commits nothing. A load file's
+ * refuses the input with {@link Exceeded}, naming the cap and its setting, and the load stops: a cap checked from the listing stops it before
+ * a row is read; one passed while reading stops it as any broken input does (the parallel loader commits nothing; a store loader that
+ * writes as it reads keeps what its own rules keep of a stopped load). A load file's
  * {@code source.archive.*} overrides these defaults for that load.
  */
-public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long maxMemberBytes) {
+public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long maxMemberBytes, long maxLineBytes) {
 
     /** At least this many expanded bytes are always allowed, whatever the ratio (a tiny archive of a small file). */
     public static final long FLOOR = 1 << 20;
@@ -48,22 +52,28 @@ public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long m
     public static final double DEFAULT_MAX_RATIO = 200;
     public static final int DEFAULT_MAX_MEMBERS = 100000;
     public static final long DEFAULT_MAX_MEMBER_MB = 20480;
+    public static final long DEFAULT_MAX_LINE_MB = 256;
     private static final long MB = 1048576;
 
     public ArchiveCaps {
-        if (maxBytes <= 0 || maxRatio <= 0 || maxMembers <= 0 || maxMemberBytes <= 0) {
-            throw new IllegalArgumentException("the archive caps (max-mb, max-ratio, max-members, max-member-mb) must be more than 0");
+        if (maxBytes <= 0 || maxRatio <= 0 || maxMembers <= 0 || maxMemberBytes <= 0 || maxLineBytes <= 0) {
+            throw new IllegalArgumentException("the archive caps (max-mb, max-ratio, max-members, max-member-mb, max-line-mb) must be more than 0");
         }
     }
 
-    /** The three older caps, the entry cap at its default. */
+    /** The three older caps, the entry and line caps at their defaults. */
     public ArchiveCaps(long maxBytes, double maxRatio, int maxMembers) {
         this(maxBytes, maxRatio, maxMembers, DEFAULT_MAX_MEMBER_MB * MB);
     }
 
+    /** The four caps before the line cap, the line cap at its default. */
+    public ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long maxMemberBytes) {
+        this(maxBytes, maxRatio, maxMembers, maxMemberBytes, DEFAULT_MAX_LINE_MB * MB);
+    }
+
     /** The product's defaults. */
     public static ArchiveCaps defaults() {
-        return new ArchiveCaps(DEFAULT_MAX_MB * MB, DEFAULT_MAX_RATIO, DEFAULT_MAX_MEMBERS, DEFAULT_MAX_MEMBER_MB * MB);
+        return new ArchiveCaps(DEFAULT_MAX_MB * MB, DEFAULT_MAX_RATIO, DEFAULT_MAX_MEMBERS, DEFAULT_MAX_MEMBER_MB * MB, DEFAULT_MAX_LINE_MB * MB);
     }
 
     /** The caps {@code lookup} names ({@code lake.archive.*}), each one it does not name at its default. */
@@ -72,9 +82,10 @@ public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long m
             return new ArchiveCaps((long) (num(lookup.apply(LakeOptions.ARCHIVE_MAX_MB), DEFAULT_MAX_MB) * MB),
                     num(lookup.apply(LakeOptions.ARCHIVE_MAX_RATIO), DEFAULT_MAX_RATIO),
                     (int) num(lookup.apply(LakeOptions.ARCHIVE_MAX_MEMBERS), DEFAULT_MAX_MEMBERS),
-                    (long) (num(lookup.apply(LakeOptions.ARCHIVE_MAX_MEMBER_MB), DEFAULT_MAX_MEMBER_MB) * MB));
+                    (long) (num(lookup.apply(LakeOptions.ARCHIVE_MAX_MEMBER_MB), DEFAULT_MAX_MEMBER_MB) * MB),
+                    (long) (num(lookup.apply(LakeOptions.ARCHIVE_MAX_LINE_MB), DEFAULT_MAX_LINE_MB) * MB));
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("lake.archive.max-mb, max-ratio, max-members and max-member-mb (LAKE_ARCHIVE_MAX_MB, ...) are numbers");
+            throw new IllegalArgumentException("lake.archive.max-mb, max-ratio, max-members, max-member-mb and max-line-mb (LAKE_ARCHIVE_MAX_MB, ...) are numbers");
         }
     }
 
@@ -109,6 +120,7 @@ public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long m
             case "max-ratio" -> fmt(maxRatio);
             case "max-members" -> String.format(Locale.ROOT, "%,d", maxMembers);
             case "max-member-mb" -> fmt(maxMemberBytes / (double) MB);
+            case "max-line-mb" -> fmt(maxLineBytes / (double) MB);
             default -> "?";
         };
         return cap + " " + v + " (" + setting(cap) + ", or source.archive." + cap + " in a load file)";
@@ -136,6 +148,45 @@ public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long m
             throw new Exceeded("max-member-mb", what + ": declared to expand to " + n(declared) + " bytes, past its cap "
                     + words("max-member-mb") + "; nothing was read");
         }
+    }
+
+    /** Refuses a line of {@code length} bytes (no newline yet) over max-line-mb. */
+    public void checkLine(String what, long length) throws Exceeded {
+        if (length > maxLineBytes) {
+            throw new Exceeded("max-line-mb", what + ": a line longer than " + n(maxLineBytes) + " bytes, past its cap "
+                    + words("max-line-mb") + "; reading stopped");
+        }
+    }
+
+    /** {@code in}, text read line by line, stopped the moment one line (the bytes since the last newline) passes max-line-mb. */
+    public InputStream lines(InputStream in, String what) {
+        return new Lines(in, this, what);
+    }
+
+    /** {@code in}, text a caller hands over as characters, stopped the moment one line passes max-line-mb (counted in characters). */
+    public java.io.Reader lines(java.io.Reader in, String what) {
+        return new java.io.FilterReader(in) {
+            private long run;
+
+            @Override
+            public int read() throws IOException {
+                char[] one = new char[1];
+                return read(one, 0, 1) < 0 ? -1 : one[0];
+            }
+
+            @Override
+            public int read(char[] b, int off, int len) throws IOException {
+                int n = in.read(b, off, len);
+                for (int i = off; i < off + n; i++) {
+                    if (b[i] == '\n') {
+                        run = 0;
+                    } else if (++run > maxLineBytes) {
+                        checkLine(what, run);
+                    }
+                }
+                return n;
+            }
+        };
     }
 
     /** Refuses entries declared to expand, in all, past {@link #cap} of an input of {@code inputBytes}. */
@@ -189,7 +240,7 @@ public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long m
             this.cap = cap;
         }
 
-        /** {@code max-mb}, {@code max-ratio}, {@code max-members} or {@code max-member-mb}. */
+        /** {@code max-mb}, {@code max-ratio}, {@code max-members}, {@code max-member-mb} or {@code max-line-mb}. */
         public String cap() {
             return cap;
         }
@@ -197,6 +248,50 @@ public record ArchiveCaps(long maxBytes, double maxRatio, int maxMembers, long m
         /** {@code lake.archive.<cap>}. */
         public String setting() {
             return ArchiveCaps.setting(cap);
+        }
+    }
+
+    /** Counts the bytes since a stream's last newline and stops it the moment they pass the line cap. */
+    static final class Lines extends InputStream {
+        private final InputStream in;
+        private final ArchiveCaps caps;
+        private final String what;
+        private long run;
+
+        Lines(InputStream in, ArchiveCaps caps, String what) {
+            this.in = in;
+            this.caps = caps;
+            this.what = what;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = in.read(b, off, len);
+            long max = caps.maxLineBytes();
+            for (int i = off; i < off + n; i++) {
+                if (b[i] == '\n') {
+                    run = 0;
+                } else if (++run > max) {
+                    caps.checkLine(what, run);
+                }
+            }
+            return n;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            return in.skip(n);
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
         }
     }
 

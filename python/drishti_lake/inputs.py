@@ -146,17 +146,23 @@ def _member(raw, f: InputFile):
     return archives.capped(raw, m, tally)
 
 
+def _label(f: InputFile) -> str:
+    """How a refusal names an archive's member: ``trade.zip!/trade/a.jsonl`` (Java: ``Archives.Member.label``)."""
+    return f"{os.path.basename(f.archive)}!/{'/'.join(archives.safe_parts(f.member))}"
+
+
 def lines(f: InputFile):
     """The lines of one data file, decoded as UTF-8 (a bad byte replaced, as the Java reader does), without their line ends; blank
     lines skipped. An archive's member is held to its caps while it is read (``archives.ArchiveError``). A JSON array (``json_array``)
     gives its elements as the lines."""
+    lim = f.limits or (f.tally.limits if f.tally else None)
     if f.archive and archives.kind_of(f.archive) == "zip":
         with zipfile.ZipFile(f.archive) as z, z.open(f.member) as raw:
-            yield from _rows(_member(raw, f), f.member)
+            yield from _rows(_member(raw, f), f.member, lim, _label(f))
     elif f.archive:
-        t, outer = archives.open_tar(f.archive, archives.kind_of(f.archive))
+        t, outer = archives.open_tar(f.archive, archives.kind_of(f.archive), lim)
         try:
-            yield from _rows(_member(t.extractfile(f.member), f), f.member)
+            yield from _rows(_member(t.extractfile(f.member), f), f.member, lim, _label(f))
         finally:
             t.close()
             if outer is not None:
@@ -165,7 +171,7 @@ def lines(f: InputFile):
         yield from _parquet_lines(f.path, f.name)
     else:
         with open(f.path, "rb") as raw:
-            yield from _rows(archives.expanded(raw, f.name, os.path.getsize(f.path), f.limits), f.name)
+            yield from _rows(archives.expanded(raw, f.name, os.path.getsize(f.path), f.limits), f.name, f.limits)
 
 
 def _parquet_lines(path: str, name: str):
@@ -201,19 +207,22 @@ def is_json_named(name: str) -> bool:
     return name.lower().endswith((".json", ".json.gz", ".json.zst"))
 
 
-def _rows(stream, name: str):
+def _rows(stream, name: str, limits=None, what: str | None = None):
     """JSON Lines, or a JSON array's elements (``json_array``) when ``name`` may be one and the text starts with ``[``."""
     if not is_json_named(name):
-        yield from _text(stream)
+        yield from _text(stream, what or name, limits)
         return
     buffered = stream if isinstance(stream, io.BufferedReader) else io.BufferedReader(stream, 1 << 16)
     head = buffered.peek(4096)[:4096]
     if head.startswith(b"\xef\xbb\xbf"):
         head = head[3:]
     if head.lstrip(b" \t\r\n")[:1] == b"[":
-        yield from json_array(io.TextIOWrapper(buffered, encoding="utf-8-sig", errors="replace", newline=""), os.path.basename(name))
+        lim = limits or archives.Limits.defaults()
+        for line in json_array(io.TextIOWrapper(buffered, encoding="utf-8-sig", errors="replace", newline=""), os.path.basename(name)):
+            lim.check_line(what or name, len(line.encode("utf-8")))    # an element is one line (Java: ArchiveCaps.lines after JsonArrays)
+            yield line
     else:
-        yield from _text(buffered)
+        yield from _text(buffered, what or name, limits)
 
 
 def json_array(text, name: str, chunk: int = 1 << 16):
@@ -276,8 +285,9 @@ def json_array(text, name: str, chunk: int = 1 << 16):
         yield json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def _text(stream):
-    for b in io.TextIOWrapper(stream, encoding="utf-8", errors="replace", newline=None):
+def _text(stream, name: str = "the input", limits=None):
+    """The non-blank lines of ``stream``, each held to max-line-mb (``archives.lines``)."""
+    for b in io.TextIOWrapper(archives.lines(stream, name, limits), encoding="utf-8", errors="replace", newline=None):
         s = b.rstrip("\n").rstrip("\r")
         if s.strip():
             yield s

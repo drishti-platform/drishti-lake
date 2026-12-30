@@ -23,7 +23,7 @@ KEYS = {
     "guard": {"future-days", "zone", "max-drop-share", "force-drop"},
     "source": {"files", "recursive", "storage-options", "format", "id", "date", "as-of", "date-from", "promote", "vectors", "vector", "flatten",
                "partition-by", "pack", "connector", "latest-by", "dataset", "archive"},
-    "source.archive": {"max-mb", "max-ratio", "max-members", "max-member-mb", "validate"},
+    "source.archive": {"max-mb", "max-ratio", "max-members", "max-member-mb", "max-line-mb", "validate"},
     "target": {"format", "path", "lake", "domain", "kind", "table", "storage-options", "mode", "properties", "iceberg", "database", "layout", "batch-id",
                "default-mode", "contract"},
     "target.layout": {"sort-by", "file-size-mb", "row-group-mb", "compression", "vector-compression", "byte-stream-split", "shard-aligned",
@@ -359,7 +359,7 @@ def _mb(v, key: str) -> int:
 
 
 def _limits(a: dict):
-    """source.archive.max-mb, max-ratio, max-members, max-member-mb over lake.archive.* (Java: LoadConfig.archive); validate: rows or
+    """source.archive.max-mb, max-ratio, max-members, max-member-mb, max-line-mb over lake.archive.* (Java: LoadConfig.archive); validate: rows or
     structure."""
     from . import archives
     try:
@@ -370,13 +370,14 @@ def _limits(a: dict):
     ratio = float(_text(a, "max-ratio", "0")) if "max-ratio" in a else d.max_ratio
     members = int(_text(a, "max-members", "0")) if "max-members" in a else d.max_members
     member_bytes = _mb(a["max-member-mb"], "max-member-mb") if a.get("max-member-mb") is not None else d.max_member_bytes
-    if ratio <= 0 or members <= 0 or max_bytes <= 0 or member_bytes <= 0:
-        raise ConfigError("source.archive: max-mb, max-ratio, max-members and max-member-mb must be more than 0")
+    line_bytes = _mb(a["max-line-mb"], "max-line-mb") if a.get("max-line-mb") is not None else d.max_line_bytes
+    if ratio <= 0 or members <= 0 or max_bytes <= 0 or member_bytes <= 0 or line_bytes <= 0:
+        raise ConfigError("source.archive: max-mb, max-ratio, max-members, max-member-mb and max-line-mb must be more than 0")
     validate = _text(a, "validate", "rows").lower()
     if validate not in ("rows", "structure"):
         raise ConfigError(f"source.archive.validate {validate}: rows (every dataset read and checked before the first commit) or structure "
                           "(the archives' listing only)")
-    return archives.Limits(max_bytes, ratio, members, member_bytes)
+    return archives.Limits(max_bytes, ratio, members, member_bytes, line_bytes)
 
 
 def _dataset(d: str | None):

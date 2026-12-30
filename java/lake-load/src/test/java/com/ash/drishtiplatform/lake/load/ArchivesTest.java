@@ -141,6 +141,7 @@ class ArchivesTest {
         assertThat(ArchiveCaps.DEFAULT_MAX_RATIO).isEqualTo(d.get("max_ratio").asDouble());
         assertThat(ArchiveCaps.DEFAULT_MAX_MEMBERS).isEqualTo(d.get("max_members").asInt());
         assertThat(ArchiveCaps.DEFAULT_MAX_MEMBER_MB).isEqualTo(d.get("max_member_mb").asLong());
+        assertThat(ArchiveCaps.DEFAULT_MAX_LINE_MB).isEqualTo(d.get("max_line_mb").asLong());
         assertThat(ArchiveCaps.FLOOR).isEqualTo(d.get("floor_bytes").asLong());
         ArchiveCaps env = ArchiveCaps.from(Map.of("lake.archive.max-mb", "5", "lake.archive.max-ratio", "7",
                 "lake.archive.max-members", "9", "lake.archive.max-member-mb", "3")::get);

@@ -97,7 +97,7 @@ public final class FileRows {
                 out.put(e.getKey(), lines);
                 try {
                     Archives.read(io, plan, e.getValue(), limits, new Meter("sample", 1), BLOCK, (m, in) -> {
-                        take(in, lines, limit);
+                        take(limits.lines(in, m.label()), lines, limit);
                         if (lines.size() >= limit) {
                             throw new Enough();
                         }
@@ -127,7 +127,7 @@ public final class FileRows {
         try (FileAccess io = access(runtime)) {
             com.ash.drishtiplatform.lake.common.ArchiveCaps limits = com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup());
             Archives.Plan plan = Archives.plan(io, file.toString(), Files.size(file), null, limits);
-            Archives.read(io, plan, plan.members(), limits, new Meter("count", 1), BLOCK, (m, in) -> sink.accept(m.dataset(), in));
+            Archives.read(io, plan, plan.members(), limits, new Meter("count", 1), BLOCK, (m, in) -> sink.accept(m.dataset(), limits.lines(in, m.label())));
         } catch (InterruptedException x) {
             Thread.currentThread().interrupt();
             throw new IOException("stopped while reading " + file.getFileName(), x);
@@ -143,18 +143,31 @@ public final class FileRows {
         if (file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".parquet")) {
             return parquetLines(runtime, file);
         }
+        return capped(file, com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup()));
+    }
+
+    /**
+     * A plain, {@code .gz} or {@code .zst} JSON Lines file read outside a load (a sample, a preview), its text held to the process's archive caps
+     * ({@code lake.archive.*}: what it expands to, and the length of one line); a cap passed stops the read with an {@link IOException}
+     * naming the cap and its setting.
+     */
+    public static InputStream text(Path file) throws IOException {
+        return capped(file, com.ash.drishtiplatform.lake.common.ArchiveCaps.fromProcess());
+    }
+
+    private static InputStream capped(Path file, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) throws IOException {
         InputStream raw = new BufferedInputStream(Files.newInputStream(file), BLOCK);
         raw.mark(4);
         byte[] m = raw.readNBytes(4);
         raw.reset();
-        com.ash.drishtiplatform.lake.common.ArchiveCaps caps = com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup());
+        String name = file.getFileName().toString();
         if (m.length >= 2 && (m[0] & 0xff) == 0x1f && (m[1] & 0xff) == 0x8b) {
-            return caps.expanded(new GzipMembers(raw, BLOCK), Files.size(file), file.getFileName().toString());
+            return caps.lines(caps.expanded(new GzipMembers(raw, BLOCK), Files.size(file), name), name);
         }
         if (m.length == 4 && (m[0] & 0xff) == 0x28 && (m[1] & 0xff) == 0xb5 && (m[2] & 0xff) == 0x2f && (m[3] & 0xff) == 0xfd) {
-            return caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), Files.size(file), file.getFileName().toString());
+            return caps.lines(caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), Files.size(file), name), name);
         }
-        return raw;
+        return caps.lines(raw, name);
     }
 
     /** A Parquet file as the JSON Lines the loader reads it as ({@link ParquetLines}); closing the stream closes the file. */

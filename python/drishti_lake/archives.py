@@ -17,10 +17,12 @@ are hidden files and ``__MACOSX/``. The guards: absolute names, drive letters an
 archives inside the archive are refused; the caps (``Limits``: entries ``max-members``, the declared sizes at most ``max-mb`` and
 ``max-ratio`` times the archive's size, 1 MB always allowed, each entry at most ``max-member-mb``) are checked from the listing before a
 byte is decompressed, and while reading, the bytes the archive expands to and, apart, the JSON Lines text of its compressed members are
-held to the same caps, each member to ``max-member-mb`` (``Capped``). A compressed file that is not an archive (``.gz``, ``.zst``) is held to
+held to the same caps, each member to ``max-member-mb`` (``Capped``), each line of text to ``max-line-mb`` (``lines``); a tar's
+headers are read through ``open_tar``, which refuses a header entry of more than 16 MB and counts every byte of the tar. A compressed file that is not an archive (``.gz``, ``.zst``) is held to
 them too (``expanded``). A cap passed raises ``LimitError`` (an ``ArchiveError`` naming the cap and its setting), in the Java loader's
 words (``ArchiveCaps``). ``Archive`` reads the members of a plan through one handle; ``read_lines`` and ``row_counts`` walk them.
-``LAKE_ARCHIVE_MAX_MB``, ``LAKE_ARCHIVE_MAX_RATIO``, ``LAKE_ARCHIVE_MAX_MEMBERS`` and ``LAKE_ARCHIVE_MAX_MEMBER_MB`` (or ``lake.archive.*``)
+``LAKE_ARCHIVE_MAX_MB``, ``LAKE_ARCHIVE_MAX_RATIO``, ``LAKE_ARCHIVE_MAX_MEMBERS``, ``LAKE_ARCHIVE_MAX_MEMBER_MB`` and
+``LAKE_ARCHIVE_MAX_LINE_MB`` (or ``lake.archive.*``)
 change the caps' defaults."""
 from __future__ import annotations
 
@@ -43,6 +45,8 @@ DEFAULT_MAX_MB = 102400
 DEFAULT_MAX_RATIO = 200.0
 DEFAULT_MAX_MEMBERS = 100000
 DEFAULT_MAX_MEMBER_MB = 20480
+DEFAULT_MAX_LINE_MB = 256
+TAR_HEADER_MAX = 16 << 20                              # the most bytes one read of a tar header entry may ask for (Java: TarStream)
 JSONL_SUFFIXES = (".jsonl", ".ndjson", ".json")
 NESTED_SUFFIXES = (".zip", ".tar", ".tgz", ".tar.gz", ".tar.zst", ".tar.bz2", ".tar.xz", ".7z", ".rar")
 ARCHIVE_SUFFIXES = (".tar.gz", ".tar.zst", ".tar.zip", ".tgz", ".tar", ".zip")
@@ -56,7 +60,7 @@ class ArchiveError(ValueError):
 
 class LimitError(ArchiveError):
     """An input past one of the caps: ``cap`` names it (``max-mb``, ``max-ratio``, ``max-members``, ``max-member-mb``), ``setting`` its
-    setting (``lake.archive.<cap>``). Java: ``ArchiveCaps.Exceeded``."""
+    setting (``lake.archive.<cap>``); ``max-line-mb`` too. Java: ``ArchiveCaps.Exceeded``."""
 
     def __init__(self, cap: str, message: str):
         super().__init__(message)
@@ -71,11 +75,12 @@ def _num(v: str | None, dflt: float) -> float:
 @dataclass(frozen=True)
 class Limits:
     """The caps (Java: ``ArchiveCaps``): the expanded bytes at most ``max_bytes`` and ``max_ratio`` times the input, at most
-    ``max_members`` entries, each entry at most ``max_member_bytes``."""
+    ``max_members`` entries, each entry at most ``max_member_bytes``, each line of text at most ``max_line_bytes``."""
     max_bytes: int = DEFAULT_MAX_MB * 1048576
     max_ratio: float = DEFAULT_MAX_RATIO
     max_members: int = DEFAULT_MAX_MEMBERS
     max_member_bytes: int = DEFAULT_MAX_MEMBER_MB * 1048576
+    max_line_bytes: int = DEFAULT_MAX_LINE_MB * 1048576
 
     @property
     def max_mb(self) -> float:
@@ -87,7 +92,7 @@ class Limits:
 
     @classmethod
     def defaults(cls, env=None) -> "Limits":
-        """From ``lake.archive.max-mb``, ``max-ratio``, ``max-members``, ``max-member-mb`` (or ``LAKE_ARCHIVE_MAX_MB``, ...), else the
+        """From ``lake.archive.max-mb``, ``max-ratio``, ``max-members``, ``max-member-mb``, ``max-line-mb`` (or ``LAKE_ARCHIVE_MAX_MB``, ...), else the
         product's."""
         env = os.environ if env is None else env
 
@@ -97,20 +102,22 @@ class Limits:
         try:
             return cls(int(_num(get("lake.archive.max-mb"), DEFAULT_MAX_MB) * 1048576), _num(get("lake.archive.max-ratio"), DEFAULT_MAX_RATIO),
                        int(_num(get("lake.archive.max-members"), DEFAULT_MAX_MEMBERS)),
-                       int(_num(get("lake.archive.max-member-mb"), DEFAULT_MAX_MEMBER_MB) * 1048576))
+                       int(_num(get("lake.archive.max-member-mb"), DEFAULT_MAX_MEMBER_MB) * 1048576),
+                       int(_num(get("lake.archive.max-line-mb"), DEFAULT_MAX_LINE_MB) * 1048576))
         except ValueError:
-            raise ValueError("lake.archive.max-mb, max-ratio, max-members and max-member-mb (LAKE_ARCHIVE_MAX_MB, ...) are numbers") from None
+            raise ValueError("lake.archive.max-mb, max-ratio, max-members, max-member-mb and max-line-mb (LAKE_ARCHIVE_MAX_MB, ...) are numbers") from None
 
     @classmethod
     def from_env(cls, env=None, max_mb: float | None = None, max_ratio: float | None = None, max_members: int | None = None,
-                 max_member_mb: float | None = None) -> "Limits":
+                 max_member_mb: float | None = None, max_line_mb: float | None = None) -> "Limits":
         """The defaults (``defaults(env)``), each overridden when given (None: no override); every cap more than 0."""
         d = cls.defaults(env)
         out = cls(int(max_mb * 1048576) if max_mb is not None else d.max_bytes, float(max_ratio) if max_ratio is not None else d.max_ratio,
                   int(max_members) if max_members is not None else d.max_members,
-                  int(max_member_mb * 1048576) if max_member_mb is not None else d.max_member_bytes)
-        if out.max_bytes <= 0 or out.max_ratio <= 0 or out.max_members <= 0 or out.max_member_bytes <= 0:
-            raise ValueError("the archive caps (max-mb, max-ratio, max-members, max-member-mb) must be more than 0")
+                  int(max_member_mb * 1048576) if max_member_mb is not None else d.max_member_bytes,
+                  int(max_line_mb * 1048576) if max_line_mb is not None else d.max_line_bytes)
+        if out.max_bytes <= 0 or out.max_ratio <= 0 or out.max_members <= 0 or out.max_member_bytes <= 0 or out.max_line_bytes <= 0:
+            raise ValueError("the archive caps (max-mb, max-ratio, max-members, max-member-mb, max-line-mb) must be more than 0")
         return out
 
     def cap(self, archive_bytes: int) -> int:
@@ -127,7 +134,8 @@ class Limits:
     def words(self, cap: str) -> str:
         """How a refusal names a cap: ``max-ratio 200 (lake.archive.max-ratio, or source.archive.max-ratio in a load file)``."""
         v = {"max-mb": lambda: _fmt(self.max_bytes / 1048576.0), "max-ratio": lambda: _fmt(self.max_ratio),
-             "max-members": lambda: _n(self.max_members), "max-member-mb": lambda: _fmt(self.max_member_bytes / 1048576.0)}[cap]()
+             "max-members": lambda: _n(self.max_members), "max-member-mb": lambda: _fmt(self.max_member_bytes / 1048576.0),
+             "max-line-mb": lambda: _fmt(self.max_line_bytes / 1048576.0)}[cap]()
         return f"{cap} {v} (lake.archive.{cap}, or source.archive.{cap} in a load file)"
 
     def check_members(self, what: str, count: int) -> None:
@@ -139,6 +147,11 @@ class Limits:
         if declared > self.max_member_bytes:
             raise LimitError("max-member-mb", f"{what}: declared to expand to {_n(declared)} bytes, past its cap "
                                               f"{self.words('max-member-mb')}; nothing was read")
+
+    def check_line(self, what: str, length: int) -> None:
+        if length > self.max_line_bytes:
+            raise LimitError("max-line-mb", f"{what}: a line longer than {_n(self.max_line_bytes)} bytes, past its cap "
+                                            f"{self.words('max-line-mb')}; reading stopped")
 
     def check_total(self, what: str, declared: int, archive_bytes: int) -> None:
         if declared > self.cap(archive_bytes):
@@ -213,7 +226,7 @@ class Tally:
     caps, ``size`` the archive's own size (negative: unknown)."""
 
     def __init__(self, archive_name: str, limits: "Limits | None" = None, size: int = -1):
-        self.archive_name, self.limits, self.size, self.expanded, self.text = archive_name, limits or Limits(), size, 0, 0
+        self.archive_name, self.limits, self.size, self.expanded, self.text = archive_name, limits or Limits.defaults(), size, 0, 0
         self.cap = self.limits.cap(size)
 
 
@@ -294,16 +307,78 @@ def _tar_in_zip(z: zipfile.ZipFile, name: str) -> zipfile.ZipInfo:
     return files[0]
 
 
-def open_tar(path, kind: str):
-    """(the tar, the zip holding it or None)."""
+class _TarInfo(tarfile.TarInfo):
+    """A tar entry whose pax or GNU long-name header entry is refused past ``TAR_HEADER_MAX`` bytes before a byte of it is read
+    (``tarfile`` holds such an entry whole; Java: ``TarStream.readBody``)."""
+
+    def _proc_member(self, tarfile_):
+        if self.type in (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE) \
+                and not 0 <= self.size <= TAR_HEADER_MAX:
+            raise ArchiveError(f"{os.path.basename(tarfile_.name or '')}: a tar header entry of {_n(self.size)} bytes (more than 16 MB): "
+                               "not a tar archive this loader reads")
+        return super()._proc_member(tarfile_)
+
+
+class _TarGuard:
+    """The bytes of a tar as ``tarfile`` reads them (Java: ``TarStream`` over ``ArchiveCaps.total``): one read of more than
+    ``TAR_HEADER_MAX`` bytes refused (``tarfile`` reads a pax or GNU long-name header entry whole), and the position in the tar held to
+    the archive's cap (``Limits.cap`` of its ``size``)."""
+
+    def __init__(self, raw, name: str, limits: Limits, size: int):
+        self.raw, self.name, self.limits = raw, name, limits
+        self.limit, self.cap_name = limits.cap(size), limits.cap_name(size)
+
+    def _check(self, pos: int) -> int:
+        if pos > self.limit:
+            raise LimitError(self.cap_name, f"{self.name} expands past {_n(self.limit)} bytes, its cap {self.limits.words(self.cap_name)}: "
+                                            "a zip bomb? Reading stopped")
+        return pos
+
+    def read(self, n: int = -1) -> bytes:
+        if n is None or n < 0 or n > TAR_HEADER_MAX:
+            raise ArchiveError(f"{self.name}: a tar header entry of {'unbounded' if n is None or n < 0 else _n(n)} bytes (more than 16 MB): "
+                               "not a tar archive this loader reads")
+        b = self.raw.read(n)
+        self._check(self.raw.tell())
+        return b
+
+    def seek(self, pos: int, whence: int = 0) -> int:
+        return self._check(self.raw.seek(pos, whence))
+
+    def tell(self) -> int:
+        return self.raw.tell()
+
+    def seekable(self) -> bool:
+        return True
+
+    def readable(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        self.raw.close()
+
+
+def open_tar(path, kind: str, limits: Limits | None = None, size: int | None = None):
+    """(the tar, the zip holding it or None): a .tar, a .tar.gz / .tgz (by its gzip magic) or a .tar.zip's one .tar, read through
+    ``_TarGuard`` (``size``: the archive's own size, by default the file's)."""
+    name = os.path.basename(str(path))
+    limits = limits or Limits.defaults()
+    size = os.path.getsize(path) if size is None else size
     if kind == "tarzip":
         z = zipfile.ZipFile(path)
         try:
-            return tarfile.open(fileobj=z.open(_tar_in_zip(z, os.path.basename(str(path)))), mode="r:"), z
+            return tarfile.open(fileobj=_TarGuard(z.open(_tar_in_zip(z, name)), name, limits, size), mode="r:", tarinfo=_TarInfo), z
         except BaseException:
             z.close()
             raise
-    return tarfile.open(path, "r:*"), None
+    f = open(path, "rb")
+    try:
+        raw = gzip.GzipFile(fileobj=f, mode="rb") if f.read(2) == b"\x1f\x8b" else f
+        f.seek(0)
+        return tarfile.open(fileobj=_TarGuard(raw, name, limits, size), mode="r:", tarinfo=_TarInfo), f if raw is not f else None
+    except BaseException:
+        f.close()
+        raise
 
 
 def _entries_zip(path, name: str, limits: Limits) -> list[tuple]:
@@ -320,7 +395,7 @@ def _entries_zip(path, name: str, limits: Limits) -> list[tuple]:
 
 def _entries_tar(path, name: str, kind: str, limits: Limits, size: int) -> list[tuple]:
     out, declared, cap = [], 0, limits.cap(size)
-    t, z = open_tar(path, kind)
+    t, z = open_tar(path, kind, limits, size)
     try:
         for m in t:
             limits.check_members(name, len(out) + 1)
@@ -499,6 +574,42 @@ def member(raw, limits: Limits, what: str):
     return io.BufferedReader(Capped(raw, _Count(), "n", what, limits.max_member_bytes, "max-member-mb", limits), 1 << 16)
 
 
+class _Lines(io.RawIOBase):
+    """A stream of text stopped the moment one line (the bytes since the last newline) passes max-line-mb (Java: ``ArchiveCaps.lines``)."""
+
+    def __init__(self, raw, what: str, limits: Limits):
+        super().__init__()
+        self.raw, self.what, self.limits, self.run = raw, what, limits, 0
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b) -> int:
+        data = self.raw.read(len(b))
+        n = len(data)
+        b[:n] = data
+        start = 0
+        while start < n:
+            nl = data.find(b"\n", start)
+            self.run += (n if nl < 0 else nl) - start
+            self.limits.check_line(self.what, self.run)
+            if nl < 0:
+                break
+            self.run, start = 0, nl + 1
+        return n
+
+    def close(self):
+        try:
+            self.raw.close()
+        finally:
+            super().close()
+
+
+def lines(raw, what: str, limits: Limits | None = None):
+    """``raw``, text read line by line, each line held to max-line-mb."""
+    return io.BufferedReader(_Lines(raw, what, limits or Limits.defaults()), 1 << 16)
+
+
 def decompressed(raw, member_name: str):
     """A member's bytes decompressed by its name (``.gz``, ``.zst``), else as they are."""
     low = member_name.lower()
@@ -571,7 +682,7 @@ class Archive:
         if self.plan.kind == "zip":
             self._z = zipfile.ZipFile(self.plan.archive)
         else:
-            self._t, self._outer = open_tar(self.plan.archive, self.plan.kind)
+            self._t, self._outer = open_tar(self.plan.archive, self.plan.kind, self.tally.limits, self.plan.size)
         return self
 
     def __exit__(self, *exc):
@@ -589,7 +700,7 @@ class Archive:
 
     def lines(self, m: Member) -> Iterator[str]:
         """The member's lines as text (UTF-8, a byte-order mark dropped), newline kept off."""
-        with io.TextIOWrapper(self.open(m), encoding="utf-8-sig", newline="") as fh:
+        with io.TextIOWrapper(lines(self.open(m), m.label, self.tally.limits), encoding="utf-8-sig", newline="") as fh:
             for line in fh:
                 yield line.rstrip("\r\n")
 

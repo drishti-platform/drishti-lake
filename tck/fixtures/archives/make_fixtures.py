@@ -152,7 +152,7 @@ def main() -> None:
         {"case": "a folder name that cannot name a table", "file": "badname.zip", "refused": "cannot name a table"},
     ]
     doc = {"rule": "docs/guides/DATA_GUIDE.md section 2.7 (Archives)",
-           "defaults": {"max_mb": 102400, "max_ratio": 200, "max_members": 100000, "max_member_mb": 20480,
+           "defaults": {"max_mb": 102400, "max_ratio": 200, "max_members": 100000, "max_member_mb": 20480, "max_line_mb": 256,
                         "floor_bytes": 1 << 20}, "cases": cases}
     (HERE / "expected.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
 

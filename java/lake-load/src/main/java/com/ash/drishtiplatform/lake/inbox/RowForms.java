@@ -77,7 +77,7 @@ public final class RowForms {
                     ? caps.expanded(new GZIPInputStream(raw), Files.size(file), name)
                     : magic.length == 4 && (magic[0] & 0xff) == 0x28 && (magic[1] & 0xff) == 0xb5 && (magic[2] & 0xff) == 0x2f
                             && (magic[3] & 0xff) == 0xfd ? caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), Files.size(file), name) : raw;
-            BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            BufferedReader r = new BufferedReader(new InputStreamReader(caps.lines(in, name), StandardCharsets.UTF_8));
             String line;
             int looked = 0;
             while ((line = r.readLine()) != null && looked++ < 100) {
