@@ -1,0 +1,153 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved.
+# Drishti Lake. Proprietary: see the LICENSE file at the root of this repository.
+"""The archive caps on every archive path of the Python loader (Java: ArchiveCapsTest): a gzip file, a tar with too many entries, a zip
+entry over the entry cap, a high-ratio archive and member, a traversal entry; each refusal a ``LimitError`` naming its cap and setting,
+in the Java loader's words; a normal archive still loads."""
+import gzip
+import io
+import tarfile
+import zipfile
+from datetime import date
+
+import pytest
+
+from drishti_lake import archives, inputs
+
+DAY = "2026-10-27"
+TODAY = date(2026, 11, 21)
+MB = 1 << 20
+
+
+def _gz(b: bytes) -> bytes:
+    return gzip.compress(b, mtime=0)
+
+
+def _tar(path, members: dict, mode="w"):
+    with tarfile.open(path, mode) as t:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return path
+
+
+def _caps(**kw) -> archives.Limits:
+    d = archives.Limits()
+    return archives.Limits(int(kw.get("max_mb", d.max_mb) * MB), kw.get("max_ratio", d.max_ratio), kw.get("max_members", d.max_members),
+                           int(kw.get("max_member_mb", d.max_member_mb) * MB))
+
+
+def _count(files) -> int:
+    return sum(1 for f in files for line in inputs.lines(f) if line.strip())
+
+
+def _files(path, lim):
+    return inputs.resolve([str(path)], False, TODAY, limits=lim)
+
+
+def test_the_defaults_and_the_settings():
+    d = archives.Limits.defaults({})
+    assert (d.max_mb, d.max_ratio, d.max_members, d.max_member_mb) == (102400, 200, 100000, 20480)
+    assert archives.Limits.defaults({"LAKE_ARCHIVE_MAX_MEMBER_MB": "2"}).max_member_bytes == 2 * MB
+    assert archives.Limits.from_env({}, max_member_mb=3).max_member_bytes == 3 * MB
+    with pytest.raises(ValueError, match="are numbers"):
+        archives.Limits.defaults({"lake.archive.max-member-mb": "x"})
+    with pytest.raises(ValueError, match="more than 0"):
+        archives.Limits.from_env({}, max_member_mb=0)
+    assert d.cap(-1) == d.max_bytes and d.cap(10) == 200 * MB
+
+
+def test_a_gzip_bomb_is_stopped_as_it_is_read(tmp_path):
+    bomb = tmp_path / f"trade.{DAY}.jsonl.gz"
+    bomb.write_bytes(_gz(b"\n" * (8 * MB)))                               # 8 MB of blank lines in a few kB
+    with pytest.raises(archives.LimitError) as e:
+        _count(_files(bomb, _caps(max_ratio=2)))
+    assert (e.value.cap, e.value.setting) == ("max-ratio", "lake.archive.max-ratio")
+    assert str(e.value).startswith(f"trade.{DAY}.jsonl.gz expands past 2,097,152 bytes, its cap max-ratio 2 (lake.archive.max-ratio, ")
+    assert str(e.value).endswith(": a zip bomb? Reading stopped")
+    with pytest.raises(archives.LimitError) as e:
+        _count(_files(bomb, _caps(max_member_mb=1)))
+    assert e.value.cap == "max-member-mb"
+    assert _count(_files(bomb, archives.Limits())) == 0                    # within the defaults it reads
+
+
+def test_a_tar_with_too_many_entries_is_refused_before_a_row_is_read(tmp_path):
+    tar = _tar(tmp_path / "many.tar", {f"trade/{DAY}/p{i}.jsonl": b'{"id":"T"}\n' for i in range(5)})
+    with pytest.raises(archives.LimitError) as e:
+        archives.plan(tar, limits=_caps(max_members=3), today=TODAY)
+    assert e.value.cap == "max-members"
+    assert str(e.value).startswith("many.tar: more than 3 entries, past its cap max-members 3 (lake.archive.max-members")
+
+
+def test_an_entry_over_the_entry_cap_is_refused_from_its_declared_size(tmp_path):
+    z = tmp_path / f"trade.{DAY}.zip"
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as w:
+        w.writestr("a.jsonl", b'{"id":"T1"}\n')
+        w.writestr("big.jsonl", b"\n" * (2 * MB))
+    with pytest.raises(archives.LimitError) as e:
+        archives.plan(z, limits=_caps(max_member_mb=1), today=TODAY)
+    assert e.value.cap == "max-member-mb"
+    assert f"trade.{DAY}.zip!/big.jsonl: declared to expand to 2,097,152 bytes, past its cap max-member-mb 1 (" in str(e.value)
+
+
+def test_a_high_ratio_archive_is_refused_and_a_high_ratio_member_stopped(tmp_path):
+    tgz = _tar(tmp_path / "bomb.tar.gz", {f"trade/{DAY}/big.jsonl": b"\n" * (8 * MB)}, "w:gz")
+    with pytest.raises(archives.LimitError) as e:
+        archives.plan(tgz, limits=_caps(max_ratio=2), today=TODAY)
+    assert e.value.cap == "max-ratio" and "a zip bomb?" in str(e.value)
+    tar = _tar(tmp_path / "gzbomb.tar", {f"trade/{DAY}/big.jsonl.gz": _gz(b"\n" * (8 * MB))})   # declares a few kB, expands to 8 MB
+    with pytest.raises(archives.LimitError) as e:
+        _count(_files(tar, _caps(max_member_mb=1)))
+    assert e.value.cap == "max-member-mb"
+    assert f"gzbomb.tar!/trade/{DAY}/big.jsonl.gz's JSON Lines expands past" in str(e.value)
+    with pytest.raises(archives.LimitError) as e:
+        _count(_files(tar, _caps(max_ratio=2)))
+    assert e.value.cap == "max-ratio"
+
+
+def test_a_traversal_or_link_entry_is_refused(tmp_path):
+    slip = _tar(tmp_path / "slip.tar", {f"../trade/{DAY}/a.jsonl": b'{"id":"T"}\n'})
+    with pytest.raises(archives.ArchiveError, match=r"a '\.\.' in its path"):
+        archives.plan(slip, today=TODAY)
+    z = tmp_path / f"slip.{DAY}.zip"
+    with zipfile.ZipFile(z, "w") as w:
+        w.writestr("../a.jsonl", b'{"id":"T"}\n')
+    with pytest.raises(archives.ArchiveError, match="unsafe"):
+        archives.plan(z, today=TODAY)
+    link = tmp_path / "link.tar"
+    with tarfile.open(link, "w") as t:
+        info = tarfile.TarInfo(f"trade/{DAY}/a.jsonl")
+        info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        t.addfile(info)
+    with pytest.raises(archives.ArchiveError, match="a link"):
+        archives.plan(link, today=TODAY)
+
+
+def test_a_normal_archive_still_loads(tmp_path):
+    tgz = _tar(tmp_path / "feed.tar.gz", {f"trade/{DAY}/a.jsonl": b'{"id":"T1"}\n{"id":"T2"}\n',
+                                          f"trade/{DAY}/b.jsonl.gz": _gz(b'{"id":"T3"}\n')}, "w:gz")
+    assert _count(_files(tgz, archives.Limits())) == 3
+    plain = tmp_path / f"trade.{DAY}.jsonl.gz"
+    plain.write_bytes(_gz(b'{"id":"T1"}\n'))
+    assert _count(_files(plain, archives.Limits())) == 1
+
+
+def test_any_zip_a_tool_reads_is_held_to_the_caps(tmp_path):
+    z = tmp_path / "download.zip"
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as w:
+        w.writestr("data.csv", b"a,b\n" + b"1,2\n" * 10)
+        w.writestr("big.csv", b"\n" * (2 * MB))
+    with zipfile.ZipFile(z) as f:
+        with pytest.raises(archives.LimitError) as e:
+            archives.checked_zip(f, z.name, z.stat().st_size, _caps(max_member_mb=1))
+        assert e.value.cap == "max-member-mb"
+        with pytest.raises(archives.LimitError):
+            archives.checked_zip(f, z.name, z.stat().st_size, _caps(max_members=1))
+        tally = archives.checked_zip(f, z.name, z.stat().st_size, archives.Limits())
+        with archives.zip_member(f, "data.csv", tally) as fh:
+            assert fh.read().count(b"\n") == 11
+    slip = tmp_path / "slip.zip"
+    with zipfile.ZipFile(slip, "w") as w:
+        w.writestr("../x.csv", b"x\n")
+    with zipfile.ZipFile(slip) as f, pytest.raises(archives.ArchiveError, match="unsafe"):
+        archives.checked_zip(f, slip.name, slip.stat().st_size)

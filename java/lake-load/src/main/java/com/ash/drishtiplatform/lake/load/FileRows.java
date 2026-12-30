@@ -90,7 +90,7 @@ public final class FileRows {
             return out;
         }
         try (FileAccess io = access(runtime)) {
-            Archives.Limits limits = Archives.Limits.defaults(runtime.options().lookup());
+            com.ash.drishtiplatform.lake.common.ArchiveCaps limits = com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup());
             Archives.Plan plan = Archives.plan(io, file.toString(), Files.size(file), null, limits);
             for (Map.Entry<String, List<Archives.Member>> e : plan.datasets().entrySet()) {
                 List<String> lines = new ArrayList<>();
@@ -125,7 +125,7 @@ public final class FileRows {
             return;
         }
         try (FileAccess io = access(runtime)) {
-            Archives.Limits limits = Archives.Limits.defaults(runtime.options().lookup());
+            com.ash.drishtiplatform.lake.common.ArchiveCaps limits = com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup());
             Archives.Plan plan = Archives.plan(io, file.toString(), Files.size(file), null, limits);
             Archives.read(io, plan, plan.members(), limits, new Meter("count", 1), BLOCK, (m, in) -> sink.accept(m.dataset(), in));
         } catch (InterruptedException x) {
@@ -147,11 +147,12 @@ public final class FileRows {
         raw.mark(4);
         byte[] m = raw.readNBytes(4);
         raw.reset();
+        com.ash.drishtiplatform.lake.common.ArchiveCaps caps = com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup());
         if (m.length >= 2 && (m[0] & 0xff) == 0x1f && (m[1] & 0xff) == 0x8b) {
-            return new GzipMembers(raw, BLOCK);
+            return caps.expanded(new GzipMembers(raw, BLOCK), Files.size(file), file.getFileName().toString());
         }
         if (m.length == 4 && (m[0] & 0xff) == 0x28 && (m[1] & 0xff) == 0xb5 && (m[2] & 0xff) == 0x2f && (m[3] & 0xff) == 0xfd) {
-            return new com.github.luben.zstd.ZstdInputStream(raw);
+            return caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), Files.size(file), file.getFileName().toString());
         }
         return raw;
     }

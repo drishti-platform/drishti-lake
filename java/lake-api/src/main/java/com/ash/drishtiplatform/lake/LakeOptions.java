@@ -64,10 +64,14 @@ public final class LakeOptions {
     public static final String MANIFEST_CACHE_BYTES = "lake.iceberg.manifest-cache-bytes";
     /** Whether a failed load prints its stack trace (default false). */
     public static final String LOADER_TRACE = "lake.loader.trace";
-    /** The zip-bomb caps of an archive input: the expanded MB, the ratio to the archive, the member count. */
+    /**
+     * The caps on what an archive or compressed input expands to: the expanded MB in all, the ratio to the input's own size, the entry
+     * count, and the expanded MB of one entry ({@code com.ash.drishtiplatform.lake.common.ArchiveCaps}).
+     */
     public static final String ARCHIVE_MAX_MB = "lake.archive.max-mb";
     public static final String ARCHIVE_MAX_RATIO = "lake.archive.max-ratio";
     public static final String ARCHIVE_MAX_MEMBERS = "lake.archive.max-members";
+    public static final String ARCHIVE_MAX_MEMBER_MB = "lake.archive.max-member-mb";
 
     /**
      * The S3 store a table on {@code s3://} is reached at when a call names none ({@code s3.endpoint}, {@code s3.region},
@@ -103,7 +107,7 @@ public final class LakeOptions {
     /** Every key above (a named lake's settings, {@code lake.<name>.*}, are not options). */
     private static final java.util.Set<String> KEYS = java.util.Set.of(HOME, CONFIG_DIR, DATA_DIR, CONNECTORS_DIR, LAKES_DIR, LAKES_FILES, TMP_DIR,
             ROW_GROUP_KB, ROW_GROUP_MB, PAGE_KB, PAGE_INDEX, FOOTER_CACHE_MB, DELETE_CACHE_ROWS, MANIFEST_CACHE_BYTES, LOADER_TRACE,
-            ARCHIVE_MAX_MB, ARCHIVE_MAX_RATIO, ARCHIVE_MAX_MEMBERS, S3_ENDPOINT, S3_REGION, S3_PATH_STYLE, S3_READ_BLOCK_KB, BUSINESS_ZONE, BUSINESS_TODAY, SETTINGS_FILE, "lake.repo.root", "lake.module.root");
+            ARCHIVE_MAX_MB, ARCHIVE_MAX_RATIO, ARCHIVE_MAX_MEMBERS, ARCHIVE_MAX_MEMBER_MB, S3_ENDPOINT, S3_REGION, S3_PATH_STYLE, S3_READ_BLOCK_KB, BUSINESS_ZONE, BUSINESS_TODAY, SETTINGS_FILE, "lake.repo.root", "lake.module.root");
 
     /** Whether a key is one of the product's options (not a named lake's setting). */
     public static boolean isOption(String key) {

@@ -145,12 +145,15 @@ def main() -> None:
                                                                                             "notes": 0}},
         {"case": "a compressed member held to the caps as it is read", "file": "gzbomb.tar", "limits": {"max_ratio": 2}, "refused": "zip bomb"},
         {"case": "the members cap", "file": "bundle.zip", "configured": ["trade", "position"], "limits": {"max_members": 3}, "refused": "max-members"},
+        {"case": "the entry cap, from the declared size", "file": "bomb.zip", "limits": {"max_member_mb": 1}, "refused": "max-member-mb"},
+        {"case": "the entry cap on a compressed member as it is read", "file": "gzbomb.tar", "limits": {"max_member_mb": 1}, "refused": "max-member-mb"},
         {"case": "no JSON Lines member", "file": "empty.zip", "refused": "no JSON Lines member"},
         {"case": "--dataset with folders", "file": "bundle.zip", "dataset": "trade", "refused": "has folders"},
         {"case": "a folder name that cannot name a table", "file": "badname.zip", "refused": "cannot name a table"},
     ]
     doc = {"rule": "docs/guides/DATA_GUIDE.md section 2.7 (Archives)",
-           "defaults": {"max_mb": 102400, "max_ratio": 200, "max_members": 100000, "floor_bytes": 1 << 20}, "cases": cases}
+           "defaults": {"max_mb": 102400, "max_ratio": 200, "max_members": 100000, "max_member_mb": 20480,
+                        "floor_bytes": 1 << 20}, "cases": cases}
     (HERE / "expected.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
 
 

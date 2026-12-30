@@ -19,7 +19,8 @@ TODAY = date(2026, 11, 21)
 def limits(c) -> archives.Limits:
     d, l = archives.Limits(), c.get("limits") or {}
     return archives.Limits(int(l["max_mb"] * 1048576) if "max_mb" in l else d.max_bytes, l.get("max_ratio", d.max_ratio),
-                           l.get("max_members", d.max_members))
+                           l.get("max_members", d.max_members),
+                           int(l["max_member_mb"] * 1048576) if "max_member_mb" in l else d.max_member_bytes)
 
 
 def plan(c):
@@ -32,7 +33,7 @@ def plan(c):
 def rows(p, lim):
     """The plan's datasets' rows as the loader reads them (non-blank lines), held to the caps."""
     out = {d: 0 for d in p.datasets}
-    tally = archives.Tally(p.archive_name, lim.cap(p.size))
+    tally = archives.Tally(p.archive_name, lim, p.size)
     for m in p.members():
         f = inputs.InputFile(str(p.archive), m.name.rsplit("/", 1)[-1], str(p.archive), m.raw, m.day, None, tally)
         out[m.dataset] += sum(1 for _ in inputs.lines(f))
@@ -62,10 +63,10 @@ def test_the_shared_cases(c):
 
 def test_the_defaults_are_the_shared_ones():
     d = DOC["defaults"]
-    assert archives.Limits() == archives.Limits(d["max_mb"] * 1048576, d["max_ratio"], d["max_members"])
+    assert archives.Limits() == archives.Limits(d["max_mb"] * 1048576, d["max_ratio"], d["max_members"], d["max_member_mb"] * 1048576)
     assert archives.FLOOR == d["floor_bytes"]
-    env = {"lake.archive.max-mb": "5", "LAKE_ARCHIVE_MAX_RATIO": "7", "lake.archive.max-members": "9"}
-    assert archives.Limits.defaults(env) == archives.Limits(5 << 20, 7.0, 9)
+    env = {"lake.archive.max-mb": "5", "LAKE_ARCHIVE_MAX_RATIO": "7", "lake.archive.max-members": "9", "LAKE_ARCHIVE_MAX_MEMBER_MB": "3"}
+    assert archives.Limits.defaults(env) == archives.Limits(5 << 20, 7.0, 9, 3 << 20)
     with pytest.raises(ValueError, match="are numbers"):
         archives.Limits.defaults({"lake.archive.max-mb": "x"})
 
@@ -75,10 +76,13 @@ def test_the_refusals_are_the_java_loaders_words():
     with pytest.raises(archives.ArchiveError) as e:
         archives.plan(str(FIX / "bomb.zip"), limits=lim, today=TODAY)
     assert str(e.value).startswith("bomb.zip: its entries expand to ") and str(e.value).endswith(
-        " bytes, more than max-mb 9.765625E-4 (a zip bomb?); nothing was read")
-    with pytest.raises(archives.ArchiveError) as e:
+        " bytes, more than 1,024 bytes, past its cap max-mb 9.765625E-4 (lake.archive.max-mb, or source.archive.max-mb in a load file): "
+        "a zip bomb? Nothing was read")
+    assert isinstance(e.value, archives.LimitError) and (e.value.cap, e.value.setting) == ("max-mb", "lake.archive.max-mb")
+    with pytest.raises(archives.LimitError) as e:
         archives.plan(str(FIX / "bundle.zip"), limits=archives.Limits(max_members=3), today=TODAY)
-    assert str(e.value) == "bundle.zip: 9 entries, more than the cap of 3 (max-members)"
+    assert str(e.value) == ("bundle.zip: more than 3 entries, past its cap max-members 3 (lake.archive.max-members, or "
+                            "source.archive.max-members in a load file); nothing was read")
     with pytest.raises(archives.ArchiveError, match=r"^member '\.\./"):
         archives.plan(str(FIX / "slip.zip"), limits=archives.Limits(), today=TODAY)
     assert archives.safe_parts("./a/./b.jsonl") == ["a", "b.jsonl"]

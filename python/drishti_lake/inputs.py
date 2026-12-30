@@ -42,6 +42,7 @@ class InputFile:
     folder_date: date | None = None
     folder_table: str | None = None
     tally: object = field(default=None, compare=False, hash=False)    # the archive's running counts (archives.Tally) while read
+    limits: object = field(default=None, compare=False, hash=False)   # a compressed file's caps (archives.Limits; None: the defaults)
 
     @property
     def top(self) -> str:
@@ -121,7 +122,7 @@ def resolve(patterns: list[str], recursive: bool, today: date, limits: archives.
                 notes += [f"{plan.archive_name}: {n}" for n in plan.notes]
             plans.append(plan)
         else:
-            out.append(InputFile(p, name))
+            out.append(InputFile(p, name, limits=limits))
     for plan in plans:
         if plan.kind != "zip" and as_of is not None:
             raise archives.ArchiveError(f"{plan.archive_name}: a .tar archive names its own tables and dates (its <table>/<YYYY-MM-DD>/ "
@@ -140,10 +141,9 @@ def resolve(patterns: list[str], recursive: bool, today: date, limits: archives.
 
 def _member(raw, f: InputFile):
     """A member's JSON Lines held to the archive's caps (``archives.capped``)."""
-    if f.tally is None:
-        return archives.decompressed(raw, f.member)
+    tally = f.tally or archives.Tally(os.path.basename(f.archive), f.limits or archives.Limits.defaults(), os.path.getsize(f.archive))
     m = archives.Member(pathlib.Path(f.archive), "/".join(archives.safe_parts(f.member)), f.folder_table or "", 0, f.member)
-    return archives.capped(raw, m, f.tally)
+    return archives.capped(raw, m, tally)
 
 
 def lines(f: InputFile):
@@ -165,7 +165,7 @@ def lines(f: InputFile):
         yield from _parquet_lines(f.path, f.name)
     else:
         with open(f.path, "rb") as raw:
-            yield from _rows(archives.decompressed(raw, f.name), f.name)
+            yield from _rows(archives.expanded(raw, f.name, os.path.getsize(f.path), f.limits), f.name)
 
 
 def _parquet_lines(path: str, name: str):

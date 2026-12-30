@@ -52,9 +52,11 @@ final class SourceReader {
     private final int maxKb;
     private final int blockBytes;
     private final ParquetStats parquet;
+    private final com.ash.drishtiplatform.lake.common.ArchiveCaps caps;
 
     SourceReader(FileAccess io, BlockingQueue<Chunk> queue, Semaphore budgetKb, int maxKb, Meter read, Meter decompress, int chunkBytes, int blockBytes,
-            ParquetStats parquet) {
+            ParquetStats parquet, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) {
+        this.caps = caps;
         this.blockBytes = blockBytes;
         this.parquet = parquet;
         this.io = io;
@@ -84,8 +86,8 @@ final class SourceReader {
             RangeStream raw = new RangeStream(r, from, r.length(), read);
             InputStream in = JsonArrays.lines(s.file().name(), switch (s.file().compression()) {
                 case NONE -> raw;
-                case GZIP -> new GzipMembers(raw, blockBytes);
-                case ZSTD -> new com.github.luben.zstd.ZstdInputStream(raw);
+                case GZIP -> caps.expanded(new GzipMembers(raw, blockBytes), s.file().size(), s.file().name());
+                case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), s.file().size(), s.file().name());
                 case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
             });
             try (in) {
@@ -102,7 +104,7 @@ final class SourceReader {
      * Reads the members of one archive that are this load's ({@code splits}, one a member) in one pass over the archive
      * ({@link Archives#read}): each member's lines go to the queue as its own split's, so the parsers see them as they would see a file.
      */
-    void readArchive(Archives.Plan plan, List<Split> splits, Archives.Limits limits) throws IOException, InterruptedException {
+    void readArchive(Archives.Plan plan, List<Split> splits, com.ash.drishtiplatform.lake.common.ArchiveCaps limits) throws IOException, InterruptedException {
         java.util.Map<Archives.Member, Split> of = new java.util.HashMap<>();
         List<Archives.Member> members = new java.util.ArrayList<>();
         for (Split s : splits) {

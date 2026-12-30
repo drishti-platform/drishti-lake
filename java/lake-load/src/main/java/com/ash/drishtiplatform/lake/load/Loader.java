@@ -321,7 +321,7 @@ final class Loader {
         report.live(docs, rejected, read);
         int chunk = (int) Math.min(SourceReader.CHUNK, Math.max(64 * 1024, queueBytes / 4 / (readers + par.parsers())));
         int block = (int) Math.min(8 << 20, Math.max(64 * 1024, queueBytes / 4 / readers));
-        SourceReader reader = new SourceReader(io, queue, budget, maxKb, read, decompress, chunk, block, report.parquet);
+        SourceReader reader = new SourceReader(io, queue, budget, maxKb, read, decompress, chunk, block, report.parquet, cfg.archive().limits());
         long perParser = Math.max(256 << 10, mem.sortBytes() / par.parsers());
         ExecutorService parsePool = Executors.newFixedThreadPool(par.parsers(), named("lakeload-parse"));
         ExecutorService readPool = Executors.newFixedThreadPool(readers, named("lakeload-read"));

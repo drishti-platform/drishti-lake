@@ -128,7 +128,7 @@ lake's root and path by convention.
 Settings are read per instance (`LakeRuntime`), never from a global: a `-D` system property, then the environment variable of the same name
 (`lake.data.dir` is `LAKE_DATA_DIR`), then `lake.settings.file`. The folders are `lake.home`, `lake.config.dir`, `lake.data.dir`,
 `lake.lakes.dir`, `lake.connectors.dir` (default `<config>/connectors`), `lake.lakes.files` (further lake files or folders, comma separated, read after the lake folder in that order; a lake name in two files is refused, naming both), `lake.tmp.dir`; Parquet: `lake.parquet.row-group-kb` / `-mb`, `page-kb`, `page-index`, `footer-cache-mb`; Iceberg:
-`lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`; S3: `lake.s3.endpoint`,
+`lake.iceberg.delete-cache-rows`, `manifest-cache-bytes`; archives: `lake.archive.max-mb`, `max-ratio`, `max-members`, `max-member-mb` (the archive caps, below); S3: `lake.s3.endpoint`,
 `region`, `path-style`, `read-block-kb`; `lake.business.zone` (default `America/New_York`: the loaders' "today"); `lake.business.today` (a fixed ISO date in place of the zone's calendar date: a test and operations pin for loaders only, never set in production; it is warned at start, the in-memory lake's business date takes it too, retention is not pinned, and a load file's `guard.zone` overrides it); `lake.loader.trace`.
 The authoritative list is `com.ash.drishtiplatform.lake.LakeOptions`.
 
@@ -173,7 +173,7 @@ A mapping of `source`, `target`, `parallel`, `memory`, `rejects`, `report`, `gua
 | Section | Keys |
 |---|---|
 | `source` | `files` (a file, folder or glob `*` `?` `**`; a list), `recursive`, `storage-options`, `format` (documents, or `loader-rows`: `{domain, kind, id, date, doc, columns}` a line, a row as a lake keeps it; a promoted value the document lacks is the `columns` value, and a vector the document holds in its stored form `{"$vector": "<column>"}` takes its numbers from the `columns` list, a null there no vector, a missing or other value rejected), `id` (the id field), `date`, `as-of`, `date-from`, `promote` (columns beside the document), `vectors`, `flatten`, `partition-by`, `latest-by`, `pack`, `connector`, `dataset`, `archive` |
-| `source.archive` | `max-mb`, `max-ratio`, `max-members` (zip-bomb caps), `validate` (`rows`, the default, or `structure`) |
+| `source.archive` | `max-mb`, `max-ratio`, `max-members`, `max-member-mb` (the archive caps for this load, over `lake.archive.*`), `validate` (`rows`, the default, or `structure`) |
 | `target` | `format` (`delta`, `iceberg`, `files`), `lake` (a lake file's name), `path` (the table's folder), `domain`, `kind`, `table`, `storage-options`, `mode`, `default-mode`, `batch-id`, `properties`, `iceberg`, `layout`, `contract` |
 | `target.layout` | `sort-by`, `file-size-mb`, `row-group-mb`, `compression`, `vector-compression`, `byte-stream-split`, `shard-aligned`, `vector-type` |
 | `parallel` | `readers`, `parsers`, `writers`, `queue-mb`, `split-mb` |
@@ -238,6 +238,23 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   (`.tar`, `.tar.gz`, `.tgz`) is `<table>/<YYYY-MM-DD>/<file>.jsonl[.gz|.zst]`: every member dated by its folder, each table loaded, and any
   other layout refuses the whole archive listing every problem. Absolute or `..` names, links, devices, encrypted members and nested archives
   are refused; the caps are checked from the listing before a byte is decompressed.
+- **Archive caps.** Every archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.zip`) and every compressed file (`.gz`, `.zst`) a loader reads
+  (the parallel loader, the store loaders' feed, the inbox, the in-memory lake's file source; Java and Python alike) is held to four caps, checked
+  from what an archive declares before a byte is decompressed and again on the bytes as they are read. A cap passed refuses the input with a
+  message naming the cap and its setting (Java `ArchiveCaps.Exceeded`, Python `archives.LimitError`); reading stops and the load fails as for any other
+  refused input. A load file's `source.archive.<cap>` overrides the setting for that load.
+
+  | Setting (environment variable) | Default | Caps |
+  |---|---|---|
+  | `lake.archive.max-mb` (`LAKE_ARCHIVE_MAX_MB`) | 102400 (100 GB) | the bytes the input expands to in all |
+  | `lake.archive.max-ratio` (`LAKE_ARCHIVE_MAX_RATIO`) | 200 | those bytes as a multiple of the input's own size; 1 MB times the ratio is always allowed |
+  | `lake.archive.max-members` (`LAKE_ARCHIVE_MAX_MEMBERS`) | 100000 | the entries of an archive |
+  | `lake.archive.max-member-mb` (`LAKE_ARCHIVE_MAX_MEMBER_MB`) | 20480 (20 GB) | the bytes one entry expands to: its stored bytes, and its JSON Lines text when it is compressed itself |
+
+  The defaults are sized for real feeds of hundreds of MB to a few GB: JSON Lines compresses 5 to 20 times, far under the ratio; one day's
+  file of a table is far under the entry cap; and nothing an archive holds is unpacked to disk or held whole in memory (each entry is
+  streamed), so the caps bound the time and the work a hostile input can cost, not the heap. Raise `max-member-mb` and `max-mb` for a
+  single day's file larger than 20 GB.
 - **Modes.** `replace-date` (the old words `replace` and `overwrite-dates` are accepted with one WARN per load; they are deprecated): each business date of the input replaces that date's rows in one commit;
   `overwrite-partitions`: of each business date only the partitions the input brings (its `partition-by` values after the date, an empty
   value as null) are replaced, in one commit, and the date's other partitions stay (a feed re-sending one legal entity's day, systems that
@@ -639,7 +656,7 @@ A **Parquet input** of `python -m drishti_lake load` needs the Java tools on `LA
 |---|---|
 | `filedate` | table and business date from a file name or a tar's folders; the business today (`LAKE_BUSINESS_ZONE`, default `America/New_York`); no date after today |
 | `rowrule` | one line to one row: the checks in their fixed order, the id, constants, flattened fields, vectors, the document text (the same bytes the Java loader writes), partition and promoted values |
-| `inputs`, `archives` | `source.files` resolved to files and lines: plain, gzip, zstd, Parquet (through the Java tool), JSON arrays, zip, tar (`.tar.zip` too), with the archive guards and caps (local files only). `archives` is the one archive rule for every Python tool: `plan(path, dataset=None, configured=None, limits=None, layout="feed"\|"rows", today=None)` (a loader's feed, or a host's rows files whose folders are datasets), `Archive(plan)` (`.open(member)`, `.lines(member)`), `read_lines`, `row_counts`, `Limits.defaults(env)` / `Limits.from_env(env, max_mb=, max_ratio=, max_members=)`, `Member` (`archive`, `name`, `dataset`, `size`, `raw`, `day`, `label`), `Plan` (`archive`, `archive_name`, `datasets`, `folders`, `notes`, `size`, `kind`, `members()`, `require()`), `is_archive`, `stem`, `valid_name`, `safe_parts`, `ArchiveError` (a `ValueError`) |
+| `inputs`, `archives` | `source.files` resolved to files and lines: plain, gzip, zstd, Parquet (through the Java tool), JSON arrays, zip, tar (`.tar.zip` too), with the archive guards and caps (local files only). `archives` is the one archive rule for every Python tool: `plan(path, dataset=None, configured=None, limits=None, layout="feed"\|"rows", today=None)` (a loader's feed, or a host's rows files whose folders are datasets), `Archive(plan)` (`.open(member)`, `.lines(member)`), `read_lines`, `row_counts`, `Limits.defaults(env)` / `Limits.from_env(env, max_mb=, max_ratio=, max_members=, max_member_mb=)`, `expanded(raw, name, size, limits)` (a compressed file held to the caps), `checked_zip(zipfile, name, size, limits)` / `zip_member(zipfile, entry, tally)` (any zip a tool reads, a download of CSV too, held to the guards and caps), `Member` (`archive`, `name`, `dataset`, `size`, `raw`, `day`, `label`), `Plan` (`archive`, `archive_name`, `datasets`, `folders`, `notes`, `size`, `kind`, `members()`, `require()`), `is_archive`, `stem`, `valid_name`, `safe_parts`, `ArchiveError` (a `ValueError`), `LimitError` (an `ArchiveError`: `cap`, `setting`) |
 | `config` | the loader's configuration file, read and checked as the Java loader does |
 | `delta` | the writer: one commit per business date; the table has `id`, `doc`, `business_date`, the partition and promoted columns, vectors, `_load_id`, `_source_file` |
 | `load` | the load itself |

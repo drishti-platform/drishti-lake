@@ -75,7 +75,7 @@ public final class LakeLoad {
         try (com.ash.drishtiplatform.lake.iceberg.io.FileAccess io = new com.ash.drishtiplatform.lake.iceberg.io.FileAccess(runtime, com.ash.drishtiplatform.lake.io.S3Settings.from(runtime, Map.of()),
                 com.ash.drishtiplatform.lake.iceberg.io.Relocation.none(), null)) {
             Archives.Plan p = Archives.plan(io, path, java.nio.file.Files.size(java.nio.file.Path.of(path)), null,
-                    Archives.Limits.defaults(runtime.options().lookup()));
+                    com.ash.drishtiplatform.lake.common.ArchiveCaps.from(runtime.options().lookup()));
             p.datasets().forEach((table, members) -> members.forEach(m -> out.computeIfAbsent(table, k -> new java.util.TreeSet<>()).add(m.date())));
         }
         return out;
@@ -194,7 +194,7 @@ public final class LakeLoad {
         try {
             loads = DatasetLoads.plan(cfg, out, quiet);
         } catch (IOException | IllegalArgumentException e) {
-            out.println("lakeload: " + (e instanceof Archives.ArchiveException ? "" : "the input: ") + e.getMessage());
+            out.println("lakeload: " + (e instanceof com.ash.drishtiplatform.lake.common.ArchiveCaps.Refused ? "" : "the input: ") + e.getMessage());
             return FAILED;
         }
         if (loads == null) {
@@ -374,7 +374,7 @@ public final class LakeLoad {
      */
     static String oneLine(Throwable e, Map<String, String> settings) {
         for (Throwable c = e; c != null; c = c.getCause() == c ? null : c.getCause()) {
-            if (c instanceof Archives.ArchiveException) {
+            if (c instanceof com.ash.drishtiplatform.lake.common.ArchiveCaps.Refused) {
                 return c.getMessage();                                   // the archive rule's refusal says it all
             }
         }

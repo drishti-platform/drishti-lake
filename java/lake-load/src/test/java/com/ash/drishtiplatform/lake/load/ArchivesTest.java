@@ -19,6 +19,7 @@ import com.ash.drishtiplatform.lake.tck.TestRoots;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ash.drishtiplatform.lake.common.ArchiveCaps;
 import com.ash.drishtiplatform.lake.common.FileDates;
 import com.ash.drishtiplatform.lake.iceberg.io.FileAccess;
 import com.ash.drishtiplatform.lake.iceberg.io.Relocation;
@@ -58,15 +59,16 @@ class ArchivesTest {
         return new FileAccess(com.ash.drishtiplatform.lake.LakeRuntime.fromProcess(), S3Settings.from(Map.of()), Relocation.none(), null);
     }
 
-    static Archives.Limits limits(JsonNode c) {
-        Archives.Limits d = Archives.Limits.defaults(k -> null);
+    static ArchiveCaps limits(JsonNode c) {
+        ArchiveCaps d = ArchiveCaps.from(k -> null);
         JsonNode l = c.path("limits");
-        return new Archives.Limits(l.has("max_mb") ? (long) (l.get("max_mb").asDouble() * 1048576) : d.maxBytes(),
-                l.has("max_ratio") ? l.get("max_ratio").asDouble() : d.maxRatio(), l.has("max_members") ? l.get("max_members").asInt() : d.maxMembers());
+        return new ArchiveCaps(l.has("max_mb") ? (long) (l.get("max_mb").asDouble() * 1048576) : d.maxBytes(),
+                l.has("max_ratio") ? l.get("max_ratio").asDouble() : d.maxRatio(), l.has("max_members") ? l.get("max_members").asInt() : d.maxMembers(),
+                l.has("max_member_mb") ? (long) (l.get("max_member_mb").asDouble() * 1048576) : d.maxMemberBytes());
     }
 
     /** The plan of a case, its datasets' rows counted as the loader reads them (non-blank lines). */
-    static Map<String, Long> rows(FileAccess io, Archives.Plan p, Archives.Limits lim) throws Exception {
+    static Map<String, Long> rows(FileAccess io, Archives.Plan p, ArchiveCaps lim) throws Exception {
         Map<String, Long> out = new TreeMap<>();
         p.datasets().keySet().forEach(d -> out.put(d, 0L));
         Archives.read(io, p, p.members(), lim, new Meter("t", 1), 1 << 16, (m, in) -> {
@@ -105,11 +107,11 @@ class ArchivesTest {
                     boolean folders = want0 != null && want0.get("datasets").size() > 0 && !want0.get("datasets").has(
                             c.hasNonNull("dataset") ? c.get("dataset").asText() : Archives.stem(file));
                     if (!c.has("refused") && (FileDates.isTar(file) || folders)) {
-                        assertThatThrownBy(() -> plan(io, c)).isInstanceOf(Archives.ArchiveException.class);
+                        assertThatThrownBy(() -> plan(io, c)).isInstanceOf(ArchiveCaps.Refused.class);
                         return;
                     }
                     if (c.has("refused")) {
-                        assertThatThrownBy(() -> rows(io, plan(io, c), limits(c))).isInstanceOf(Archives.ArchiveException.class)
+                        assertThatThrownBy(() -> rows(io, plan(io, c), limits(c))).isInstanceOf(ArchiveCaps.Refused.class)
                                 .satisfies(e -> assertThat(e.getMessage()).containsAnyOf(c.get("refused").asText(), "refused, nothing was loaded",
                                         "a .zip is one table and one business date"));
                         return;
@@ -135,13 +137,14 @@ class ArchivesTest {
     @Test
     void theDefaultsAreTheSharedOnes() throws Exception {
         JsonNode d = JSON.readTree(FIX.resolve("expected.json").toFile()).get("defaults");
-        assertThat(Archives.DEFAULT_MAX_MB).isEqualTo(d.get("max_mb").asLong());
-        assertThat(Archives.DEFAULT_MAX_RATIO).isEqualTo(d.get("max_ratio").asDouble());
-        assertThat(Archives.DEFAULT_MAX_MEMBERS).isEqualTo(d.get("max_members").asInt());
-        assertThat(Archives.FLOOR).isEqualTo(d.get("floor_bytes").asLong());
-        Archives.Limits env = Archives.Limits.defaults(Map.of("lake.archive.max-mb", "5", "lake.archive.max-ratio", "7",
-                "lake.archive.max-members", "9")::get);
-        assertThat(env).isEqualTo(new Archives.Limits(5L << 20, 7, 9));
+        assertThat(ArchiveCaps.DEFAULT_MAX_MB).isEqualTo(d.get("max_mb").asLong());
+        assertThat(ArchiveCaps.DEFAULT_MAX_RATIO).isEqualTo(d.get("max_ratio").asDouble());
+        assertThat(ArchiveCaps.DEFAULT_MAX_MEMBERS).isEqualTo(d.get("max_members").asInt());
+        assertThat(ArchiveCaps.DEFAULT_MAX_MEMBER_MB).isEqualTo(d.get("max_member_mb").asLong());
+        assertThat(ArchiveCaps.FLOOR).isEqualTo(d.get("floor_bytes").asLong());
+        ArchiveCaps env = ArchiveCaps.from(Map.of("lake.archive.max-mb", "5", "lake.archive.max-ratio", "7",
+                "lake.archive.max-members", "9", "lake.archive.max-member-mb", "3")::get);
+        assertThat(env).isEqualTo(new ArchiveCaps(5L << 20, 7, 9, 3L << 20));
         assertThat(Inputs.SUFFIXES).contains(".zip", ".tgz", ".tar", ".gz", ".zst");
     }
 

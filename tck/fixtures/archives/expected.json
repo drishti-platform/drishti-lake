@@ -4,6 +4,7 @@
   "max_mb": 102400,
   "max_ratio": 200,
   "max_members": 100000,
+  "max_member_mb": 20480,
   "floor_bytes": 1048576
  },
  "cases": [
@@ -251,6 +252,22 @@
     "max_members": 3
    },
    "refused": "max-members"
+  },
+  {
+   "case": "the entry cap, from the declared size",
+   "file": "bomb.zip",
+   "limits": {
+    "max_member_mb": 1
+   },
+   "refused": "max-member-mb"
+  },
+  {
+   "case": "the entry cap on a compressed member as it is read",
+   "file": "gzbomb.tar",
+   "limits": {
+    "max_member_mb": 1
+   },
+   "refused": "max-member-mb"
   },
   {
    "case": "no JSON Lines member",

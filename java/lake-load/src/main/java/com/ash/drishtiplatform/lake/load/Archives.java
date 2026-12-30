@@ -15,6 +15,7 @@
  */
 package com.ash.drishtiplatform.lake.load;
 
+import com.ash.drishtiplatform.lake.common.ArchiveCaps;
 import com.ash.drishtiplatform.lake.common.FileDates;
 import com.ash.drishtiplatform.lake.iceberg.io.FileAccess;
 import com.ash.drishtiplatform.lake.spi.RangeReader;
@@ -32,7 +33,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
@@ -50,9 +50,10 @@ import java.util.zip.InflaterInputStream;
  *       than one folder, a folder name that cannot name a table, or one no dataset is configured for: refused (every such folder
  *       listed).</li>
  *   <li><b>Guards.</b> Absolute names, drive letters and {@code ..} parts, links and devices, encrypted members and archives inside the
- *       archive are refused. The caps ({@link Limits}): entries, the declared sizes (at most {@code max-mb} and {@code max-ratio}
- *       times the archive's size, 1 MB always allowed), and while reading the bytes the archive expands to and, apart, the JSON Lines
- *       text of its compressed members, each held to the same caps.</li>
+ *       archive are refused. The caps ({@link ArchiveCaps}): entries ({@code max-members}), the declared sizes (at most {@code max-mb}
+ *       and {@code max-ratio} times the archive's size, 1 MB always allowed; each entry at most {@code max-member-mb}), and while
+ *       reading the bytes the archive expands to and, apart, the JSON Lines text of its compressed members, each held to the same caps
+ *       (and each member to {@code max-member-mb}).</li>
  * </ul>
  */
 final class Archives {
@@ -61,43 +62,17 @@ final class Archives {
     static final List<String> JSONL_SUFFIXES = List.of(".jsonl", ".ndjson", ".json");
     static final List<String> NESTED_SUFFIXES = List.of(".zip", ".tar", ".tgz", ".tar.gz", ".tar.zst", ".tar.bz2", ".tar.xz", ".7z", ".rar");
     static final Pattern NAME = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]*$");
-    static final long FLOOR = 1 << 20;
-    static final long DEFAULT_MAX_MB = 102400;
-    static final double DEFAULT_MAX_RATIO = 200;
-    static final int DEFAULT_MAX_MEMBERS = 100000;
     /** Names compare as Python's do: character (code point) by character. */
     static final Comparator<String> BY_NAME = FileDates.BY_NAME;
 
     private Archives() {}
 
-    /** An archive the rule refuses; the message says which member and why. */
-    static final class ArchiveException extends IOException {
+    /** An archive the rule refuses; the message says which member and why (a cap passed: {@link ArchiveCaps.Exceeded}). */
+    static final class ArchiveException extends ArchiveCaps.Refused {
         private static final long serialVersionUID = 1L;
 
         ArchiveException(String message) {
             super(message);
-        }
-    }
-
-    /** The zip-bomb caps: the declared and the expanded bytes at most {@code maxBytes} and {@code maxRatio} times the archive. */
-    record Limits(long maxBytes, double maxRatio, int maxMembers) {
-
-        static Limits defaults(Function<String, String> env) {
-            return new Limits(mb(env.apply(com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MB), DEFAULT_MAX_MB),
-                    num(env.apply(com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_RATIO), DEFAULT_MAX_RATIO),
-                    (int) num(env.apply(com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MEMBERS), DEFAULT_MAX_MEMBERS));
-        }
-
-        long cap(long archiveBytes) {
-            return (long) Math.min(maxBytes, maxRatio * Math.max(archiveBytes, FLOOR));
-        }
-
-        private static long mb(String v, double dflt) {
-            return (long) (num(v, dflt) * 1048576);
-        }
-
-        private static double num(String v, double dflt) {
-            return v == null || v.isBlank() ? dflt : Double.parseDouble(v.trim());
         }
     }
 
@@ -209,28 +184,26 @@ final class Archives {
     private record Entry(String raw, long size, String type, long offset, int method, long compressed) {}
 
     /** The archive's datasets by the rule, every check that needs no reading made. {@code dataset}: the name of a folderless one. */
-    static Plan plan(FileAccess io, String path, long size, String dataset, Limits limits) throws IOException {
+    static Plan plan(FileAccess io, String path, long size, String dataset, ArchiveCaps limits) throws IOException {
         return plan(io, path, size, dataset, limits, null);
     }
 
     /** As above, a tar's folder dated up to {@code latest} allowed (the load's today plus {@code guard.future-days}; null: today). */
-    static Plan plan(FileAccess io, String path, long size, String dataset, Limits limits, java.time.LocalDate latest) throws IOException {
+    static Plan plan(FileAccess io, String path, long size, String dataset, ArchiveCaps limits, java.time.LocalDate latest) throws IOException {
         String name = Inputs.name(path);
         Kind kind = kind(name);
         List<Entry> entries;
         try (RangeReader r = open(io, path, size)) {
             entries = kind == Kind.ZIP ? zipEntries(r, name, limits) : tarEntries(r, name, kind, limits, size);
-        } catch (ArchiveException e) {
+        } catch (ArchiveCaps.Refused e) {
             throw e;
         } catch (IOException | RuntimeException e) {
             throw new ArchiveException(name + ": not a readable " + kind.name().toLowerCase(Locale.ROOT) + " archive (" + e.getMessage() + ")");
         }
         long declared = entries.stream().mapToLong(Entry::size).sum();
-        if (declared > limits.cap(size)) {
-            String why = declared > limits.maxBytes() ? "more than max-mb " + fmt(limits.maxBytes() / 1048576.0)
-                    : "more than max-ratio " + fmt(limits.maxRatio()) + " times the archive's " + String.format(Locale.ROOT, "%,d", size) + " bytes";
-            throw new ArchiveException(name + ": its entries expand to " + String.format(Locale.ROOT, "%,d", declared) + " bytes, " + why
-                    + " (a zip bomb?); nothing was read");
+        limits.checkTotal(name, declared, size);
+        for (Entry e : entries) {
+            limits.checkMember(name + "!/" + e.raw(), e.size());
         }
         if (kind != Kind.ZIP) {
             return tarFeed(path, name, kind, size, entries, latest != null ? latest : io.runtime().options().today());
@@ -355,10 +328,6 @@ final class Archives {
         return out;
     }
 
-    private static String fmt(double v) {
-        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
-    }
-
     static RangeReader open(FileAccess io, String path, long size) throws IOException {
         String p = io.resolve(Inputs.uri(path));
         return io.storage(p).open(p, size);
@@ -367,7 +336,7 @@ final class Archives {
     // ---------------------------------------------------------------------------------------------------------------- tar
 
     /** The tar's bytes as a stream: a .tar as it is, a .tgz decompressed, a .tar.zip's one .tar member inflated. */
-    private static InputStream tarBytes(RangeReader r, String name, Kind kind, Limits limits, Meter meter, int blockBytes) throws IOException {
+    private static InputStream tarBytes(RangeReader r, String name, Kind kind, ArchiveCaps limits, Meter meter, int blockBytes) throws IOException {
         if (kind == Kind.TARZIP) {
             List<Entry> files = zipEntries(r, name, limits).stream().filter(e -> e.type().equals("file")).toList();
             if (files.size() != 1 || !files.get(0).raw().toLowerCase(Locale.ROOT).endsWith(".tar")) {
@@ -390,17 +359,14 @@ final class Archives {
         return kind == Kind.TGZ ? new GzipMembers(raw, blockBytes) : raw;
     }
 
-    private static List<Entry> tarEntries(RangeReader r, String name, Kind kind, Limits limits, long size) throws IOException {
+    private static List<Entry> tarEntries(RangeReader r, String name, Kind kind, ArchiveCaps limits, long size) throws IOException {
         List<Entry> out = new ArrayList<>();
         InputStream in = tarBytes(r, name, kind, limits, new Meter("list", 1), 1 << 16);
         TarStream t = new TarStream(in);
         long declared = 0;
         long cap = limits.cap(size);
         for (TarStream.Entry e = t.next(); e != null; e = t.next()) {
-            if (out.size() >= limits.maxMembers()) {
-                throw new ArchiveException(name + ": more than the cap of " + String.format(Locale.ROOT, "%,d", limits.maxMembers())
-                        + " entries (max-members)");
-            }
+            limits.checkMembers(name, out.size() + 1L);
             String type = switch (e.type()) {
                 case FILE -> "file";
                 case DIR -> "dir";
@@ -432,7 +398,7 @@ final class Archives {
     }
 
     /** The central directory (ZIP64 included): every entry's name, sizes, flags and where its data is. */
-    private static List<Entry> zipEntries(RangeReader r, String name, Limits limits) throws IOException {
+    private static List<Entry> zipEntries(RangeReader r, String name, ArchiveCaps limits) throws IOException {
         long len = r.length();
         int tail = (int) Math.min(len, 65557);
         ByteBuffer end = read(r, len - tail, tail);
@@ -459,10 +425,7 @@ final class Archives {
             cdSize = z.getLong(40);
             cdOffset = z.getLong(48);
         }
-        if (count > limits.maxMembers()) {
-            throw new ArchiveException(name + ": " + String.format(Locale.ROOT, "%,d", count) + " entries, more than the cap of "
-                    + String.format(Locale.ROOT, "%,d", limits.maxMembers()) + " (max-members)");
-        }
+        limits.checkMembers(name, count);
         if (cdSize > Integer.MAX_VALUE - 8) {
             throw new IOException("a central directory of " + cdSize + " bytes");
         }
@@ -532,9 +495,8 @@ final class Archives {
      * Reads {@code members} of the archive {@code plan} describes, giving each to {@code sink}: a zip's in the order given (each read
      * at its offset), a tar's in the order they are stored (one pass over the archive). {@code meter}: the reads' throughput.
      */
-    static void read(FileAccess io, Plan plan, List<Member> members, Limits limits, Meter meter, int blockBytes, MemberSink sink)
+    static void read(FileAccess io, Plan plan, List<Member> members, ArchiveCaps limits, Meter meter, int blockBytes, MemberSink sink)
             throws IOException, InterruptedException {
-        long cap = limits.cap(plan.size());
         long[] expanded = {0};
         long[] text = {0};
         try (RangeReader r = open(io, plan.archive(), plan.size())) {
@@ -551,7 +513,8 @@ final class Archives {
                         case 8 -> inflate(raw, blockBytes);
                         default -> throw new ArchiveException(m.label() + ": zip compression method " + m.method() + " (only stored and deflate are read)");
                     };
-                    try (InputStream in = member(m, new Capped(entry, expanded, cap, plan.archiveName()), text, cap, blockBytes)) {
+                    InputStream counted = limits.member(limits.total(entry, expanded, plan.size(), plan.archiveName()), m.label());
+                    try (InputStream in = member(m, counted, text, limits, plan.size(), blockBytes)) {
                         sink.accept(m, in);
                     }
                 }
@@ -559,14 +522,14 @@ final class Archives {
             }
             Map<String, Member> wanted = new java.util.HashMap<>();
             members.forEach(m -> wanted.put(m.raw(), m));
-            InputStream tar = new Capped(tarBytes(r, plan.archiveName(), plan.kind(), limits, meter, blockBytes), expanded, cap, plan.archiveName());
+            InputStream tar = limits.total(tarBytes(r, plan.archiveName(), plan.kind(), limits, meter, blockBytes), expanded, plan.size(), plan.archiveName());
             TarStream t = new TarStream(tar);
             int left = wanted.size();
             for (TarStream.Entry e = t.next(); e != null && left > 0; e = t.next()) {
                 Member m = wanted.remove(e.name());
                 if (m != null && e.type() == TarStream.Type.FILE) {
                     left--;
-                    try (InputStream in = member(m, t.data(), text, cap, blockBytes)) {
+                    try (InputStream in = member(m, limits.member(t.data(), m.label()), text, limits, plan.size(), blockBytes)) {
                         sink.accept(m, in);
                     }
                 }
@@ -588,54 +551,16 @@ final class Archives {
         };
     }
 
-    /** A member's JSON Lines: its own .gz or .zst decompressed (and that text held to the caps), else as stored. */
-    private static InputStream member(Member m, InputStream entry, long[] text, long cap, int blockBytes) throws IOException {
+    /** A member's JSON Lines: its own .gz or .zst decompressed (that text held to the caps, and to max-member-mb), else as stored. */
+    private static InputStream member(Member m, InputStream entry, long[] text, ArchiveCaps limits, long archiveBytes, int blockBytes) throws IOException {
         String n = m.name().toLowerCase(Locale.ROOT);
+        String what = m.label() + "'s JSON Lines";
         if (n.endsWith(".gz")) {
-            return new Capped(new GzipMembers(entry, blockBytes), text, cap, m.label() + "'s JSON Lines");
+            return limits.member(limits.total(new GzipMembers(entry, blockBytes), text, archiveBytes, what), what);
         }
         if (n.endsWith(".zst")) {
-            return new Capped(new com.github.luben.zstd.ZstdInputStream(entry), text, cap, m.label() + "'s JSON Lines");
+            return limits.member(limits.total(new com.github.luben.zstd.ZstdInputStream(entry), text, archiveBytes, what), what);
         }
         return entry;
-    }
-
-    /** Counts a stream's bytes into a shared tally and stops it the moment the tally passes its cap. */
-    static final class Capped extends InputStream {
-        private final InputStream in;
-        private final long[] tally;
-        private final long cap;
-        private final String what;
-
-        Capped(InputStream in, long[] tally, long cap, String what) {
-            this.in = in;
-            this.tally = tally;
-            this.cap = cap;
-            this.what = what;
-        }
-
-        @Override
-        public int read() throws IOException {
-            byte[] one = new byte[1];
-            return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
-        }
-
-        @Override
-        public int read(byte[] b, int off, int len) throws IOException {
-            int n = in.read(b, off, len);
-            if (n > 0) {
-                tally[0] += n;
-                if (tally[0] > cap) {
-                    throw new ArchiveException(what + " expands past its cap of " + String.format(Locale.ROOT, "%,d", cap) + " bytes (max-mb, "
-                            + "max-ratio): a zip bomb? Reading stopped");
-                }
-            }
-            return n;
-        }
-
-        @Override
-        public void close() throws IOException {
-            in.close();
-        }
     }
 }

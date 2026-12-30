@@ -214,6 +214,7 @@ com.ash.drishtiplatform.lake.LakeOptions :: public static com.ash.drishtiplatfor
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ALLOW_INSECURE_TLS
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MB
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MEMBERS
+com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_MEMBER_MB
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.ARCHIVE_MAX_RATIO
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.BUSINESS_TODAY
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.BUSINESS_ZONE

@@ -3,6 +3,16 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## 0.11.3 (unreleased)
+
+- **Limits on archive expansion for every loader input: total bytes, entries, per-entry bytes and ratio.** Every archive (`.zip`, `.tar`,
+  `.tar.gz`, `.tgz`, `.tar.zip`) and every compressed file (`.gz`, `.zst`) the loaders read, Java and Python (the parallel loader, the store
+  loaders' feed `RowFeed`, the inbox, the in-memory lake's file source), is held to `lake.archive.max-mb` (default 102400), `max-ratio` (200),
+  `max-members` (100000) and the new `lake.archive.max-member-mb` (20480, the bytes one entry expands to; `source.archive.max-member-mb` in a
+  load file), from what an archive declares and again as its bytes are read. A cap passed refuses the input with a typed error naming the cap
+  and its setting (Java `ArchiveCaps.Exceeded`, Python `archives.LimitError`). The store loaders' tar members are streamed, never held whole.
+  One definition per language: `com.ash.drishtiplatform.lake.common.ArchiveCaps` and `drishti_lake.archives.Limits`. Guide: "Archive caps".
+
 ## 0.11.2 (2026-12-30)
 
 - **Every shipped data contract is checked to parse.** A guard test reads each `*.contract.yaml` of this repository and fails on one that is not

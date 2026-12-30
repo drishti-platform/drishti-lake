@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Lake. Proprietary: see LICENSE.
 # from: ArchivesTest and tck/fixtures/archives (the guards and caps, every refusal in the loader's words, the Python path's too):
-# the declared size over source.archive.max-mb, more entries than max-members, a '..' member, a zip with folders, a tar holding
+# the declared size over source.archive.max-mb, an entry over max-member-mb, more entries than max-members, a '..' member, a zip with folders, a tar holding
 # another table than the load's, refused before a row is read; --dataset picks a tar's one table (source.dataset) and loads it
 inputs:
   big.2026-10-27.zip:
@@ -30,6 +30,12 @@ configs:
       vectors: [SCENARIO_PV]
       archive: {max-mb: 0.01}
     target: {format: '${store}', path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
+  member: |
+    source:
+      files: '${in}/big.2026-10-27.zip'
+      id: POSITION_ID
+      archive: {max-member-mb: 0.005}
+    target: {format: '${store}', path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
   many: |
     source:
       files: '${in}/many.2026-10-27.zip'
@@ -51,6 +57,7 @@ configs:
     target: {format: '${store}', path: '${lake}/risk/scenario-pv', domain: risk, kind: scenario-pv}
 steps:
   - load: {config: big}
+  - load: {config: member}
   - load: {config: many}
   - load: {config: slip}
   - load: {config: folders}

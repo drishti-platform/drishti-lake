@@ -76,7 +76,8 @@ public final class ReplenishSource {
         if (source.file() != null && !source.file().isBlank()) {
             Path p = Path.of(source.file());
             try (InputStream in = Files.newInputStream(p)) {
-                return lines(source.file().endsWith(".gz") ? new GZIPInputStream(in, 1 << 16) : in);
+                return lines(source.file().endsWith(".gz") ? com.ash.drishtiplatform.lake.common.ArchiveCaps.fromProcess()
+                        .expanded(new GZIPInputStream(in, 1 << 16), Files.size(p), p.getFileName().toString()) : in);
             }
         }
         if (source.url() != null && !source.url().isBlank()) {

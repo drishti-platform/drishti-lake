@@ -71,9 +71,12 @@ public final class RowForms {
             raw.mark(4);
             byte[] magic = raw.readNBytes(4);
             raw.reset();
-            InputStream in = magic.length >= 2 && (magic[0] & 0xff) == 0x1f && (magic[1] & 0xff) == 0x8b ? new GZIPInputStream(raw)
+            com.ash.drishtiplatform.lake.common.ArchiveCaps caps = com.ash.drishtiplatform.lake.common.ArchiveCaps.fromProcess();
+            String name = file.getFileName().toString();
+            InputStream in = magic.length >= 2 && (magic[0] & 0xff) == 0x1f && (magic[1] & 0xff) == 0x8b
+                    ? caps.expanded(new GZIPInputStream(raw), Files.size(file), name)
                     : magic.length == 4 && (magic[0] & 0xff) == 0x28 && (magic[1] & 0xff) == 0xb5 && (magic[2] & 0xff) == 0x2f
-                            && (magic[3] & 0xff) == 0xfd ? new com.github.luben.zstd.ZstdInputStream(raw) : raw;
+                            && (magic[3] & 0xff) == 0xfd ? caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), Files.size(file), name) : raw;
             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
             String line;
             int looked = 0;

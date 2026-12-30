@@ -178,7 +178,7 @@ final class ChildLoads {
                     }
                     String path = io.resolve(Inputs.uri(f.path()));
                     try (RangeReader r = io.storage(path).open(path, f.size());
-                            InputStream in = decompress(f, new SourceReader.RangeStream(r, 0, r.length(), meter))) {
+                            InputStream in = decompress(f, new SourceReader.RangeStream(r, 0, r.length(), meter), cfg.archive().limits())) {
                         lines(in, kids, day, scratch, writers, rows);
                     }
                 }
@@ -197,11 +197,11 @@ final class ChildLoads {
         return rows;
     }
 
-    private static InputStream decompress(InputFile f, InputStream raw) throws IOException {
+    private static InputStream decompress(InputFile f, InputStream raw, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) throws IOException {
         return JsonArrays.lines(f.name(), switch (f.compression()) {
             case NONE -> raw;
-            case GZIP -> new GzipMembers(raw, 1 << 20);
-            case ZSTD -> new com.github.luben.zstd.ZstdInputStream(raw);
+            case GZIP -> caps.expanded(new GzipMembers(raw, 1 << 20), f.size(), f.name());
+            case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), f.size(), f.name());
             case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
         });
     }
