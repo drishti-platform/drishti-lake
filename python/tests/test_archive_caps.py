@@ -309,3 +309,25 @@ def test_a_long_json_array_element_is_read_in_growing_chunks():
     out = list(inputs.json_array(text, "a.json"))
     assert len(out) == 3 and out[2] == '{"id":"C"}'
     assert Counting.reads < 12                                          # 64 K chunks doubling: about log2(3 MB / 64 K), not 48
+
+
+def test_a_json_array_element_never_reads_past_the_line_caps_room():
+    class Counting(io.StringIO):
+        chars = 0
+
+        def read(self, n=-1):
+            got = super().read(n)
+            Counting.chars += len(got)
+            return got
+    text = Counting('[{"id":"' + "x" * (3 * MB) + '"}]')
+    with pytest.raises(archives.LimitError, match="max-line-mb"):
+        list(inputs.json_array(text, "a.json", limits=archives.Limits(max_line_bytes=MB)))
+    assert Counting.chars <= MB + 70_000                                # the cap and the first chunk, not twice the cap
+
+
+def test_a_long_chain_of_tar_header_entries_is_refused_cleanly(tmp_path):
+    longname = b"x" * 100
+    tar = tmp_path / "chain.tar"
+    tar.write_bytes(b"".join(_header("././@LongLink", len(longname), b"L") + _pad(longname) for _ in range(3000)) + b"\0" * 1024)
+    with pytest.raises(archives.ArchiveError, match="a chain of tar header entries too long"):
+        archives.plan(str(tar), today=TODAY)

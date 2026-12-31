@@ -465,6 +465,9 @@ def plan(path, dataset: str | None = None, configured: Iterable[str] | None = No
         entries = _entries_zip(path, name, limits) if kind == "zip" else _entries_tar(path, name, kind, limits, size)
     except ArchiveError:
         raise
+    except RecursionError:
+        raise ArchiveError(f"{name}: a chain of tar header entries too long to read (long names, pax headers): "
+                           "not a tar archive this loader reads") from None
     except (OSError, zipfile.BadZipFile, tarfile.TarError, EOFError, ValueError) as e:
         raise ArchiveError(f"{name}: not a readable {'zip' if kind == 'zip' else 'tar'} archive ({e})") from None
     limits.check_total(name, sum(e[1] for e in entries), size)

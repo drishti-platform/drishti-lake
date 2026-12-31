@@ -237,7 +237,8 @@ def json_array(text, name: str, chunk: int = 1 << 16, limits=None):
         nonlocal buf, at, eof
         if limits is not None and 4 * (len(buf) - at) > limits.max_line_bytes:
             limits.check_line(name, len(buf[at:].encode("utf-8")))    # the element read so far, not yet whole, in bytes
-        got = text.read(size)
+        want = size if limits is None else max(1, min(size, limits.max_line_bytes + 1 - (len(buf) - at)))   # never past the cap's room
+        got = text.read(want)
         if not got:
             eof = True
         buf = buf[at:] + got
