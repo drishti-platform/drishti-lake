@@ -32,6 +32,12 @@ and a parity kit proves it case by case. It is not a query engine and not a cata
 
 Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)).
 
+## Version 0.11.3
+
+Drishti Lake 0.11.3 is the lake of Drishti s15 (framework 2.9.11.i15, Drishti Risk 0.7.1). Every loader input, in Java and Python, is held to limits on
+archive expansion (total bytes, entries, bytes per entry, ratio) and on the length of one line of text, each refused with a typed error that names its
+setting; `ArchiveCheck` checks a stored archive as a load would. See "Archive caps" in [docs/GUIDE.md](docs/GUIDE.md).
+
 ## What it is made of
 
 | Part | What it does |
