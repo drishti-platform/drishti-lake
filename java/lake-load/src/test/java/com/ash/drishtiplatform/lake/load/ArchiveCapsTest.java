@@ -411,4 +411,13 @@ class ArchiveCapsTest {
             assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("{\"id\":\"A\"}\n{\"id\":\"B\"}\n");
         }
     }
+
+    @Test
+    void oneGiantJsonStringIsRefusedByTheParsersLimitWithAClearMessage() throws Exception {
+        byte[] giant = ("[{\"id\":\"A\"},{\"id\":\"" + "x".repeat(21_000_000) + "\"}]").getBytes(StandardCharsets.UTF_8);
+        try (java.io.InputStream in = JsonArrays.lines("rows.json", new java.io.ByteArrayInputStream(giant), defaults())) {
+            assertThatThrownBy(() -> in.transferTo(java.io.OutputStream.nullOutputStream())).isInstanceOf(IOException.class)
+                    .hasMessageContaining("rows.json: element 2 of the JSON array is not JSON").hasMessageContaining("String value length");
+        }
+    }
 }

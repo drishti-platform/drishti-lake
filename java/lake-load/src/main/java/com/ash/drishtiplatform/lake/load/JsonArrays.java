@@ -123,11 +123,11 @@ final class JsonArrays {
                 if (t == null) {
                     throw new IOException(name + ": the JSON array ends without its closing ] after element " + element + ": nothing was loaded");
                 }
-                element++;
                 line.reset();
                 try (JsonGenerator g = JSON.createGenerator(capped)) {
                     g.copyCurrentStructureExact(parser);
                 }
+                element++;                                          // counted once whole, so a refusal names the element it is in
                 line.write('\n');
                 buf = line.toByteArray();
                 at = 0;

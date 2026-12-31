@@ -265,3 +265,47 @@ def test_a_json_array_element_is_held_to_the_line_cap_before_it_is_whole(tmp_pat
             seen.append(line)
     assert seen == ['{"id":"A"}']
     assert list(inputs.json_array(io.StringIO('[{"id":"A"},{"id":"B"}]'), "a.json", limits=one)) == ['{"id":"A"}', '{"id":"B"}']
+
+
+def test_a_global_pax_header_is_ignored_and_no_member_keeps_pax_records(tmp_path):
+    glob = _pax({f"k{i}": "v" * 20 for i in range(5000)} | {"comment": "a commit id, as git archive writes"})
+    row = b'{"id":"T"}\n'
+    parts = [_header("pax_global_header", len(glob), b"g"), _pad(glob)]
+    for i in range(50):
+        own = _pax({"path": f"trade/{DAY}/p{i}.jsonl"})
+        parts += [_header(f"PaxHeader/{i}", len(own), b"x"), _pad(own), _header(f"p{i}", len(row), b"0"), _pad(row)]
+    tar = tmp_path / "global.tar"
+    tar.write_bytes(b"".join(parts) + b"\0" * 1024)
+    assert len(archives.plan(str(tar), today=TODAY).members()) == 50          # a git-archive-like tar still loads
+    t, outer = archives.open_tar(str(tar), "tar")
+    try:
+        members = t.getmembers()
+        assert len(members) == 50 and all(m.pax_headers == {} for m in members) and t.pax_headers == {}
+        assert members[0].name == f"trade/{DAY}/p0.jsonl"
+    finally:
+        t.close()
+
+
+def test_pax_sparse_0_0_and_0_1_are_refused(tmp_path):
+    row = b"x" * 10
+    for i, recs in enumerate(({"GNU.sparse.size": "100", "GNU.sparse.numblocks": "1", "GNU.sparse.offset": "0", "GNU.sparse.numbytes": "10"},
+                              {"GNU.sparse.size": "100", "GNU.sparse.numblocks": "1", "GNU.sparse.map": "0,10"})):
+        body = _pax(recs)
+        tar = tmp_path / f"sparse{i}.tar"
+        tar.write_bytes(_header("PaxHeader/a", len(body), b"x") + _pad(body) + _header(f"trade/{DAY}/a.jsonl", len(row), b"0") + _pad(row)
+                        + b"\0" * 1024)
+        with pytest.raises(archives.ArchiveError, match="a sparse tar entry"):
+            archives.plan(str(tar), today=TODAY)
+
+
+def test_a_long_json_array_element_is_read_in_growing_chunks():
+    class Counting(io.StringIO):
+        reads = 0
+
+        def read(self, n=-1):
+            Counting.reads += 1
+            return super().read(n)
+    text = Counting('[{"id":"A"},{"id":"' + "x" * (3 * MB) + '"},{"id":"C"}]')
+    out = list(inputs.json_array(text, "a.json"))
+    assert len(out) == 3 and out[2] == '{"id":"C"}'
+    assert Counting.reads < 12                                          # 64 K chunks doubling: about log2(3 MB / 64 K), not 48
