@@ -259,6 +259,8 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   name or a pax header, at most 16 MB each and 256 MB for all of a tar's together, refused beyond; a sparse entry is refused),
   never by an entry's size. A ZIP's central directory is read only when it lies inside the file and has room for the entries it counts.
   Raise `max-member-mb` and `max-mb` for a single day's file larger than 20 GB, and `max-line-mb` for rows larger than 256 MB.
+  The Python loader holds a row decoded as Python objects, which can take many times the row's size in memory (deeply nested arrays the
+  most): size the Python loader's memory for the largest row it may meet, or load very large rows with the Java loader.
   A host checks a stored archive the same way before anything reads it (an upload) with `com.ash.drishtiplatform.lake.load.ArchiveCheck.check(Path)`
   (or `check(Path, settings)`): a `.zip`, `.xlsx`, `.tar`, `.tar.gz`, `.tgz`, `.tar.zip` or plain `.gz` or `.zst`, whatever it holds, through the loader's
   listing and name guard; every entry is decompressed and counted, nothing written. It returns the files and the bytes they expand to, or
