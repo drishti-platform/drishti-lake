@@ -52,9 +52,11 @@ final class SourceReader {
     private final int maxKb;
     private final int blockBytes;
     private final ParquetStats parquet;
+    private final com.ash.drishtiplatform.lake.common.ArchiveCaps caps;
 
     SourceReader(FileAccess io, BlockingQueue<Chunk> queue, Semaphore budgetKb, int maxKb, Meter read, Meter decompress, int chunkBytes, int blockBytes,
-            ParquetStats parquet) {
+            ParquetStats parquet, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) {
+        this.caps = caps;
         this.blockBytes = blockBytes;
         this.parquet = parquet;
         this.io = io;
@@ -82,12 +84,12 @@ final class SourceReader {
             boolean plain = s.file().compression() == Compression.NONE;
             long from = plain && s.start() > 0 ? s.start() - 1 : 0;
             RangeStream raw = new RangeStream(r, from, r.length(), read);
-            InputStream in = JsonArrays.lines(s.file().name(), switch (s.file().compression()) {
+            InputStream in = caps.lines(JsonArrays.lines(s.file().name(), switch (s.file().compression()) {
                 case NONE -> raw;
-                case GZIP -> new GzipMembers(raw, blockBytes);
-                case ZSTD -> new com.github.luben.zstd.ZstdInputStream(raw);
+                case GZIP -> caps.expanded(new GzipMembers(raw, blockBytes), s.file().size(), s.file().name());
+                case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), s.file().size(), s.file().name());
                 case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
-            });
+            }, caps), s.file().name());
             try (in) {
                 return chunks(s, in, raw, plain ? s.end() : Long.MAX_VALUE, plain && s.start() > 0, from);
             } finally {
@@ -102,14 +104,14 @@ final class SourceReader {
      * Reads the members of one archive that are this load's ({@code splits}, one a member) in one pass over the archive
      * ({@link Archives#read}): each member's lines go to the queue as its own split's, so the parsers see them as they would see a file.
      */
-    void readArchive(Archives.Plan plan, List<Split> splits, Archives.Limits limits) throws IOException, InterruptedException {
+    void readArchive(Archives.Plan plan, List<Split> splits, com.ash.drishtiplatform.lake.common.ArchiveCaps limits) throws IOException, InterruptedException {
         java.util.Map<Archives.Member, Split> of = new java.util.HashMap<>();
         List<Archives.Member> members = new java.util.ArrayList<>();
         for (Split s : splits) {
             of.put(s.file().member(), s);
             members.add(s.file().member());
         }
-        Archives.read(io, plan, members, limits, read, blockBytes, (m, in) -> chunks(of.get(m), JsonArrays.lines(m.name(), in), null, Long.MAX_VALUE, false, 0));
+        Archives.read(io, plan, members, limits, read, blockBytes, (m, in) -> chunks(of.get(m), limits.lines(JsonArrays.lines(m.name(), in, limits), m.label()), null, Long.MAX_VALUE, false, 0));
     }
 
     /**
@@ -172,7 +174,8 @@ final class SourceReader {
             int cut;
             boolean done = false;
             if (last < 0 && !eof) {
-                buf = Arrays.copyOf(buf, buf.length * 2);               // one line longer than a chunk: read on
+                caps.checkLine(s.file().name(), fill);                  // one line longer than a chunk: read on, up to the line cap
+                buf = Arrays.copyOf(buf, (int) Math.min(Math.min(buf.length * 2L, caps.maxLineBytes() + 1L), Integer.MAX_VALUE - 8L));
                 continue;
             }
             cut = eof ? fill : last + 1;

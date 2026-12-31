@@ -38,9 +38,22 @@ final class TarStream {
     private final byte[] header = new byte[BLOCK];
     private long left;          // bytes of the current entry not read yet
     private long pad;           // the padding after it, up to the next block
+    private long headerBytes;   // the header entries' bodies read so far (long names, pax records), held to HEADERS_MAX in all
+
+    /** The most bytes one header entry (a long name, a pax header) may hold, and all of a tar's header entries together. */
+    static final long HEADER_MAX = 16L << 20;
+    static final long HEADERS_MAX = 256L << 20;
+
+    private final long headersMax;
 
     TarStream(InputStream in) {
+        this(in, HEADERS_MAX);
+    }
+
+    /** With another budget for all the header entries (tests). */
+    TarStream(InputStream in, long headersMax) {
         this.in = in;
+        this.headersMax = headersMax;
     }
 
     /** The next entry, or null at the archive's end. */
@@ -59,6 +72,9 @@ final class TarStream {
             }
             char flag = (char) header[156];
             long size = size(header);
+            if (size < 0) {
+                throw new IOException("a tar entry with a negative size: not a tar archive this loader reads");
+            }
             switch (flag) {
                 case 'x', 'g' -> {                                    // pax: the next entry's path and size (global: ignored)
                     byte[] body = readBody(size);
@@ -68,7 +84,11 @@ final class TarStream {
                             longName = got[0];
                         }
                         if (got[1] != null) {
-                            paxSize = Long.parseLong(got[1].trim());
+                            try {
+                                paxSize = Long.parseLong(got[1].trim());
+                            } catch (NumberFormatException bad) {
+                                throw new IOException("a tar pax size that is not a number: " + got[1].trim());
+                            }
                         }
                     }
                     continue;
@@ -87,6 +107,9 @@ final class TarStream {
             }
             String name = longName != null ? longName : ustarName(header);
             long real = paxSize != null ? paxSize : size;
+            if (real < 0) {
+                throw new IOException("a tar entry with a negative size: not a tar archive this loader reads");
+            }
             Type type = switch (flag) {
                 case '0', '\0', '7' -> Type.FILE;
                 case '5' -> Type.DIR;
@@ -101,6 +124,11 @@ final class TarStream {
             pad = (BLOCK - data % BLOCK) % BLOCK;
             return new Entry(name, type == Type.FILE ? real : 0, type);
         }
+    }
+
+    /** The bytes the current entry's data takes in the archive (a device or special file's too), before any is read. */
+    long dataSize() {
+        return left;
     }
 
     /** The current entry's bytes (read them before the next {@link #next()}). */
@@ -143,8 +171,12 @@ final class TarStream {
     }
 
     private byte[] readBody(long size) throws IOException {
-        if (size > (16 << 20)) {
+        if (size > HEADER_MAX) {
             throw new IOException("a tar header entry of " + size + " bytes (more than 16 MB): not a tar archive this loader reads");
+        }
+        headerBytes += size;
+        if (headerBytes > headersMax) {
+            throw new IOException("tar header entries of more than 256 MB in all (long names, pax headers): not a tar archive this loader reads");
         }
         byte[] b = in.readNBytes((int) size);
         if (b.length < size) {
@@ -230,7 +262,7 @@ final class TarStream {
             } catch (NumberFormatException e) {
                 break;
             }
-            if (len <= 0 || i + len > body.length) {
+            if (len <= 0 || len < sp - i + 2 || i + len > body.length) {
                 break;
             }
             String rec = new String(body, sp + 1, i + len - sp - 2, StandardCharsets.UTF_8);

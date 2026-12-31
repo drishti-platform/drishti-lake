@@ -180,7 +180,7 @@ class ParquetInputTest {
         }
         LakeRuntime rt = runtime();
         try (FileAccess io = new FileAccess(rt, com.ash.drishtiplatform.lake.io.S3Settings.from(rt, Map.of()), com.ash.drishtiplatform.lake.iceberg.io.Relocation.none(), null)) {
-            Archives.Plan plan = Archives.plan(io, zip.toString(), Files.size(zip), null, Archives.Limits.defaults(rt.options().lookup()), LocalDate.parse("2026-12-31"));
+            Archives.Plan plan = Archives.plan(io, zip.toString(), Files.size(zip), null, com.ash.drishtiplatform.lake.common.ArchiveCaps.from(rt.options().lookup()), LocalDate.parse("2026-12-31"));
             assertThat(plan.notes()).anyMatch(n -> n.contains("b.parquet") && n.contains("skipped (not JSON Lines)"));
             assertThat(plan.members()).hasSize(1);
         }

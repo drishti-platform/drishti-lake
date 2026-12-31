@@ -178,7 +178,7 @@ final class ChildLoads {
                     }
                     String path = io.resolve(Inputs.uri(f.path()));
                     try (RangeReader r = io.storage(path).open(path, f.size());
-                            InputStream in = decompress(f, new SourceReader.RangeStream(r, 0, r.length(), meter))) {
+                            InputStream in = decompress(f, new SourceReader.RangeStream(r, 0, r.length(), meter), cfg.archive().limits())) {
                         lines(in, kids, day, scratch, writers, rows);
                     }
                 }
@@ -186,7 +186,7 @@ final class ChildLoads {
             for (Map.Entry<Archives.Plan, List<Archives.Member>> e : byArchive.entrySet()) {
                 Archives.read(io, e.getKey(), e.getValue(), cfg.archive().limits(), meter, 1 << 20, (m, in) -> {
                     LocalDate day = ParseWorker.decide(plan, members.get(m), plan.today).date();
-                    lines(JsonArrays.lines(m.name(), in), kids, day, scratch, writers, rows);
+                    lines(cfg.archive().limits().lines(JsonArrays.lines(m.name(), in, cfg.archive().limits()), m.label()), kids, day, scratch, writers, rows);
                 });
             }
         } finally {
@@ -197,13 +197,13 @@ final class ChildLoads {
         return rows;
     }
 
-    private static InputStream decompress(InputFile f, InputStream raw) throws IOException {
-        return JsonArrays.lines(f.name(), switch (f.compression()) {
+    private static InputStream decompress(InputFile f, InputStream raw, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) throws IOException {
+        return caps.lines(JsonArrays.lines(f.name(), switch (f.compression()) {
             case NONE -> raw;
-            case GZIP -> new GzipMembers(raw, 1 << 20);
-            case ZSTD -> new com.github.luben.zstd.ZstdInputStream(raw);
+            case GZIP -> caps.expanded(new GzipMembers(raw, 1 << 20), f.size(), f.name());
+            case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), f.size(), f.name());
             case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
-        });
+        }, caps), f.name());
     }
 
     private static void lines(InputStream in, List<ChildKinds> kids, LocalDate day, Path scratch, Map<String, BufferedWriter> writers,

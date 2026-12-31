@@ -46,8 +46,11 @@ final class JsonArrays {
         return n.endsWith(".json") || n.endsWith(".json.gz") || n.endsWith(".json.zst");
     }
 
-    /** {@code in} as JSON Lines: unchanged unless {@code name} may be an array and the content starts with {@code [}. */
-    static InputStream lines(String name, InputStream in) throws IOException {
+    /**
+     * {@code in} as JSON Lines: unchanged unless {@code name} may be an array and the content starts with {@code [}; an element is held to
+     * the line cap of {@code caps} as it is written out, before it is whole.
+     */
+    static InputStream lines(String name, InputStream in, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) throws IOException {
         if (!named(name)) {
             return in;
         }
@@ -68,7 +71,7 @@ final class JsonArrays {
             }
         }
         p.unread(head, 0, n);
-        return first == '[' ? new Elements(name, p) : p;
+        return first == '[' ? new Elements(name, p, caps) : p;
     }
 
     /** The array's elements, one compact line each. */
@@ -76,13 +79,28 @@ final class JsonArrays {
         private final String name;
         private final JsonParser parser;
         private final ByteArrayOutputStream line = new ByteArrayOutputStream(1 << 12);
+        private final java.io.OutputStream capped;
         private byte[] buf = new byte[0];
         private int at;
         private long element;
         private boolean done;
 
-        Elements(String name, InputStream in) throws IOException {
+        Elements(String name, InputStream in, com.ash.drishtiplatform.lake.common.ArchiveCaps caps) throws IOException {
             this.name = name;
+            this.capped = new java.io.OutputStream() {                   // the element's line, refused the moment it passes the line cap
+                @Override
+                public void write(int b) throws IOException {
+                    write(new byte[] {(byte) b}, 0, 1);
+                }
+
+                @Override
+                public void write(byte[] b, int off, int len) throws IOException {
+                    if (line.size() + (long) len > caps.maxLineBytes()) {
+                        caps.checkLine(name, line.size() + (long) len);
+                    }
+                    line.write(b, off, len);
+                }
+            };
             this.parser = JSON.createParser(in);
             if (parser.nextToken() != JsonToken.START_ARRAY) {
                 throw new IOException(name + ": not a JSON array");
@@ -107,7 +125,7 @@ final class JsonArrays {
                 }
                 element++;
                 line.reset();
-                try (JsonGenerator g = JSON.createGenerator(line)) {
+                try (JsonGenerator g = JSON.createGenerator(capped)) {
                     g.copyCurrentStructureExact(parser);
                 }
                 line.write('\n');

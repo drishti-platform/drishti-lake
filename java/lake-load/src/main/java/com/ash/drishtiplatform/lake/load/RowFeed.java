@@ -15,10 +15,10 @@
  */
 package com.ash.drishtiplatform.lake.load;
 
+import com.ash.drishtiplatform.lake.common.ArchiveCaps;
 import com.ash.drishtiplatform.lake.common.FileDates;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -47,6 +47,9 @@ import java.util.zip.GZIPInputStream;
  *   <li>a <b>folder</b>: its plain files and tars, in name order.</li>
  * </ul>
  *
+ * <p>Every archive and compressed file is held to the archive caps ({@link ArchiveCaps}: the bytes it expands to in all and as a ratio
+ * of its size, its entry count, the bytes of one entry), from what a tar declares before its rows are read and again as its bytes are read.
+ *
  * <p>A row's own date is kept as data and only counted when it differs ({@link #notes}). Read a line with {@link #next}, then file the
  * parsed row with {@link #place}, which checks its table and returns the date to file it under.
  */
@@ -57,6 +60,7 @@ public final class RowFeed implements AutoCloseable {
     /** Today in the business zone ({@code LakeOptions.businessZone()}), taken once when the feed opens. */
     private final LocalDate today;
     private final boolean stdin;
+    private final ArchiveCaps caps;
     private int fileIndex = -1;
     private BufferedReader reader;
     private TarStream tar;
@@ -76,7 +80,8 @@ public final class RowFeed implements AutoCloseable {
 
     private java.io.Reader stream;              // a stream given by the caller (stream()): one table, one date
 
-    private RowFeed(String input, LocalDate asOf, java.time.ZoneId businessZone) throws IOException {
+    private RowFeed(String input, LocalDate asOf, java.time.ZoneId businessZone, ArchiveCaps caps) throws IOException {
+        this.caps = caps;
         this.asOf = asOf;
         this.today = FileDates.today(businessZone);
         this.stdin = "-".equals(input);
@@ -96,17 +101,16 @@ public final class RowFeed implements AutoCloseable {
                             + "--as-of is refused for it");
                 }
                 if (FileDates.isTar(name) && !name.toLowerCase(Locale.ROOT).endsWith(".tar.zip")) {
-                    checkLayout(f, name, today);
+                    checkLayout(f, name, today, caps);
                 }
             }
         }
     }
 
     /** A tar's whole layout checked before any of its rows is read (as lake build does): one refused member refuses the archive. */
-    private static void checkLayout(Path f, String name, LocalDate today) throws IOException {
+    private static void checkLayout(Path f, String name, LocalDate today, ArchiveCaps caps) throws IOException {
         List<String[]> entries = new ArrayList<>();
-        try (InputStream raw = Files.newInputStream(f);
-             TarStream t = new TarStream(name.toLowerCase(Locale.ROOT).endsWith(".tar") ? raw : new GZIPInputStream(raw, 1 << 16), name)) {
+        try (TarStream t = TarStream.of(f, name, caps)) {
             for (String[] e = t.skip(); e != null; e = t.skip()) {
                 entries.add(e);
             }
@@ -122,7 +126,12 @@ public final class RowFeed implements AutoCloseable {
      * {@code businessZone}: the zone whose calendar date is today ({@code LakeOptions.businessZone()}).
      */
     public static RowFeed open(String input, LocalDate asOf, java.time.ZoneId businessZone) throws IOException {
-        return new RowFeed(input, asOf, businessZone);
+        return open(input, asOf, businessZone, ArchiveCaps.fromProcess());
+    }
+
+    /** As above, its archives and compressed files held to {@code caps} (not the process's settings). */
+    static RowFeed open(String input, LocalDate asOf, java.time.ZoneId businessZone, ArchiveCaps caps) throws IOException {
+        return new RowFeed(input, asOf, businessZone, caps);
     }
 
     /**
@@ -130,7 +139,7 @@ public final class RowFeed implements AutoCloseable {
      * today), as {@code --as-of} gives standard input's.
      */
     public static RowFeed stream(java.io.Reader in, LocalDate date, java.time.ZoneId businessZone) throws IOException {
-        RowFeed f = new RowFeed(null, date, businessZone);
+        RowFeed f = new RowFeed(null, date, businessZone, ArchiveCaps.fromProcess());
         f.stream = in;
         return f;
     }
@@ -176,7 +185,7 @@ public final class RowFeed implements AutoCloseable {
                 fileIndex = 0;
                 if (stream != null) {
                     openPlain("the stream", null, null);
-                    reader = new BufferedReader(stream, 1 << 16);
+                    reader = new BufferedReader(caps.lines(stream, "the stream"), 1 << 16);
                 } else {
                     // standard input: a tar stream of <table>/<YYYY-MM-DD>/ folders (rows of several dates, as lake build's Iceberg
                     // writer sends them), else one table on one date
@@ -189,7 +198,7 @@ public final class RowFeed implements AutoCloseable {
                             throw new IOException("standard input: a tar archive names its own tables and dates (its <table>/<YYYY-MM-DD>/ "
                                     + "folders): --as-of is refused for it");
                         }
-                        tar = new TarStream(in, "standard input");
+                        tar = new TarStream(in, "standard input", caps, -1);
                         plain = false;
                     } else {
                         openPlain("standard input", null, in);
@@ -203,13 +212,10 @@ public final class RowFeed implements AutoCloseable {
             Path f = files.get(fileIndex);
             String name = f.getFileName().toString();
             if (FileDates.isTar(name)) {
-                InputStream in = Files.newInputStream(f);
-                String low = name.toLowerCase(Locale.ROOT);
-                if (low.endsWith(".tar.zip")) {
-                    in.close();
+                if (name.toLowerCase(Locale.ROOT).endsWith(".tar.zip")) {
                     throw new IOException(name + ": a .tar.zip is read by lake build; give the store loaders a .tar, .tgz or .tar.gz");
                 }
-                tar = new TarStream(low.endsWith(".tar") ? in : new GZIPInputStream(in, 1 << 16), name);
+                tar = TarStream.of(f, name, caps);
                 plain = false;
             } else {
                 openPlain(name, f, Files.newInputStream(f));
@@ -235,8 +241,8 @@ public final class RowFeed implements AutoCloseable {
         if (raw == null) {
             return;                                                   // a stream given: its reader is set by the caller
         }
-        InputStream in = name.toLowerCase(Locale.ROOT).endsWith(".gz") ? new GZIPInputStream(raw, 1 << 16) : raw;
-        reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 1 << 20);
+        InputStream in = name.toLowerCase(Locale.ROOT).endsWith(".gz") ? caps.expanded(new GZIPInputStream(raw, 1 << 16), Files.size(path), name) : raw;
+        reader = new BufferedReader(new InputStreamReader(caps.lines(in, name), StandardCharsets.UTF_8), 1 << 20);
     }
 
     private void openMember(TarStream.Member m) throws IOException {
@@ -253,9 +259,11 @@ public final class RowFeed implements AutoCloseable {
         label = tar.name + "!/" + m.name();
         plain = false;
         tarDates.computeIfAbsent(tar.name, k -> new java.util.TreeSet<>()).add(date);
-        InputStream in = new ByteArrayInputStream(m.data());
-        reader = new BufferedReader(new InputStreamReader(m.name().toLowerCase(Locale.ROOT).endsWith(".gz") ? new GZIPInputStream(in) : in,
-                StandardCharsets.UTF_8));
+        InputStream in = m.data();
+        if (m.name().toLowerCase(Locale.ROOT).endsWith(".gz")) {
+            in = caps.member(caps.total(new GZIPInputStream(in), tar.text, tar.archiveBytes, label + "'s JSON Lines"), label + "'s JSON Lines");
+        }
+        reader = new BufferedReader(new InputStreamReader(caps.lines(in, label), StandardCharsets.UTF_8));
     }
 
     /** The business date of the current line. */
@@ -329,29 +337,55 @@ public final class RowFeed implements AutoCloseable {
         }
     }
 
-    /** A plain (ustar) tar read in order, one member at a time (each member's bytes held while it is read: one day's file). */
+    /**
+     * A plain (ustar) tar read in order, one member at a time, each member's bytes streamed (never held whole), held to the archive caps:
+     * the entries counted (max-members), each one's declared size (max-member-mb) and their running total (max-mb, max-ratio) checked
+     * from its header before its bytes are read, and the bytes the archive expands to counted as they are read.
+     */
     static final class TarStream implements AutoCloseable {
-        record Member(String name, String type, byte[] data) {}
+        record Member(String name, String type, long size, InputStream data) {}
 
         private final InputStream in;
         final String name;
+        private final ArchiveCaps caps;
+        /** The archive's own size (negative: unknown, a stream). */
+        final long archiveBytes;
+        /** The JSON Lines text of the archive's compressed members, counted apart. */
+        final long[] text = {0};
+        private long count;
+        private long declared;
+        private long left;
+        private long pad;
 
-        TarStream(InputStream in, String name) {
-            this.in = in;
+        TarStream(InputStream in, String name, ArchiveCaps caps, long archiveBytes) {
+            this.in = caps.total(in, new long[1], archiveBytes, name);
             this.name = name;
+            this.caps = caps;
+            this.archiveBytes = archiveBytes;
+        }
+
+        /** The tar of a file: a {@code .tar} as it is, a {@code .tgz} or {@code .tar.gz} decompressed. */
+        static TarStream of(Path f, String name, ArchiveCaps caps) throws IOException {
+            InputStream raw = Files.newInputStream(f);
+            try {
+                return new TarStream(name.toLowerCase(Locale.ROOT).endsWith(".tar") ? raw : new GZIPInputStream(raw, 1 << 16), name, caps, Files.size(f));
+            } catch (IOException | RuntimeException e) {
+                raw.close();
+                throw e;
+            }
         }
 
         /** The next member's name and type, its bytes skipped; null at the end. */
         String[] skip() throws IOException {
-            Member m = read(false);
+            Member m = next();
             return m == null ? null : new String[] {m.name(), m.type()};
         }
 
+        /** The next member (the rest of the one before skipped); null at the end. Its bytes are read from {@link Member#data()} before the next call. */
         Member next() throws IOException {
-            return read(true);
-        }
-
-        private Member read(boolean keep) throws IOException {
+            in.skipNBytes(left + pad);
+            left = 0;
+            pad = 0;
             byte[] h = in.readNBytes(512);
             if (h.length < 512 || h[0] == 0) {
                 return null;
@@ -361,14 +395,41 @@ public final class RowFeed implements AutoCloseable {
             if (!prefix.isEmpty()) {
                 n = prefix + "/" + n;
             }
-            String sz = text(h, 124, 12).trim();
-            long size = sz.isEmpty() ? 0 : Long.parseLong(sz, 8);
+            long size = com.ash.drishtiplatform.lake.load.TarStream.size(h);   // octal, or base-256 for 8 GB and more
+            if (size < 0) {
+                throw new IOException(name + "!/" + n + ": a negative size in its header (a corrupt tar)");
+            }
+            caps.checkMembers(name, ++count);
+            caps.checkMember(name + "!/" + n, size);
+            declared += size;
+            caps.checkTotal(name, declared, archiveBytes);
             byte type = h[156];
-            byte[] data = keep ? in.readNBytes((int) size) : null;
-            long pad = (512 - size % 512) % 512;
-            in.skipNBytes(keep ? pad : size + pad);
+            left = size;
+            pad = (512 - size % 512) % 512;
             String t = type == '0' || type == 0 ? "file" : type == '5' ? "dir" : type == '2' || type == '1' ? "link" : "other";
-            return new Member(n, t, data);
+            return new Member(n, t, size, new Data());
+        }
+
+        /** The current member's bytes: at most its declared size, the archive itself left open when it is closed. */
+        private final class Data extends InputStream {
+            @Override
+            public int read() throws IOException {
+                byte[] one = new byte[1];
+                return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                if (left <= 0) {
+                    return -1;
+                }
+                int k = in.read(b, off, (int) Math.min(len, left));
+                if (k < 0) {
+                    throw new java.io.EOFException(name + ": the tar ends inside a member (a truncated file)");
+                }
+                left -= k;
+                return k;
+            }
         }
 
         private static String text(byte[] b, int from, int len) {
