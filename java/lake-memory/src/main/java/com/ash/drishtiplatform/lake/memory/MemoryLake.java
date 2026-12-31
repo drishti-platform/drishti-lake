@@ -58,7 +58,22 @@ import org.slf4j.LoggerFactory;
  */
 public final class MemoryLake implements AutoCloseable {
 
-    /** A cron line's next firing after {@code after}; null when it never fires again. Throws when the line is not a cron line. */
+    /**
+     * What a refill the host's scheduler asked for came to ({@link #refillNow}).
+     *
+     * @param outcome {@code ok}, {@code refused} (the store is full), {@code failed}, or {@code not here} (no such table on this node)
+     * @param message why, in words, when not ok
+     * @param rows    the rows written
+     * @param version the table's version after it
+     */
+    public record Refill(String outcome, String message, long rows, long version) {}
+
+    /**
+     * A cron line's next firing after {@code after}; null when it never fires again. Throws when the line is not a cron line.
+     *
+     * @deprecated a host drives cron lines with {@link #startDriven} and {@link #refillNow}; this goes in a release that may break the API
+     */
+    @Deprecated(forRemoval = true)
     @FunctionalInterface
     public interface Cron {
         ZonedDateTime next(String line, ZonedDateTime after);
@@ -77,6 +92,7 @@ public final class MemoryLake implements AutoCloseable {
     private final ScheduledExecutorService clock;
     private final ExecutorService jobs;
     private final MemoryCompactor compactor;
+    @SuppressWarnings("removal")
     private final Cron cron;
     private volatile boolean warm;
     private volatile Runnable changed = () -> { };
@@ -88,17 +104,28 @@ public final class MemoryLake implements AutoCloseable {
      * @param source what the jobs read
      * @param ownedHere the stores this node owns (node.yaml {@code memory-stores}); null: every store whose {@code owner} is true
      * @param quiet whether no request is being answered now (compaction's {@code idle-only})
-     * @param cron the next time a table's {@code cron} line fires (the server's cron parser: this module has none of its own); null when
-     *     no table has a cron line
      */
-    public MemoryLake(com.ash.drishtiplatform.lake.LakeRuntime runtime, MemoryLakeSettings props, ReplenishSource source, Set<String> ownedHere, java.util.function.BooleanSupplier quiet,
-            Cron cron) {
+    public MemoryLake(com.ash.drishtiplatform.lake.LakeRuntime runtime, MemoryLakeSettings props, ReplenishSource source, Set<String> ownedHere,
+            java.util.function.BooleanSupplier quiet) {
+        this(runtime, props, source, ownedHere, quiet, null);
+    }
+
+    /**
+     * As the five-argument constructor, with the host's cron parser: {@link #start} then fires each table's {@code cron} line on this
+     * lake's clock, in the JVM's zone.
+     *
+     * @deprecated a host drives cron lines with {@link #startDriven} and {@link #refillNow}; this goes in a release that may break the API
+     */
+    @Deprecated(forRemoval = true)
+    @SuppressWarnings("removal")
+    public MemoryLake(com.ash.drishtiplatform.lake.LakeRuntime runtime, MemoryLakeSettings props, ReplenishSource source, Set<String> ownedHere,
+            java.util.function.BooleanSupplier quiet, Cron cron) {
+        this.cron = cron;
         this.runtime = runtime;
         com.ash.drishtiplatform.lake.common.FixedToday.warnOnce(runtime.options());
         this.memory = MemoryStores.of(runtime);
         this.props = props;
         this.source = source;
-        this.cron = cron;
         props.stores().forEach((name, s) -> {
             stores.put(name, s);
             boolean mine = ownedHere == null ? s.owner() : ownedHere.contains(name);
@@ -175,25 +202,44 @@ public final class MemoryLake implements AutoCloseable {
 
     // ------------------------------------------------------------------------------------------------------------ schedule
 
-    /** Starts the schedules and the warm-up (in warm-up order, one table after another). */
+    /**
+     * Starts the schedules and the warm-up (in warm-up order, one table after another). Each table's {@code every} runs on this lake's
+     * clock; a {@code cron} line needs the host's cron parser (the deprecated constructor), else a host's scheduler ({@link #startDriven}).
+     */
     public void start() {
+        for (MemoryTable t : tables.values()) {
+            if (cron == null && t.state() != MemoryTable.State.REMOTE && t.spec.cron() != null && !t.spec.cron().isBlank()) {
+                throw new IllegalStateException("lake.memory.tables: table " + t.name() + " has a cron line, and no cron parser was given");
+            }
+        }
+        startTicks(true);
+    }
+
+    /**
+     * Starts the lake for a host scheduler that drives the refills: the warm-up, the signals, idle trim and compaction, and no table
+     * schedule of its own. The host calls {@link #refillNow} at each table's due time, by its {@code every} or its {@code cron} line.
+     */
+    public void startDriven() {
+        startTicks(false);
+    }
+
+    private void startTicks(boolean ownSchedules) {
         if (tables.isEmpty()) {
             warm = true;
             return;
         }
-        for (MemoryTable t : tables.values()) {
-            if (t.state() == MemoryTable.State.REMOTE) {
-                continue;
-            }
-            Duration every = duration(t.spec.every());
-            if (every != null) {
-                clock.scheduleWithFixedDelay(() -> refill(t.name(), "schedule"), every.toMillis(), every.toMillis(), TimeUnit.MILLISECONDS);
-                t.nextRefill = Instant.now().plus(every);
-            } else if (t.spec.cron() != null && !t.spec.cron().isBlank()) {
-                if (cron == null) {
-                    throw new IllegalStateException("lake.memory.tables: table " + t.name() + " has a cron line, and no cron parser was given");
+        if (ownSchedules) {
+            for (MemoryTable t : tables.values()) {
+                Duration every = duration(t.spec.every());
+                if (t.state() == MemoryTable.State.REMOTE) {
+                    continue;
                 }
-                scheduleCron(t, t.spec.cron().trim());
+                if (every != null) {
+                    clock.scheduleWithFixedDelay(() -> refill(t.name(), "schedule"), every.toMillis(), every.toMillis(), TimeUnit.MILLISECONDS);
+                    t.nextRefill = Instant.now().plus(every);
+                } else if (t.spec.cron() != null && !t.spec.cron().isBlank()) {
+                    scheduleCron(t, t.spec.cron().trim());
+                }
             }
         }
         clock.scheduleWithFixedDelay(this::signals, 10, 10, TimeUnit.SECONDS);
@@ -202,6 +248,7 @@ public final class MemoryLake implements AutoCloseable {
         jobs.execute(this::warmUp);
     }
 
+    @SuppressWarnings("removal")
     private void scheduleCron(MemoryTable t, String line) {
         ZonedDateTime next = cron.next(line, ZonedDateTime.now(ZoneId.systemDefault()));
         if (next == null) {
@@ -263,6 +310,31 @@ public final class MemoryLake implements AutoCloseable {
         }
         CompletableFuture.runAsync(() -> run(t, trigger), jobs);
         return true;
+    }
+
+    /** Whether the table is filled on this node (its store is owned here). */
+    public boolean here(String name) {
+        MemoryTable t = tables.get(name);
+        return t != null && t.state() != MemoryTable.State.REMOTE;
+    }
+
+    /**
+     * A refill the host's scheduler fired (after {@link #startDriven}): the table's job runs now, on the calling thread, under the
+     * table's lock (a refill already running is waited for, never doubled). {@code next} is the scheduler's next fire, shown on the
+     * status; null keeps the table's own.
+     */
+    public Refill refillNow(String name, String trigger, Instant next) {
+        MemoryTable t = tables.get(name);
+        if (t == null || t.state() == MemoryTable.State.REMOTE) {
+            return new Refill("not here", "no memory table " + name + " is filled on this node", 0, -1);
+        }
+        run(t, trigger);
+        if (next != null) {
+            t.nextRefill = next;
+        }
+        MemoryTable.Run r = t.history().isEmpty() ? null : t.history().get(0);
+        return r == null ? new Refill("failed", "the refill left no record", 0, t.version)
+                : new Refill(r.outcome(), r.message(), r.rows(), r.version());
     }
 
     /** Runs the table's job now, on this thread (tests and the warm-up); returns the run recorded. */

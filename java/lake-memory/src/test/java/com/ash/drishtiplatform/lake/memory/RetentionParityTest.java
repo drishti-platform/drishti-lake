@@ -88,7 +88,7 @@ class RetentionParityTest {
                 List.of("TRADE_ID"), null, "2026-11-14", List.of("BOOK"), null, null, false, null, false, 2, null, null, r);
         MemoryLakeSettings p = new MemoryLakeSettings(Map.of("rp", new MemoryLakeSettings.Store(64, 64, "RP", true, null, null)), List.of(t),
                 new MemoryLakeSettings.Compaction(false, false, null, 0, 1, null, 3, null), null, 1);
-        memory = new MemoryLake(MemoryRuntime.RT, p, new ReplenishSource(null), null, () -> true, null);
+        memory = new MemoryLake(MemoryRuntime.RT, p, new ReplenishSource(null), null, () -> true);
         assertThat(memory.runNow("trades", "test").outcome()).isEqualTo("ok");
         assertThat(memory.compactor().rewrite(memory.table("trades"), "retention")).isTrue();
         TreeSet<String> out = new TreeSet<>();

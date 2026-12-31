@@ -56,7 +56,7 @@ class RowRetentionTest {
                 List.of("TRADE_ID"), null, "2026-11-14", List.of("BOOK"), null, null, false, null, false, 2, null, null, r);
         MemoryLakeSettings p = new MemoryLakeSettings(Map.of("rx", new MemoryLakeSettings.Store(64, 64, "RX", true, null, null)), List.of(t),
                 new MemoryLakeSettings.Compaction(false, false, null, 0, 1, null, 3, null), null, 1);
-        return new MemoryLake(MemoryRuntime.RT, p, new ReplenishSource(null), null, () -> true, null);
+        return new MemoryLake(MemoryRuntime.RT, p, new ReplenishSource(null), null, () -> true);
     }
 
     private static int rows() throws Exception {

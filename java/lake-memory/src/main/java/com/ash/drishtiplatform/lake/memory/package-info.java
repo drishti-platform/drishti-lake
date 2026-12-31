@@ -31,7 +31,7 @@
  * code for every storage; and {@code mem://} works exactly in a runtime that registered it and fails clearly elsewhere: nothing can
  * quietly read or write a memory table through a disk.
  *
- * <p>The host keeps its wiring: binding its settings onto {@link com.ash.drishtiplatform.lake.memory.MemoryLakeSettings}, the cron parser, its connectors
+ * <p>The host keeps its wiring: binding its settings onto {@link com.ash.drishtiplatform.lake.memory.MemoryLakeSettings}, its scheduler for cron lines, its connectors
  * as a {@link com.ash.drishtiplatform.lake.spi.RowSource}, the owner node's routing, and its screens.
  */
 package com.ash.drishtiplatform.lake.memory;
