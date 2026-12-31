@@ -231,13 +231,13 @@ def json_array(text, name: str, chunk: int = 1 << 16, limits=None):
     loader's ``JsonArrays``. An array that breaks off, or text after its closing ``]``, fails the load naming the file and the element.
     ``limits``: an element still incomplete is held to max-line-mb as it is read (``archives.Limits.check_line``)."""
     dec = json.JSONDecoder()
-    buf, at, n, started, eof = "", 0, 0, False, False
+    buf, at, n, started, eof, size = "", 0, 0, False, False, chunk
 
     def more():
         nonlocal buf, at, eof
-        if limits is not None:
-            limits.check_line(name, len(buf) - at)                 # the element read so far, not yet whole
-        got = text.read(chunk)
+        if limits is not None and 4 * (len(buf) - at) > limits.max_line_bytes:
+            limits.check_line(name, len(buf[at:].encode("utf-8")))    # the element read so far, not yet whole, in bytes
+        got = text.read(size)
         if not got:
             eof = True
         buf = buf[at:] + got
@@ -282,7 +282,9 @@ def json_array(text, name: str, chunk: int = 1 << 16, limits=None):
                 if eof:
                     raise InputError(f"{name}: element {n + 1} of the JSON array is not JSON ({e}): nothing was loaded") from None
                 more()
+                size *= 2                                  # a long element: each retry reads as much again, so it is decoded log(n) times
                 skip()
+        size = chunk
         at = end
         n += 1
         started = True

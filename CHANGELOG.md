@@ -23,7 +23,10 @@ Entries are written per release; unreleased work is listed first.
   `ArchiveCheck.refused(Throwable)` tells a refusal from a read failure, `check(Path, String name, Function<String, String> settings)` reads
   the type from `name`; plain `.zst` is read as `.gz` is.
 - **Tar headers and JSON arrays bounded.** A tar's header entries are held to 256 MB in all; a sparse tar entry is refused (Python as Java);
-  a JSON array's element is held to the line cap as it is read, before it is whole.
+  a global pax header's records are ignored in Python as in Java, and the listing keeps no member's pax records;
+  a JSON array's element is held to the line cap as it is read, before it is whole (in bytes), and a long element is read in growing chunks;
+  one JSON string over the parser's 20,000,000-character limit is refused naming the file and the element. The Java reader names a broken
+  element by its own number, as the Python reader does.
 - **Bounded archive headers.** A tar's long-name and pax header entries are read up to 16 MB each (refused beyond) and counted toward the
   expansion caps when an archive is listed; a negative or base-256 tar size is read or refused as a broken archive; a ZIP's central
   directory and ZIP64 end record are read only when they lie inside the file and hold room for the entries they count.

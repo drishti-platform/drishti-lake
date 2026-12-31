@@ -311,7 +311,8 @@ def _tar_in_zip(z: zipfile.ZipFile, name: str) -> zipfile.ZipInfo:
 class _TarInfo(tarfile.TarInfo):
     """A tar entry whose pax or GNU long-name header entry is refused past ``TAR_HEADER_MAX`` bytes before a byte of it is read, and
     all of them past ``TAR_HEADERS_MAX`` (``tarfile`` holds such an entry whole and keeps every member's name and pax records; Java:
-    ``TarStream.readBody``); a sparse entry is refused (``tarfile`` builds its map in memory; Java refuses it too)."""
+    ``TarStream.readBody``); a sparse entry is refused (``tarfile`` builds its map in memory; Java refuses it too). A global pax header's
+    records are ignored (Java ignores them; ``tarfile`` would copy them into every later member), and no member keeps its pax records."""
 
     def _proc_member(self, tarfile_):
         name = os.path.basename(tarfile_.name or "")
@@ -324,7 +325,19 @@ class _TarInfo(tarfile.TarInfo):
             if tarfile_._drishti_header_bytes > TAR_HEADERS_MAX:
                 raise ArchiveError(f"{name}: tar header entries of more than 256 MB in all (long names, pax headers): "
                                    "not a tar archive this loader reads")
-        return super()._proc_member(tarfile_)
+        member = super()._proc_member(tarfile_)
+        member.pax_headers = {}                            # applied already (name, size); not kept for every member of the listing
+        return member
+
+    def _proc_pax(self, tarfile_):
+        if self.type != tarfile.XGLTYPE:
+            return super()._proc_pax(tarfile_)
+        tarfile_.fileobj.read(self._block(self.size))      # a global header: its records ignored, as the Java reader does
+        try:
+            nxt = getattr(self, "_fromtarfile", None)
+            return nxt(tarfile_, dircheck=False) if nxt else self.fromtarfile(tarfile_)
+        except tarfile.HeaderError as e:
+            raise tarfile.SubsequentHeaderError(str(e)) from None
 
     def _proc_gnusparse_00(self, *args):
         _sparse("")
