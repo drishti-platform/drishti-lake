@@ -373,4 +373,42 @@ class ArchiveCapsTest {
         assertThat(s.path("exit").asInt()).isEqualTo(LakeLoad.FAILED);
         assertThat(s.path("error").asText() + s.path("said").asText()).contains("lake.archive.max-line-mb");
     }
+
+    @Test
+    void aTarsHeaderEntriesAreHeldToOneBudgetAndABrokenPaxRecordIsSkipped() throws Exception {
+        byte[] pax = new byte[100_000];
+        java.util.Arrays.fill(pax, (byte) 'x');
+        byte[] row = "{\"id\":\"T\"}\n".getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (int i = 0; i < 3; i++) {
+            o.writeBytes(header("PaxHeader/" + i, pax.length, 'x'));
+            o.writeBytes(padded(pax));
+        }
+        o.writeBytes(header("a.jsonl", row.length, '0'));
+        o.writeBytes(padded(row));
+        o.writeBytes(new byte[1024]);
+        TarStream t = new TarStream(new java.io.ByteArrayInputStream(o.toByteArray()), 256 * 1024);
+        assertThatThrownBy(t::next).isInstanceOf(IOException.class).hasMessageContaining("tar header entries of more than 256 MB in all");
+        TarStream ok = new TarStream(new java.io.ByteArrayInputStream(o.toByteArray()));
+        assertThat(ok.next().name()).isEqualTo("a.jsonl");
+        byte[] broken = "1 ".getBytes(StandardCharsets.US_ASCII);                      // a pax record shorter than its own length field
+        TarStream b = new TarStream(new java.io.ByteArrayInputStream(concat(header("PaxHeader/b", broken.length, 'x'), padded(broken),
+                header("b.jsonl", row.length, '0'), padded(row), new byte[1024])));
+        assertThat(b.next().name()).isEqualTo("b.jsonl");
+    }
+
+    @Test
+    void aJsonArrayElementOverTheLineCapIsStoppedBeforeItIsWhole() throws Exception {
+        ArchiveCaps one = new ArchiveCaps(102400 * MB, 200, 100000, 20480 * MB, MB);
+        byte[] wide = ("[{\"id\":\"A\"},{\"id\":\"" + "x".repeat(3 << 20) + "\"}]").getBytes(StandardCharsets.UTF_8);
+        try (java.io.InputStream in = JsonArrays.lines("rows.json", new java.io.ByteArrayInputStream(wide), one)) {
+            ArchiveCaps.Exceeded e = refusal(org.assertj.core.api.Assertions.catchThrowable(() -> in.transferTo(java.io.OutputStream.nullOutputStream())));
+            assertThat(e.cap()).isEqualTo("max-line-mb");
+            assertThat(e.getMessage()).startsWith("rows.json: a line longer than 1,048,576 bytes");
+        }
+        byte[] fine = "[{\"id\":\"A\"},{\"id\":\"B\"}]".getBytes(StandardCharsets.UTF_8);
+        try (java.io.InputStream in = JsonArrays.lines("rows.json", new java.io.ByteArrayInputStream(fine), one)) {
+            assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("{\"id\":\"A\"}\n{\"id\":\"B\"}\n");
+        }
+    }
 }

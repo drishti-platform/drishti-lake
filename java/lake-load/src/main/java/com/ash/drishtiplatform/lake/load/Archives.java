@@ -558,23 +558,36 @@ final class Archives {
     /**
      * Any stored archive held to the guards and the caps, whatever it holds (no dataset rule): a {@code .zip} or {@code .xlsx} (listed
      * from its central directory, then every entry inflated and counted), a {@code .tar}, {@code .tar.gz}, {@code .tgz} or
-     * {@code .tar.zip} (listed, which reads every byte of it), a plain {@code .gz} (decompressed and counted). Unsafe names (absolute,
+     * {@code .tar.zip} (listed, which reads every byte of it), a plain {@code .gz} or {@code .zst} (decompressed and counted).
+     * {@code name}: the name its type is read from (an upload stored under another name), else the path's. Unsafe names (absolute,
      * {@code ..}), links, devices and encrypted entries are refused as a load refuses them; a cap passed throws {@link ArchiveCaps.Exceeded}.
      */
-    static Checked check(FileAccess io, String path, long size, ArchiveCaps limits) throws IOException {
-        String name = Inputs.name(path);
+    static Checked check(FileAccess io, String path, String name, long size, ArchiveCaps limits) throws IOException {
+        String n = name != null ? name : Inputs.name(path);
+        try {
+            return checked(io, path, n, size, limits);
+        } catch (ArchiveCaps.Refused e) {
+            throw e;
+        } catch (java.util.zip.ZipException | java.io.EOFException | com.github.luben.zstd.ZstdIOException | RuntimeException e) {
+            throw new ArchiveException(n + ": not a readable archive (" + e.getMessage() + ")");  // corrupt data: the archive's fault
+        }
+    }
+
+    private static Checked checked(FileAccess io, String path, String name, long size, ArchiveCaps limits) throws IOException {
         String low = name.toLowerCase(Locale.ROOT);
         boolean tar = low.endsWith(".tar") || low.endsWith(".tgz") || low.endsWith(".tar.gz") || low.endsWith(".tar.zip");
         boolean zip = !tar && (low.endsWith(".zip") || low.endsWith(".xlsx"));
         Meter meter = new Meter("check", 1);
         try (RangeReader r = open(io, path, size)) {
-            if (!tar && !zip && low.endsWith(".gz")) {
-                try (InputStream in = limits.expanded(new GzipMembers(new SourceReader.RangeStream(r, 0, r.length(), meter), 1 << 16), size, name)) {
+            if (!tar && !zip && (low.endsWith(".gz") || low.endsWith(".zst"))) {
+                InputStream raw = new SourceReader.RangeStream(r, 0, r.length(), meter);
+                try (InputStream in = limits.expanded(low.endsWith(".gz") ? new GzipMembers(raw, 1 << 16) : new com.github.luben.zstd.ZstdInputStream(raw),
+                        size, name)) {
                     return new Checked(1, in.transferTo(java.io.OutputStream.nullOutputStream()));
                 }
             }
             if (!tar && !zip) {
-                throw new ArchiveException(name + ": not an archive this check reads (.zip, .xlsx, .tar, .tar.gz, .tgz, .tar.zip, .gz)");
+                throw new ArchiveException(name + ": not an archive this check reads (.zip, .xlsx, .tar, .tar.gz, .tgz, .tar.zip, .gz, .zst)");
             }
             List<Entry> entries;
             try {

@@ -89,7 +89,7 @@ final class SourceReader {
                 case GZIP -> caps.expanded(new GzipMembers(raw, blockBytes), s.file().size(), s.file().name());
                 case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), s.file().size(), s.file().name());
                 case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
-            }), s.file().name());
+            }, caps), s.file().name());
             try (in) {
                 return chunks(s, in, raw, plain ? s.end() : Long.MAX_VALUE, plain && s.start() > 0, from);
             } finally {
@@ -111,7 +111,7 @@ final class SourceReader {
             of.put(s.file().member(), s);
             members.add(s.file().member());
         }
-        Archives.read(io, plan, members, limits, read, blockBytes, (m, in) -> chunks(of.get(m), limits.lines(JsonArrays.lines(m.name(), in), m.label()), null, Long.MAX_VALUE, false, 0));
+        Archives.read(io, plan, members, limits, read, blockBytes, (m, in) -> chunks(of.get(m), limits.lines(JsonArrays.lines(m.name(), in, limits), m.label()), null, Long.MAX_VALUE, false, 0));
     }
 
     /**

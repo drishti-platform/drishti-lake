@@ -19,8 +19,12 @@ Entries are written per release; unreleased work is listed first.
 - **`ArchiveCheck`: a stored archive checked as a load checks one.** New public
   `com.ash.drishtiplatform.lake.load.ArchiveCheck.check(Path)` and `check(Path, Function<String, String> settings)` check a `.zip`, `.xlsx`,
   `.tar`, `.tar.gz`, `.tgz`, `.tar.zip` or plain `.gz` through the loader's own listing and name guard and the archive caps, decompressing and
-  counting every entry, and return `Summary(members, expandedBytes)` or throw the loader's refusal; `ArchiveCheck.cap(Throwable)` names the cap.
-- **Bounded archive headers.** A tar's long-name and pax header entries are read up to 16 MB (refused beyond) and counted toward the
+  counting every entry, and return `Summary(members, expandedBytes)` or throw the loader's refusal; `ArchiveCheck.cap(Throwable)` names the cap,
+  `ArchiveCheck.refused(Throwable)` tells a refusal from a read failure, `check(Path, String name, Function<String, String> settings)` reads
+  the type from `name`; plain `.zst` is read as `.gz` is.
+- **Tar headers and JSON arrays bounded.** A tar's header entries are held to 256 MB in all; a sparse tar entry is refused (Python as Java);
+  a JSON array's element is held to the line cap as it is read, before it is whole.
+- **Bounded archive headers.** A tar's long-name and pax header entries are read up to 16 MB each (refused beyond) and counted toward the
   expansion caps when an archive is listed; a negative or base-256 tar size is read or refused as a broken archive; a ZIP's central
   directory and ZIP64 end record are read only when they lie inside the file and hold room for the entries they count.
 

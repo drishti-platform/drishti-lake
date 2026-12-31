@@ -216,3 +216,52 @@ def test_a_line_over_the_line_cap_is_stopped(tmp_path):
         _count(_files(arr, small))
     assert archives.Limits.defaults({"LAKE_ARCHIVE_MAX_LINE_MB": "2"}).max_line_bytes == 2 * MB
     assert archives.Limits.defaults({}).max_line_bytes == 256 * MB
+
+
+def _pax(records: dict) -> bytes:
+    out = b""
+    for k, v in records.items():
+        rec = f" {k}={v}\n".encode()
+        n = len(rec) + 1
+        while len(str(n)) + len(rec) != n:
+            n += 1
+        out += str(n).encode() + rec
+    return out
+
+
+def test_a_sparse_entry_is_refused(tmp_path):
+    body = _pax({"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.name": "a.jsonl", "GNU.sparse.realsize": "4000000"})
+    data = b"1\n0\n4000000\n" + b"\0" * 500
+    sp = tmp_path / "sparse.tar.gz"
+    sp.write_bytes(_gz(_header("PaxHeader/a", len(body), b"x") + _pad(body) + _header(f"trade/{DAY}/a.jsonl", len(data), b"0")
+                       + _pad(data) + b"\0" * 1024))
+    with pytest.raises(archives.ArchiveError, match="a sparse tar entry"):
+        archives.plan(str(sp), today=TODAY)
+    old = tmp_path / "old.tar"
+    old.write_bytes(_header(f"trade/{DAY}/a.jsonl", 0, b"S") + b"\0" * 1024)
+    with pytest.raises(archives.ArchiveError, match="a sparse tar entry"):
+        archives.plan(str(old), today=TODAY)
+
+
+def test_a_tars_header_entries_are_held_to_one_budget(tmp_path, monkeypatch):
+    body = _pax({"comment": "x" * 100_000})
+    row = b'{"id":"T"}\n'
+    tar = tmp_path / "many-pax.tar"
+    tar.write_bytes(b"".join(_header(f"PaxHeader/{i}", len(body), b"x") + _pad(body) + _header(f"trade/{DAY}/p{i}.jsonl", len(row), b"0")
+                             + _pad(row) for i in range(3)) + b"\0" * 1024)
+    assert len(archives.plan(str(tar), today=TODAY).members()) == 3
+    monkeypatch.setattr(archives, "TAR_HEADERS_MAX", 256 * 1024)
+    with pytest.raises(archives.ArchiveError, match="tar header entries of more than 256 MB in all"):
+        archives.plan(str(tar), today=TODAY)
+
+
+def test_a_json_array_element_is_held_to_the_line_cap_before_it_is_whole(tmp_path):
+    arr = tmp_path / f"wide.{DAY}.json"
+    arr.write_bytes(b'[{"id":"A"},{"id":"' + b"x" * (3 * MB) + b'"}]')
+    seen = []
+    one = archives.Limits(max_line_bytes=MB)
+    with pytest.raises(archives.LimitError, match="a line longer than 1,048,576 bytes"):
+        for line in inputs.json_array(io.StringIO(arr.read_text()), arr.name, limits=one):
+            seen.append(line)
+    assert seen == ['{"id":"A"}']
+    assert list(inputs.json_array(io.StringIO('[{"id":"A"},{"id":"B"}]'), "a.json", limits=one)) == ['{"id":"A"}', '{"id":"B"}']

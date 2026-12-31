@@ -123,4 +123,27 @@ class ArchiveCheckTest {
         Path other = Files.writeString(tmp.resolve("rows.txt"), "x");
         assertThatThrownBy(() -> ArchiveCheck.check(other)).isInstanceOf(IOException.class).hasMessageContaining("not an archive this check reads");
     }
+
+    @Test
+    void anUploadUnderATemporaryNameAZstAndTheRefusalTest() throws Exception {
+        Path tmpName = zip("upload-1234.tmp", Map.of("xl/workbook.xml", text("<workbook/>")));
+        assertThat(ArchiveCheck.check(tmpName, "book.xlsx", null)).isEqualTo(new ArchiveCheck.Summary(1, 11));
+        Throwable notArchive = catchThrowable(() -> ArchiveCheck.check(tmpName));
+        assertThat(notArchive).hasMessageContaining("not an archive this check reads");
+        assertThat(ArchiveCheck.refused(notArchive)).isTrue();
+        Path zst = tmp.resolve("rows.jsonl.zst");
+        Files.write(zst, com.github.luben.zstd.Zstd.compress(text("{\"id\":\"A\"}\n")));
+        assertThat(ArchiveCheck.check(zst)).isEqualTo(new ArchiveCheck.Summary(1, 11));
+        Path zbomb = tmp.resolve("bomb.zst");
+        Files.write(zbomb, com.github.luben.zstd.Zstd.compress(ArchiveCapsTest.blankLines(8)));
+        Throwable z = catchThrowable(() -> ArchiveCheck.check(zbomb, RATIO_2::get));
+        assertThat(cap(z)).isEqualTo("max-ratio");
+        assertThat(ArchiveCheck.refused(z)).isTrue();
+        Path corrupt = Files.write(tmp.resolve("broken.gz"), new byte[] {0x1f, (byte) 0x8b, 8, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3});
+        Throwable c = catchThrowable(() -> ArchiveCheck.check(corrupt));
+        assertThat(ArchiveCheck.refused(c)).as(String.valueOf(c)).isTrue();
+        Throwable missing = catchThrowable(() -> ArchiveCheck.check(tmp.resolve("none.zip")));
+        assertThat(missing).isInstanceOf(IOException.class);
+        assertThat(ArchiveCheck.refused(missing)).isFalse();
+    }
 }

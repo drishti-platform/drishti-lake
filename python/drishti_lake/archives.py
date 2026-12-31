@@ -47,6 +47,7 @@ DEFAULT_MAX_MEMBERS = 100000
 DEFAULT_MAX_MEMBER_MB = 20480
 DEFAULT_MAX_LINE_MB = 256
 TAR_HEADER_MAX = 16 << 20                              # the most bytes one read of a tar header entry may ask for (Java: TarStream)
+TAR_HEADERS_MAX = 256 << 20                            # all of a tar's header entries together (long names, pax headers)
 JSONL_SUFFIXES = (".jsonl", ".ndjson", ".json")
 NESTED_SUFFIXES = (".zip", ".tar", ".tgz", ".tar.gz", ".tar.zst", ".tar.bz2", ".tar.xz", ".7z", ".rar")
 ARCHIVE_SUFFIXES = (".tar.gz", ".tar.zst", ".tar.zip", ".tgz", ".tar", ".zip")
@@ -308,15 +309,35 @@ def _tar_in_zip(z: zipfile.ZipFile, name: str) -> zipfile.ZipInfo:
 
 
 class _TarInfo(tarfile.TarInfo):
-    """A tar entry whose pax or GNU long-name header entry is refused past ``TAR_HEADER_MAX`` bytes before a byte of it is read
-    (``tarfile`` holds such an entry whole; Java: ``TarStream.readBody``)."""
+    """A tar entry whose pax or GNU long-name header entry is refused past ``TAR_HEADER_MAX`` bytes before a byte of it is read, and
+    all of them past ``TAR_HEADERS_MAX`` (``tarfile`` holds such an entry whole and keeps every member's name and pax records; Java:
+    ``TarStream.readBody``); a sparse entry is refused (``tarfile`` builds its map in memory; Java refuses it too)."""
 
     def _proc_member(self, tarfile_):
-        if self.type in (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE) \
-                and not 0 <= self.size <= TAR_HEADER_MAX:
-            raise ArchiveError(f"{os.path.basename(tarfile_.name or '')}: a tar header entry of {_n(self.size)} bytes (more than 16 MB): "
-                               "not a tar archive this loader reads")
+        name = os.path.basename(tarfile_.name or "")
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            _sparse(name)
+        if self.type in (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE):
+            if not 0 <= self.size <= TAR_HEADER_MAX:
+                raise ArchiveError(f"{name}: a tar header entry of {_n(self.size)} bytes (more than 16 MB): not a tar archive this loader reads")
+            tarfile_._drishti_header_bytes = getattr(tarfile_, "_drishti_header_bytes", 0) + self.size
+            if tarfile_._drishti_header_bytes > TAR_HEADERS_MAX:
+                raise ArchiveError(f"{name}: tar header entries of more than 256 MB in all (long names, pax headers): "
+                                   "not a tar archive this loader reads")
         return super()._proc_member(tarfile_)
+
+    def _proc_gnusparse_00(self, *args):
+        _sparse("")
+
+    def _proc_gnusparse_01(self, *args):
+        _sparse("")
+
+    def _proc_gnusparse_10(self, *args):
+        _sparse("")
+
+
+def _sparse(name: str):
+    raise ArchiveError(f"{name + ': ' if name else ''}a sparse tar entry: not a tar archive this loader reads")
 
 
 class _TarGuard:

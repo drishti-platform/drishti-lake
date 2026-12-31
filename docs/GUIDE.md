@@ -255,13 +255,16 @@ otherwise is refused with both values named; a kind the lake file lacks is refus
   The defaults are sized for real feeds of hundreds of MB to a few GB: JSON Lines compresses 5 to 20 times, far under the ratio; one day's
   file of a table is far under the entry cap; and one row is far under the line cap. Nothing an archive holds is unpacked to disk: each
   entry is streamed, so the size caps bound the time and the work an input can cost, and the memory a reader holds is bounded by the line
-  cap (one line, held whole to be parsed) and by the header entries of a tar (a long name or a pax header, at most 16 MB, refused beyond),
+  cap (one line, held whole to be parsed; a JSON array's element too, refused as it grows) and by the header entries of a tar (a long
+  name or a pax header, at most 16 MB each and 256 MB for all of a tar's together, refused beyond; a sparse entry is refused),
   never by an entry's size. A ZIP's central directory is read only when it lies inside the file and has room for the entries it counts.
   Raise `max-member-mb` and `max-mb` for a single day's file larger than 20 GB, and `max-line-mb` for rows larger than 256 MB.
   A host checks a stored archive the same way before anything reads it (an upload) with `com.ash.drishtiplatform.lake.load.ArchiveCheck.check(Path)`
-  (or `check(Path, settings)`): a `.zip`, `.xlsx`, `.tar`, `.tar.gz`, `.tgz`, `.tar.zip` or plain `.gz`, whatever it holds, through the loader's
+  (or `check(Path, settings)`): a `.zip`, `.xlsx`, `.tar`, `.tar.gz`, `.tgz`, `.tar.zip` or plain `.gz` or `.zst`, whatever it holds, through the loader's
   listing and name guard; every entry is decompressed and counted, nothing written. It returns the files and the bytes they expand to, or
-  throws the loader's refusal (`ArchiveCheck.cap(e)` names the cap passed).
+  throws the loader's refusal (`ArchiveCheck.refused(e)` tells it from a failure to read the file, `ArchiveCheck.cap(e)` names the cap
+  passed); `check(Path, name, settings)` reads the type from `name` (an upload stored under a temporary name). It reads `.zst` as it does
+  `.gz`. The check does not parse rows: an archive that passes can still be refused at load by the line cap or a row rule.
 - **Modes.** `replace-date` (the old words `replace` and `overwrite-dates` are accepted with one WARN per load; they are deprecated): each business date of the input replaces that date's rows in one commit;
   `overwrite-partitions`: of each business date only the partitions the input brings (its `partition-by` values after the date, an empty
   value as null) are replaced, in one commit, and the date's other partitions stay (a feed re-sending one legal entity's day, systems that

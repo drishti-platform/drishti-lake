@@ -218,21 +218,25 @@ def _rows(stream, name: str, limits=None, what: str | None = None):
         head = head[3:]
     if head.lstrip(b" \t\r\n")[:1] == b"[":
         lim = limits or archives.Limits.defaults()
-        for line in json_array(io.TextIOWrapper(buffered, encoding="utf-8-sig", errors="replace", newline=""), os.path.basename(name)):
+        for line in json_array(io.TextIOWrapper(buffered, encoding="utf-8-sig", errors="replace", newline=""), os.path.basename(name),
+                               limits=lim):
             lim.check_line(what or name, len(line.encode("utf-8")))    # an element is one line (Java: ArchiveCaps.lines after JsonArrays)
             yield line
     else:
         yield from _text(buffered, what or name, limits)
 
 
-def json_array(text, name: str, chunk: int = 1 << 16):
+def json_array(text, name: str, chunk: int = 1 << 16, limits=None):
     """A JSON array's elements as JSON Lines lines (each compact, one line), read in chunks (never the whole file in memory): the Java
-    loader's ``JsonArrays``. An array that breaks off, or text after its closing ``]``, fails the load naming the file and the element."""
+    loader's ``JsonArrays``. An array that breaks off, or text after its closing ``]``, fails the load naming the file and the element.
+    ``limits``: an element still incomplete is held to max-line-mb as it is read (``archives.Limits.check_line``)."""
     dec = json.JSONDecoder()
     buf, at, n, started, eof = "", 0, 0, False, False
 
     def more():
         nonlocal buf, at, eof
+        if limits is not None:
+            limits.check_line(name, len(buf) - at)                 # the element read so far, not yet whole
         got = text.read(chunk)
         if not got:
             eof = True

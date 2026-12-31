@@ -820,7 +820,9 @@ com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.lang.String com.
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.time.LocalDate com.ash.drishtiplatform.lake.inbox.Signal$Landed.date()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public java.util.List<java.lang.String> com.ash.drishtiplatform.lake.inbox.Signal$Landed.files()
 com.ash.drishtiplatform.lake.inbox.Signal$Landed :: public long com.ash.drishtiplatform.lake.inbox.Signal$Landed.rows()
+com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static boolean com.ash.drishtiplatform.lake.load.ArchiveCheck.refused(java.lang.Throwable)
 com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary com.ash.drishtiplatform.lake.load.ArchiveCheck.check(java.nio.file.Path) throws java.io.IOException
+com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary com.ash.drishtiplatform.lake.load.ArchiveCheck.check(java.nio.file.Path,java.lang.String,java.util.function.Function<java.lang.String, java.lang.String>) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary com.ash.drishtiplatform.lake.load.ArchiveCheck.check(java.nio.file.Path,java.util.function.Function<java.lang.String, java.lang.String>) throws java.io.IOException
 com.ash.drishtiplatform.lake.load.ArchiveCheck :: public static java.util.Optional<java.lang.String> com.ash.drishtiplatform.lake.load.ArchiveCheck.cap(java.lang.Throwable)
 com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary :: public com.ash.drishtiplatform.lake.load.ArchiveCheck$Summary(int,long)

@@ -186,7 +186,7 @@ final class ChildLoads {
             for (Map.Entry<Archives.Plan, List<Archives.Member>> e : byArchive.entrySet()) {
                 Archives.read(io, e.getKey(), e.getValue(), cfg.archive().limits(), meter, 1 << 20, (m, in) -> {
                     LocalDate day = ParseWorker.decide(plan, members.get(m), plan.today).date();
-                    lines(cfg.archive().limits().lines(JsonArrays.lines(m.name(), in), m.label()), kids, day, scratch, writers, rows);
+                    lines(cfg.archive().limits().lines(JsonArrays.lines(m.name(), in, cfg.archive().limits()), m.label()), kids, day, scratch, writers, rows);
                 });
             }
         } finally {
@@ -203,7 +203,7 @@ final class ChildLoads {
             case GZIP -> caps.expanded(new GzipMembers(raw, 1 << 20), f.size(), f.name());
             case ZSTD -> caps.expanded(new com.github.luben.zstd.ZstdInputStream(raw), f.size(), f.name());
             case PARQUET -> throw new IllegalStateException("a Parquet file is read through ParquetLines");
-        }), f.name());
+        }, caps), f.name());
     }
 
     private static void lines(InputStream in, List<ChildKinds> kids, LocalDate day, Path scratch, Map<String, BufferedWriter> writers,
