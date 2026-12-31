@@ -377,6 +377,11 @@ files whose SHA-256 was loaded before (the **ledger**), routes each file to a ta
 table in one loader run, records the outcome, moves the files with their reports to `outbox/` (or `failed/`), and finally signals the host. Every
 step is written to the ledger before it is acted on, so a stopped run is finished by `Recovery`.
 
+The inbox runs its cycles on its own clock (`start()`: every `interval`, the first after a minute or one interval if shorter), or a host's
+scheduler drives them (`startDriven()`, then `fire(next)` at each due cycle). Either way a cycle due while a run still loads is recorded as
+skipped, and Load now (`runNow`) works the same. The in-memory lake has the same pair: `start()` refills each table by its `every`;
+`startDriven()` leaves every refill to the host, which calls `refillNow(table, trigger, next)` by the table's `every` or `cron` line.
+
 A `.ready` file is empty or a YAML (or JSON) mapping of these keys only: `business-date`, `table`, `pack`, `kind`, `connector`, `mode`, `new-table`, `key`,
 `folders`, `sha256` (checked against the file), `rows` (checked), `hold`, `lake`. A host may add rules (`ReadyRule`) that decide whether a hand-over
 may load now.

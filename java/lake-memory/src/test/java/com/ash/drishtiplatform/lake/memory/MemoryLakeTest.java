@@ -16,6 +16,7 @@
 package com.ash.drishtiplatform.lake.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ash.drishtiplatform.lake.delta.write.LakeWriter;
 import com.ash.drishtiplatform.lake.delta.write.TableUpkeep;
@@ -85,12 +86,36 @@ class MemoryLakeTest {
     private MemoryLake lake(int maxMb, List<MemoryLakeSettings.TableSpec> tables) {
         MemoryLakeSettings p = new MemoryLakeSettings(Map.of("vx", new MemoryLakeSettings.Store(maxMb, 64, "VX-2026-07", true, null, null)),
                 tables, new MemoryLakeSettings.Compaction(false, false, null, 0, 1, null, 3, null), null, 1);
-        return new MemoryLake(MemoryRuntime.RT, p, new ReplenishSource(null), null, () -> true, null);
+        return new MemoryLake(MemoryRuntime.RT, p, new ReplenishSource(null), null, () -> true);
     }
 
     private static int rows(String path) throws Exception {
         List<TableUpkeep.Staged> s = TableUpkeep.rows(LakeWriter.engineFor(MemoryRuntime.RT, path, Map.of()), path, pv -> true);
         return s == null ? -1 : s.size();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aCronTableIsRefilledOnlyByTheHostsScheduler() throws Exception {
+        MemoryLakeSettings.TableSpec t = table("prices", "replace", false);
+        MemoryLakeSettings.TableSpec cronTable = new MemoryLakeSettings.TableSpec(t.name(), t.store(), t.folder(), t.source(), t.mode(), t.key(),
+                t.sortBy(), t.businessDate(), t.columns(), null, "0 30 2 * * *", false, null, false, 2, null, null, null);
+        feed.set(docs(0, 50, "first"));
+        lake = lake(64, List.of(cronTable));
+        assertThatThrownBy(() -> lake.start()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("table prices has a cron line, and no cron parser was given");
+        lake.close();
+        lake = lake(64, List.of(cronTable));
+        lake.startDriven();
+        assertThat(lake.here("prices")).isTrue();
+        assertThat(lake.here("nothing")).isFalse();
+        java.time.Instant next = java.time.Instant.parse("2027-02-02T07:30:00Z");
+        MemoryLake.Refill r = lake.refillNow("prices", "schedule", next);
+        assertThat(r.outcome()).isEqualTo("ok");
+        assertThat(r.rows()).isEqualTo(50);
+        List<Map<String, Object>> ts = (List<Map<String, Object>>) lake.describe().get("tables");
+        assertThat(ts.getFirst().get("nextRefill")).isEqualTo(next.toString());
+        assertThat(lake.refillNow("nothing", "schedule", next).outcome()).isEqualTo("not here");
     }
 
     @Test

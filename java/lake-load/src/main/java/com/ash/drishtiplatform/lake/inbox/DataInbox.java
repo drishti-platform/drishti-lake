@@ -63,6 +63,7 @@ public final class DataInbox {
     private final java.util.concurrent.locks.ReentrantLock guard = new java.util.concurrent.locks.ReentrantLock();
     private final java.util.concurrent.atomic.AtomicBoolean busyRun = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile Instant next;
+    private volatile boolean driven;
     private volatile Instant current;
     private volatile String currentTrigger;
 
@@ -96,7 +97,7 @@ public final class DataInbox {
     }
 
     private void startLocked() {
-        if (ticker != null) {
+        if (worker != null) {
             return;
         }
         ticker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("dataload-clock").daemon(true).factory());
@@ -111,6 +112,42 @@ public final class DataInbox {
                 settings.owner() ? "" : "; this node is not the owner, so cycles are skipped");
     }
 
+    /**
+     * Starts the inbox for a host scheduler that drives it: the worker, and no clock of its own. The host calls {@link #fire} at each due
+     * cycle; Load now, Retry and the status work as with {@link #start}. {@link #stop} stops it the same way.
+     */
+    public void startDriven() {
+        guard.lock();
+        try {
+            if (worker != null) {
+                return;
+            }
+            worker = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("dataload-cycle").daemon(true).factory());
+            driven = true;
+            LOG.info("data inbox: on ({}), a cycle when the host's scheduler fires{}", Path.of(settings.dir()).toAbsolutePath().normalize(),
+                    settings.owner() ? "" : "; this node is not the owner, so cycles are skipped");
+        } finally {
+            guard.unlock();
+        }
+    }
+
+    /**
+     * A due cycle from the host's scheduler (after {@link #startDriven}): started on the inbox's worker, or recorded as skipped while a
+     * run still loads, exactly as a cycle of the inbox's own clock. {@code next} is the scheduler's next fire, shown on the status.
+     * Answers null when the cycle started, else why not (the same words as {@link #runNow}).
+     */
+    public String fire(Instant next) {
+        guard.lock();
+        try {
+            if (worker != null) {
+                this.next = next;
+            }
+            return startOrSkipLocked("schedule");
+        } finally {
+            guard.unlock();
+        }
+    }
+
     /** Stops the schedule and a load that runs now (the engine turned off, the server stopping). Files claimed go back at the next start. */
     public void stop() {
         guard.lock();
@@ -122,19 +159,28 @@ public final class DataInbox {
     }
 
     private void stopLocked() {
-        if (ticker == null) {
+        if (worker == null) {
             return;
         }
-        ticker.shutdownNow();
+        if (ticker != null) {
+            ticker.shutdownNow();
+        }
         worker.shutdownNow();
         runner.stopRunning();
         ticker = null;
         worker = null;
+        driven = false;
         next = null;
     }
 
+    /** Whether the inbox is on (its own clock, or driven by the host's scheduler). */
     public boolean started() {
-        return ticker != null;
+        return worker != null;
+    }
+
+    /** Whether the host's scheduler drives the cycles ({@link #startDriven}). */
+    public boolean driven() {
+        return driven;
     }
 
     /**

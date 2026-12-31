@@ -162,6 +162,7 @@ class public static final record com.ash.drishtiplatform.lake.load.LoadSummary$C
 class public static final record com.ash.drishtiplatform.lake.load.ParquetFiles$WriteOptions
 class public static final record com.ash.drishtiplatform.lake.load.RowFeed$Tag
 class public static final record com.ash.drishtiplatform.lake.load.TableDateRows$Counts
+class public static final record com.ash.drishtiplatform.lake.memory.MemoryLake$Refill
 class public static final record com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Compaction
 class public static final record com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Source
 class public static final record com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Store
@@ -506,16 +507,19 @@ com.ash.drishtiplatform.lake.inbox.Cycle$Report :: public java.time.Instant com.
 com.ash.drishtiplatform.lake.inbox.Cycle$Report :: public java.time.Instant com.ash.drishtiplatform.lake.inbox.Cycle$Report.started()
 com.ash.drishtiplatform.lake.inbox.Cycle$Report :: public java.util.List<com.ash.drishtiplatform.lake.inbox.Cycle$FileOutcome> com.ash.drishtiplatform.lake.inbox.Cycle$Report.files()
 com.ash.drishtiplatform.lake.inbox.Cycle$Report :: public java.util.List<java.lang.String> com.ash.drishtiplatform.lake.inbox.Cycle$Report.notices()
+com.ash.drishtiplatform.lake.inbox.DataInbox :: public boolean com.ash.drishtiplatform.lake.inbox.DataInbox.driven()
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public boolean com.ash.drishtiplatform.lake.inbox.DataInbox.started()
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public com.ash.drishtiplatform.lake.inbox.Cycle$Report com.ash.drishtiplatform.lake.inbox.DataInbox.cycle(java.lang.String)
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public com.ash.drishtiplatform.lake.inbox.DataInbox(com.ash.drishtiplatform.lake.inbox.DataLoadSettings,java.lang.String,java.time.Clock,java.time.ZoneId,com.ash.drishtiplatform.lake.inbox.Routes$Packs,com.ash.drishtiplatform.lake.inbox.LoadRunner,com.ash.drishtiplatform.lake.inbox.Signal,java.util.function.Supplier<java.lang.String>)
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public com.ash.drishtiplatform.lake.inbox.DataLoadSettings com.ash.drishtiplatform.lake.inbox.DataInbox.settings()
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public java.lang.Object com.ash.drishtiplatform.lake.inbox.DataInbox.report(java.lang.String) throws java.io.IOException
+com.ash.drishtiplatform.lake.inbox.DataInbox :: public java.lang.String com.ash.drishtiplatform.lake.inbox.DataInbox.fire(java.time.Instant)
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public java.lang.String com.ash.drishtiplatform.lake.inbox.DataInbox.runNow(java.lang.String)
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public java.util.Map<java.lang.String, java.lang.Object> com.ash.drishtiplatform.lake.inbox.DataInbox.retry(java.lang.String,java.lang.String) throws java.io.IOException
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public java.util.Map<java.lang.String, java.lang.Object> com.ash.drishtiplatform.lake.inbox.DataInbox.status()
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public java.util.Map<java.lang.String, java.lang.Object> com.ash.drishtiplatform.lake.inbox.DataInbox.undo(java.lang.String,java.lang.String,boolean) throws java.lang.Exception
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public void com.ash.drishtiplatform.lake.inbox.DataInbox.start()
+com.ash.drishtiplatform.lake.inbox.DataInbox :: public void com.ash.drishtiplatform.lake.inbox.DataInbox.startDriven()
 com.ash.drishtiplatform.lake.inbox.DataInbox :: public void com.ash.drishtiplatform.lake.inbox.DataInbox.stop()
 com.ash.drishtiplatform.lake.inbox.DataLoadSettings :: public com.ash.drishtiplatform.lake.LakeRuntime com.ash.drishtiplatform.lake.inbox.DataLoadSettings.runtime()
 com.ash.drishtiplatform.lake.inbox.DataLoadSettings :: public com.ash.drishtiplatform.lake.inbox.DataLoadSettings com.ash.drishtiplatform.lake.inbox.DataLoadSettings.at(java.lang.String,java.lang.String,java.lang.String)
@@ -1062,9 +1066,12 @@ com.ash.drishtiplatform.lake.load.TableDateRows$Counts :: public long com.ash.dr
 com.ash.drishtiplatform.lake.load.TableDateRows$Counts :: public static final com.ash.drishtiplatform.lake.load.TableDateRows$Counts com.ash.drishtiplatform.lake.load.TableDateRows$Counts.NONE
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public boolean com.ash.drishtiplatform.lake.memory.MemoryLake.configured()
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public boolean com.ash.drishtiplatform.lake.memory.MemoryLake.hasTable(java.lang.String)
+com.ash.drishtiplatform.lake.memory.MemoryLake :: public boolean com.ash.drishtiplatform.lake.memory.MemoryLake.here(java.lang.String)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public boolean com.ash.drishtiplatform.lake.memory.MemoryLake.owns(java.lang.String)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public boolean com.ash.drishtiplatform.lake.memory.MemoryLake.refill(java.lang.String,java.lang.String)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public boolean com.ash.drishtiplatform.lake.memory.MemoryLake.warm()
+com.ash.drishtiplatform.lake.memory.MemoryLake :: public com.ash.drishtiplatform.lake.memory.MemoryLake$Refill com.ash.drishtiplatform.lake.memory.MemoryLake.refillNow(java.lang.String,java.lang.String,java.time.Instant)
+com.ash.drishtiplatform.lake.memory.MemoryLake :: public com.ash.drishtiplatform.lake.memory.MemoryLake(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.memory.MemoryLakeSettings,com.ash.drishtiplatform.lake.memory.ReplenishSource,java.util.Set<java.lang.String>,java.util.function.BooleanSupplier)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public com.ash.drishtiplatform.lake.memory.MemoryLake(com.ash.drishtiplatform.lake.LakeRuntime,com.ash.drishtiplatform.lake.memory.MemoryLakeSettings,com.ash.drishtiplatform.lake.memory.ReplenishSource,java.util.Set<java.lang.String>,java.util.function.BooleanSupplier,com.ash.drishtiplatform.lake.memory.MemoryLake$Cron)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public java.lang.String com.ash.drishtiplatform.lake.memory.MemoryLake.words(java.lang.String,java.lang.String)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public java.util.List<java.util.Map<java.lang.String, java.lang.Object>> com.ash.drishtiplatform.lake.memory.MemoryLake.jobs(java.lang.String,int)
@@ -1076,7 +1083,16 @@ com.ash.drishtiplatform.lake.memory.MemoryLake :: public long com.ash.drishtipla
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public void com.ash.drishtiplatform.lake.memory.MemoryLake.close()
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public void com.ash.drishtiplatform.lake.memory.MemoryLake.onChange(java.lang.Runnable)
 com.ash.drishtiplatform.lake.memory.MemoryLake :: public void com.ash.drishtiplatform.lake.memory.MemoryLake.start()
+com.ash.drishtiplatform.lake.memory.MemoryLake :: public void com.ash.drishtiplatform.lake.memory.MemoryLake.startDriven()
 com.ash.drishtiplatform.lake.memory.MemoryLake$Cron :: public abstract java.time.ZonedDateTime com.ash.drishtiplatform.lake.memory.MemoryLake$Cron.next(java.lang.String,java.time.ZonedDateTime)
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public com.ash.drishtiplatform.lake.memory.MemoryLake$Refill(java.lang.String,java.lang.String,long,long)
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public final boolean com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.equals(java.lang.Object)
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public final int com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.hashCode()
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public final java.lang.String com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.toString()
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public java.lang.String com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.message()
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public java.lang.String com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.outcome()
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public long com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.rows()
+com.ash.drishtiplatform.lake.memory.MemoryLake$Refill :: public long com.ash.drishtiplatform.lake.memory.MemoryLake$Refill.version()
 com.ash.drishtiplatform.lake.memory.MemoryLakeSettings :: public com.ash.drishtiplatform.lake.memory.MemoryLakeSettings com.ash.drishtiplatform.lake.memory.MemoryLakeSettings.withLakeStores(com.ash.drishtiplatform.lake.config.Lakes,java.util.function.Consumer<java.lang.String>)
 com.ash.drishtiplatform.lake.memory.MemoryLakeSettings :: public com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Compaction com.ash.drishtiplatform.lake.memory.MemoryLakeSettings.compaction()
 com.ash.drishtiplatform.lake.memory.MemoryLakeSettings :: public com.ash.drishtiplatform.lake.memory.MemoryLakeSettings(java.util.Map<java.lang.String, com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Store>,java.util.List<com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$TableSpec>,com.ash.drishtiplatform.lake.memory.MemoryLakeSettings$Compaction,java.lang.Integer,java.lang.Integer)

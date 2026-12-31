@@ -3,6 +3,18 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## 0.11.4 (unreleased)
+
+- **A host's scheduler can drive the data inbox.** `DataInbox.startDriven()` starts the inbox with its worker and no clock of its own;
+  the host calls `fire(next)` at each due cycle, which starts a cycle or records it as skipped while a run still loads, exactly as a cycle
+  of the inbox's own clock, and shows the host's next fire on the status (`driven()` tells which). `start()`, Load now, Retry and `stop()`
+  are unchanged: Lake on its own keeps its clock.
+- **A host's scheduler can drive the in-memory lake's refills; cron lines are fired only by it.** `MemoryLake.startDriven()` starts the
+  warm-up, the signals, idle trim and compaction with no table schedule of its own; the host calls `refillNow(table, trigger, next)` at
+  each table's due time, which runs the refill on the calling thread under the table's lock and answers `Refill(outcome, message, rows,
+  version)` (`not here` for a table this node does not fill; `here(table)` tells). A new constructor takes no cron parser; the one that
+  does, and `MemoryLake.Cron`, are deprecated for removal and work as before.
+
 ## 0.11.3 (unreleased)
 
 - **Limits on archive expansion for every loader input: total bytes, entries, per-entry bytes and ratio.** Every archive (`.zip`, `.tar`,

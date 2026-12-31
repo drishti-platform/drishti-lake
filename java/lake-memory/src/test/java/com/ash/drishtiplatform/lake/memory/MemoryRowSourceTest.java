@@ -72,7 +72,7 @@ class MemoryRowSourceTest {
                 "2026-11-02", List.of("DESK"), null, null, false, null, false, 2, null, null, null);
         MemoryLakeSettings p = new MemoryLakeSettings(Map.of("q", new MemoryLakeSettings.Store(16, 64, "Q-1", true, null, null)), List.of(t),
                 new MemoryLakeSettings.Compaction(false, false, null, 0, 1, null, 3, null), null, 1);
-        return new MemoryLake(rt, p, new ReplenishSource(host), null, () -> true, null);
+        return new MemoryLake(rt, p, new ReplenishSource(host), null, () -> true);
     }
 
     private static int rows(LakeRuntime rt, String path) throws Exception {
