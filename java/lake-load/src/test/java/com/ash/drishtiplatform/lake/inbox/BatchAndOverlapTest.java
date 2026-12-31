@@ -149,6 +149,51 @@ class BatchAndOverlapTest {
     }
 
     @Test
+    void aDrivenInboxHasNoClockOfItsOwnAndEachFireIsACycleOrASkippedOne() throws Exception {
+        Fixture f = new Fixture(tmp);
+        f.drop("trades-a.jsonl", Fixture.rows("2026-11-02", "1"), "");
+        CountDownLatch loading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        LoadRunner fake = f.fakeLoader();
+        LoadRunner slow = (config, extra, log) -> {
+            loading.countDown();
+            try {
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return fake.run(config, extra, log);
+        };
+        DataInbox inbox = new DataInbox(f.settings, "node-a", f.clock, Fixture.ZONE, f.packs(), slow, f.signal(), null);
+        java.time.Instant next = f.clock.instant().plus(java.time.Duration.ofMinutes(10));
+        assertThat(inbox.fire(next)).as("off: nothing starts").isEqualTo("the data inbox is off on this server");
+        inbox.startDriven();
+        try {
+            assertThat(inbox.started()).isTrue();
+            assertThat(inbox.driven()).isTrue();
+            assertThat(inbox.status().get("nextCycleText")).as("no clock of its own: no next cycle until the host fires").isEqualTo("-");
+            assertThat(inbox.fire(next)).as("started").isNull();
+            assertThat(inbox.status().get("nextCycleText")).as("the next fire the host passed").isNotEqualTo("-");
+            assertThat(loading.await(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(inbox.fire(next.plus(java.time.Duration.ofMinutes(10)))).isEqualTo("skipped: run 20261103T150000Z-node-a still loading (0 min)");
+            release.countDown();
+            for (int i = 0; i < 300 && ((List<?>) inbox.status().get("cycles")).size() < 2; i++) {
+                Thread.sleep(50);
+            }
+        } finally {
+            release.countDown();
+            inbox.stop();
+        }
+        assertThat(inbox.started()).isFalse();
+        assertThat(inbox.driven()).isFalse();
+        @SuppressWarnings("unchecked")
+        List<Cycle.Report> cycles = (List<Cycle.Report>) inbox.status().get("cycles");
+        assertThat(cycles).extracting(Cycle.Report::state).containsExactly("done", "skipped");
+        assertThat(cycles).extracting(Cycle.Report::trigger).containsExactly("schedule", "schedule");
+        assertThat(f.loads).hasSize(1);
+    }
+
+    @Test
     void maxFilesAndMaxGbAreOffByDefaultAndBoundARunOnlyWhenSet() throws IOException {
         DataLoadSettings d = DataLoadSettings.defaults(com.ash.drishtiplatform.lake.LakeRuntime.fromProcess());
         assertThat(d.maxFiles()).isZero();
