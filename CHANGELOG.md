@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.11.3 (unreleased)
+## 0.11.3 (2027-01-01)
 
 - **Limits on archive expansion for every loader input: total bytes, entries, per-entry bytes and ratio.** Every archive (`.zip`, `.tar`,
   `.tar.gz`, `.tgz`, `.tar.zip`) and every compressed file (`.gz`, `.zst`) the loaders read, Java and Python (the parallel loader, the store
