@@ -15,7 +15,7 @@ Entries are written per release; unreleased work is listed first.
   version)` (`not here` for a table this node does not fill; `here(table)` tells). A new constructor takes no cron parser; the one that
   does, and `MemoryLake.Cron`, are deprecated for removal and work as before.
 
-## 0.11.3 (unreleased)
+## 0.11.3 (2027-01-01)
 
 - **Limits on archive expansion for every loader input: total bytes, entries, per-entry bytes and ratio.** Every archive (`.zip`, `.tar`,
   `.tar.gz`, `.tgz`, `.tar.zip`) and every compressed file (`.gz`, `.zst`) the loaders read, Java and Python (the parallel loader, the store
