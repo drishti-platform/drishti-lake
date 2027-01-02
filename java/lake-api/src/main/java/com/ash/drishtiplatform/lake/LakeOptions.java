@@ -242,6 +242,20 @@ public final class LakeOptions {
         }
     }
 
+    /** The business today: {@link #today()}, or the Friday before on a Saturday or a Sunday (the loaders' date for a file that names none). */
+    public java.time.LocalDate businessToday() {
+        return businessDay(today());
+    }
+
+    /**
+     * The business day of a calendar day: a Saturday or a Sunday belongs to the Friday before, any other day to itself. The one Java
+     * home of the rule; {@code tools/lake/filedate.py} is the Python half.
+     */
+    public static java.time.LocalDate businessDay(java.time.LocalDate day) {
+        java.time.DayOfWeek d = day.getDayOfWeek();
+        return d == java.time.DayOfWeek.SATURDAY ? day.minusDays(1) : d == java.time.DayOfWeek.SUNDAY ? day.minusDays(2) : day;
+    }
+
     /** The S3 settings these options give ({@code s3.endpoint}, ... from {@code lake.s3.*}), only those set; a call's own win over them. */
     public Map<String, String> s3() {
         Map<String, String> out = new java.util.TreeMap<>();

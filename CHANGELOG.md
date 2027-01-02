@@ -3,6 +3,11 @@
 
 Entries are written per release; unreleased work is listed first.
 
+## Unreleased
+
+- **A host can ask for the business today.** `LakeOptions.businessToday()` (and `LakeOptions.businessDay(date)`) in the public package:
+  a Saturday or a Sunday belongs to the Friday before, the date the loaders give a file that names none. `FileDates` uses the same method.
+
 ## 0.11.4 (2027-01-02)
 
 - **A host's scheduler can drive the data inbox.** `DataInbox.startDriven()` starts the inbox with its worker and no clock of its own;

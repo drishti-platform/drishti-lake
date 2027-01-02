@@ -16,7 +16,6 @@
 package com.ash.drishtiplatform.lake.common;
 
 import java.time.DateTimeException;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -72,8 +71,7 @@ public final class FileDates {
 
     /** The business today: {@code today}, or the Friday before on a Saturday or a Sunday. */
     public static LocalDate businessToday(LocalDate today) {
-        DayOfWeek d = today.getDayOfWeek();
-        return d == DayOfWeek.SATURDAY ? today.minusDays(1) : d == DayOfWeek.SUNDAY ? today.minusDays(2) : today;
+        return com.ash.drishtiplatform.lake.LakeOptions.businessDay(today);
     }
 
     /**
