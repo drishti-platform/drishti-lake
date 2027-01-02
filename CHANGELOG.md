@@ -3,7 +3,7 @@
 
 Entries are written per release; unreleased work is listed first.
 
-## 0.11.4 (unreleased)
+## 0.11.4 (2027-01-02)
 
 - **A host's scheduler can drive the data inbox.** `DataInbox.startDriven()` starts the inbox with its worker and no clock of its own;
   the host calls `fire(next)` at each due cycle, which starts a cycle or records it as skipped while a run still loads, exactly as a cycle
