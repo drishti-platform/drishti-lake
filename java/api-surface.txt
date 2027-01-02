@@ -201,6 +201,7 @@ com.ash.drishtiplatform.lake.LakeOptions :: public boolean com.ash.drishtiplatfo
 com.ash.drishtiplatform.lake.LakeOptions :: public java.lang.String com.ash.drishtiplatform.lake.LakeOptions.homeSetting()
 com.ash.drishtiplatform.lake.LakeOptions :: public java.lang.String com.ash.drishtiplatform.lake.LakeOptions.tmpDirSetting()
 com.ash.drishtiplatform.lake.LakeOptions :: public java.lang.String com.ash.drishtiplatform.lake.LakeOptions.value(java.lang.String)
+com.ash.drishtiplatform.lake.LakeOptions :: public java.time.LocalDate com.ash.drishtiplatform.lake.LakeOptions.businessToday()
 com.ash.drishtiplatform.lake.LakeOptions :: public java.time.LocalDate com.ash.drishtiplatform.lake.LakeOptions.today()
 com.ash.drishtiplatform.lake.LakeOptions :: public java.time.ZoneId com.ash.drishtiplatform.lake.LakeOptions.businessZone()
 com.ash.drishtiplatform.lake.LakeOptions :: public java.util.Map<java.lang.String, java.lang.String> com.ash.drishtiplatform.lake.LakeOptions.given()
@@ -243,6 +244,7 @@ com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.S3_REGION
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.SETTINGS_FILE
 com.ash.drishtiplatform.lake.LakeOptions :: public static final java.lang.String com.ash.drishtiplatform.lake.LakeOptions.TMP_DIR
+com.ash.drishtiplatform.lake.LakeOptions :: public static java.time.LocalDate com.ash.drishtiplatform.lake.LakeOptions.businessDay(java.time.LocalDate)
 com.ash.drishtiplatform.lake.LakeOptions$Builder :: public com.ash.drishtiplatform.lake.LakeOptions com.ash.drishtiplatform.lake.LakeOptions$Builder.build()
 com.ash.drishtiplatform.lake.LakeOptions$Builder :: public com.ash.drishtiplatform.lake.LakeOptions$Builder com.ash.drishtiplatform.lake.LakeOptions$Builder.configDir(java.nio.file.Path)
 com.ash.drishtiplatform.lake.LakeOptions$Builder :: public com.ash.drishtiplatform.lake.LakeOptions$Builder com.ash.drishtiplatform.lake.LakeOptions$Builder.dataDir(java.nio.file.Path)

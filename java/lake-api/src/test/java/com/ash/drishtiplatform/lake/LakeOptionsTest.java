@@ -49,6 +49,29 @@ class LakeOptionsTest {
     }
 
     @Test
+    void aWeekdayIsItsOwnBusinessDayAndAWeekendBelongsToTheFridayBefore() {
+        assertThat(businessTodayOn("2027-01-04")).isEqualTo("2027-01-04");   // Monday
+        assertThat(businessTodayOn("2027-01-08")).isEqualTo("2027-01-08");   // Friday
+        assertThat(businessTodayOn("2027-01-02")).isEqualTo("2027-01-01");   // Saturday
+        assertThat(businessTodayOn("2027-01-03")).isEqualTo("2027-01-01");   // Sunday, back across the year end
+        assertThat(LakeOptions.businessDay(java.time.LocalDate.parse("2027-01-31"))).isEqualTo("2027-01-29");
+    }
+
+    @Test
+    void theBusinessTodayIsTakenInTheBusinessZone() {
+        for (String zone : java.util.List.of("Pacific/Kiritimati", "Pacific/Pago_Pago")) {   // 25 hours apart: never the same date
+            LakeOptions o = LakeOptions.builder().set(LakeOptions.BUSINESS_ZONE, zone).build();
+            java.time.LocalDate before = LakeOptions.businessDay(java.time.LocalDate.now(java.time.ZoneId.of(zone)));
+            java.time.LocalDate got = o.businessToday();
+            assertThat(got).isBetween(before, LakeOptions.businessDay(java.time.LocalDate.now(java.time.ZoneId.of(zone))));
+        }
+    }
+
+    private static java.time.LocalDate businessTodayOn(String today) {
+        return LakeOptions.builder().set(LakeOptions.BUSINESS_TODAY, today).build().businessToday();
+    }
+
+    @Test
     void theProcessOptionsReadTheProductsNamesAndAHostsAreItsOwn() {
         assertThat(LakeRuntime.fromProcess().options().readsProcess()).isTrue();
         assertThat(LakeRuntime.fromProcess().options().value(LakeOptions.DATA_DIR)).isEqualTo(System.getProperty("lake.data.dir"));
