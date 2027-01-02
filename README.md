@@ -19,6 +19,8 @@ licence: proprietary (LICENSE)
 
 # Drishti Lake
 
+> Part of **Drishti 2027.1**, limited availability (internal and partner sites): [release page](https://github.com/drishti-platform/drishti-platform/releases) · [known limitations](https://github.com/drishti-platform/drishti/blob/main/docs/KNOWN_LIMITATIONS.md).
+
 <p align="center"><b>One lake. Every store.</b></p>
 
 **Delta, Iceberg, plain files, PostgreSQL and Aerospike, loaded and read as one lake.**
